@@ -6,7 +6,9 @@
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
     <application android:usesCleartextTraffic="false" android:label="@string/app_name" android:icon="@drawable/mark"
-        android:allowBackup="false" android:theme="@style/AppTheme" android:extractNativeLibs="true">
+        android:allowBackup="false" android:fullBackupContent="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:theme="@style/AppTheme" android:extractNativeLibs="true">
         <activity android:name=".MainActivity$FromKeyboard" android:exported="false"
             android:taskAffinity="" android:launchMode="singleTask"
             android:excludeFromRecents="true" android:windowSoftInputMode="adjustResize"/>

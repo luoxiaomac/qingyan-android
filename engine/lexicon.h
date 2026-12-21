@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-MITNC-1.0
 #pragma once
 #include "decoder.h"
+#include <atomic>
 #include <stddef.h>
 
 namespace ink {
@@ -35,7 +36,7 @@ struct InitialMatch {
 struct Image;
 class KeypadShortcuts;
 class Dictionary {
-    Image* data=nullptr;
+    std::atomic<Image*> data{nullptr};
     bool openImage(int fd,int64_t first,int64_t size,const char* privatePath);
 public:
     Dictionary()=default;
@@ -46,7 +47,7 @@ public:
     bool load(const char* path);
     // Only for immutable, app-private slots. Never pass a caller-supplied path.
     bool loadPrivate(const char* path);
-    bool ready() const { return data!=nullptr; }
+    bool ready() const { return data.load(std::memory_order_acquire)!=nullptr; }
     unsigned size() const;
     bool ordered(Layout layout) const;
     const Trie& dictionary(Layout layout) const;

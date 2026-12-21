@@ -20,14 +20,18 @@ final class Session implements AutoCloseable {
     }
     boolean ready() { return handle!=0; }
     boolean hasModel() { return model; }
-    int size() { return count(handle); }
+    int size() {
+        lock.readLock().lock();
+        try { return handle==0 ? 0 : count(handle); }
+        finally { lock.readLock().unlock(); }
+    }
     private static native String[] segments(long handle, int offset, int[] spans, String sound);
     static final class Page {
         final int[] spans = new int[17];
         final String[] items;
         Page(long session, int offset, String sound) {
             spans[0]=-1;
-            String[] list=segments(session,offset,spans,sound);
+            String[] list=session==0 ? null : segments(session,offset,spans,sound);
             items=list==null ? new String[0] : list;
         }
         int next() { return spans[0]; }
@@ -37,23 +41,40 @@ final class Session implements AutoCloseable {
         int length(int i) { return spans[i+1]; }
     }
     Page page(int offset) { return page(offset,null); }
-    Page page(int offset,String sound) { return new Page(handle,offset,sound); }
+    Page page(int offset,String sound) {
+        lock.readLock().lock();
+        try { return new Page(handle,offset,sound); }
+        finally { lock.readLock().unlock(); }
+    }
     private static native void release(long handle);
     private static native String[] decode(long handle, boolean digits, String raw, String pinned, boolean contextual,long history);
 
     private static native String[] syllables(long handle,boolean segmentOnly);
     private static native String[] repair(long handle,String raw,String edges,boolean fuzzy);
     String[] alternative(String raw,String edges,boolean fuzzy) {
-        return repair(handle,raw,edges,fuzzy);
+        lock.readLock().lock();
+        try { return handle==0 ? null : repair(handle,raw,edges,fuzzy); }
+        finally { lock.readLock().unlock(); }
     }
     private static native String[] lookup(long handle,boolean digits,String raw);
-    String[] variants(boolean digits,String raw) { return lookup(handle,digits,raw); }
+    String[] variants(boolean digits,String raw) {
+        lock.readLock().lock();
+        try { return handle==0 ? null : lookup(handle,digits,raw); }
+        finally { lock.readLock().unlock(); }
+    }
     private static native boolean moreThan(long handle, int count);
-    boolean hasAlternatives(int count) { return moreThan(handle, count); }
+    boolean hasAlternatives(int count) {
+        lock.readLock().lock();
+        try { return handle!=0 && moreThan(handle, count); }
+        finally { lock.readLock().unlock(); }
+    }
     String[] nextSyllables() { return nextSyllables(false); }
     String[] nextSyllables(boolean segmentOnly) {
-        String[] items = syllables(handle,segmentOnly);
-        return items == null ? new String[0] : items;
+        lock.readLock().lock();
+        try {
+            String[] items = handle==0 ? null : syllables(handle,segmentOnly);
+            return items == null ? new String[0] : items;
+        } finally { lock.readLock().unlock(); }
     }
 
     // Only the last four confirmed characters in the current composition.
@@ -70,29 +91,45 @@ final class Session implements AutoCloseable {
             this.history=history;
         }
     }
-    private long handle, context;
+    private final java.util.concurrent.locks.ReentrantReadWriteLock lock =
+            new java.util.concurrent.locks.ReentrantReadWriteLock();
+    private volatile long handle;
+    private long context;
     private Request request;
     Request request() { return request; }
     void context(String prefix,String edited) {
         context=0;
         if(!model) return;
         for(String part:new String[]{prefix,edited}) {
-            for(int i=Math.max(0,part.length()-4);i<part.length();i++)
-                context=(context<<15)|(part.charAt(i)-0x4dff);
+            for(int i=Math.max(0,part.length()-4);i<part.length();i++) {
+                char ch=part.charAt(i);
+                if(ch<0x4e00 || ch>0x9fff) { context=0; continue; }
+                context=(context<<15)|(ch-0x4dff);
+            }
         }
         context&=0x0fffffffffffffffL;
     }
     String[] rank(Request r) {
-        return decode(handle,r.digits,r.raw,r.pinned,true,r.history);
+        lock.readLock().lock();
+        try { return handle==0 ? null : decode(handle,r.digits,r.raw,r.pinned,true,r.history); }
+        finally { lock.readLock().unlock(); }
     }
     String[] suggest(boolean digits, String raw, String pinned) {
         request=model && !raw.isEmpty() ? new Request(digits,raw,pinned,context) : null;
         context=0;
-        String[] items = decode(handle, digits, raw, pinned,false,0);
-        return items == null ? new String[0] : items;
+        lock.readLock().lock();
+        try {
+            String[] items = handle==0 ? null : decode(handle, digits, raw, pinned,false,0);
+            return items == null ? new String[0] : items;
+        } finally { lock.readLock().unlock(); }
     }
     @Override public void close() {
-        release(handle);
-        handle = 0;
+        long h;
+        lock.writeLock().lock();
+        try {
+            h = handle;
+            handle = 0;
+        } finally { lock.writeLock().unlock(); }
+        if (h != 0) release(h);
     }
 }

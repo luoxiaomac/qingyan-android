@@ -17,7 +17,7 @@ final class TencentSentence {
     private static final String HOST="asr.tencentcloudapi.com";
     private static final String TYPE="application/json; charset=utf-8";
     private volatile HttpURLConnection connection;
-    private volatile boolean cancelled;
+    private final java.util.concurrent.atomic.AtomicBoolean cancelled=new java.util.concurrent.atomic.AtomicBoolean();
 
     static boolean eligible(int bytes) {
         return bytes>=16000 && bytes<=1856000 && (bytes&1)==0;
@@ -49,12 +49,12 @@ final class TencentSentence {
             .putShort((short)2).putShort((short)16).putInt(0x61746164).putInt(pcm.length).put(pcm).array();
     }
     void cancel() {
-        cancelled=true;
+        if(!cancelled.compareAndSet(false,true)) return;
         HttpURLConnection h=connection;
         if(h!=null) new Thread(h::disconnect,"ink-cancel-sentence").start();
     }
     String recognize(String id,String key,String model,String words,byte[] pcm) throws Exception {
-        if(cancelled || !eligible(pcm.length) || !id.matches("[A-Za-z0-9_-]+")) throw new IOException();
+        if(cancelled.get() || !eligible(pcm.length) || !id.matches("[A-Za-z0-9_-]+")) throw new IOException();
         byte[] wav=wav(pcm);
         JSONObject payload=new JSONObject().put("EngSerViceType",model).put("SourceType",1)
             .put("VoiceFormat","wav").put("Data",Base64.getEncoder().encodeToString(wav))
@@ -74,9 +74,9 @@ final class TencentSentence {
             h.setRequestProperty("X-TC-Timestamp",Long.toString(time));
             h.setRequestProperty("Authorization",authorization(id,key,body,time));
             h.setFixedLengthStreamingMode(body.length);
-            if(cancelled) throw new IOException();
+            if(cancelled.get()) throw new IOException();
             try(OutputStream out=h.getOutputStream()) {
-                if(cancelled) throw new IOException();
+                if(cancelled.get()) throw new IOException();
                 out.write(body);
             }
             if(h.getResponseCode()!=200) throw new IOException();
@@ -84,7 +84,7 @@ final class TencentSentence {
             try(InputStream in=h.getInputStream()) {
                 byte[] buf=new byte[4096];
                 for(int n;(n=in.read(buf))!=-1;) {
-                    if(cancelled || bytes.size()+n>131072) throw new IOException();
+                    if(cancelled.get() || bytes.size()+n>131072) throw new IOException();
                     bytes.write(buf,0,n);
                 }
             }

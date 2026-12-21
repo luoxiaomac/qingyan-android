@@ -25,6 +25,7 @@ struct Keyboard {
 };
 constexpr Keyboard qwerty;
 bool adjacent(char a, char b) {
+    if (a < 'a' || a > 'z' || b < 'a' || b > 'z') return false;
     auto p = qwerty.centers[a-'a'], q = qwerty.centers[b-'a'];
     int dx = p.x-q.x, dy = p.y-q.y;
     return a != b && dx*dx + 3*dy*dy <= 4;

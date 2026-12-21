@@ -20,9 +20,8 @@ final class KeyGrid extends android.widget.FrameLayout {
     private final Runnable speak=this::startSpeech;
     private void startSpeech() {
         Press p=heldSpace;
-        if(p!=null && down.size()==1 && !p.sliding && ime.spaceSpeech()) {
-            p.recording=true;
-            ime.beginSpaceSpeech();
+        if(p!=null && isShown() && down.size()==1 && !p.sliding && ime.spaceSpeech()) {
+            if(ime.beginSpaceSpeech()) p.recording=true;
         }
     }
 
@@ -88,7 +87,7 @@ final class KeyGrid extends android.widget.FrameLayout {
     private final Runnable repeat = new Runnable() {
         @Override public void run() {
             Press p = heldDelete;
-            if (p == null) return;
+            if (p == null || !isShown()) return;
             boolean first = !p.repeated;
             p.repeated = true; // A throttled repeat must never become a tap on release.
             boolean composing = ime.hasPending();
@@ -298,8 +297,10 @@ final class KeyGrid extends android.widget.FrameLayout {
                 float dx=e.getX(pos)-p.origin,up=p.startY-e.getY(pos);
                 if(p==heldSpace && !p.recording && (Math.abs(dx)>slop || Math.abs(up)>slop)) removeCallbacks(speak);
                 if(p.recording) {
-                    boolean cancel=up>stride*(p.clear?2.8f:3.7f);
-                    if(cancel!=p.clear) { p.clear=cancel; feedback(p.key); ime.cancelHint(cancel); }
+                    if(ime.activeSpaceSpeech()) {
+                        boolean cancel=up>stride*(p.clear?2.8f:3.7f);
+                        if(cancel!=p.clear) { p.clear=cancel; feedback(p.key); ime.cancelHint(cancel); }
+                    }
                     continue;
                 }
                 if(p==heldDelete && ime.hasPending() && (p.trackingSwipe || dx < -stride*1.5f || (dx < -slop && e.getX(pos)<p.bounds.left))) {

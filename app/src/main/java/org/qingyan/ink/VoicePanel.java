@@ -12,6 +12,7 @@ import static android.view.MotionEvent.*;
 final class VoicePanel extends LinearLayout {
     private final QingyanService ime;
     private final Appearance theme;
+    private final Runnable setup;
     private final KeyArt art=new KeyArt();
     private final TextView language, cancel, hint, punctuation, back, delete, enter;
     private final Orb orb;
@@ -62,7 +63,7 @@ final class VoicePanel extends LinearLayout {
     }
     VoicePanel(QingyanService service,int height,Appearance colors,Runnable setup,Runnable exit) {
         super(service);
-        this.ime=service; this.theme=colors;
+        this.ime=service; this.theme=colors; this.setup=setup;
         setGravity(Gravity.CENTER);
         setBackgroundColor(colors.surface);
         setPadding(dp(8),dp(4),dp(8),dp(8));
@@ -107,12 +108,7 @@ final class VoicePanel extends LinearLayout {
         hint=label("",13,colors.muted); top.addView(hint,new LayoutParams(0,-1,1));
         top.addView(cancel,dp(36),dp(36));
         orb=new Orb();
-        if(ime.canSpeak()) orb.setOnTouchListener(this::touch);
-        else {
-            language.setOnTouchListener(null);
-            language.setOnClickListener(v->setup.run());
-            orb.setOnClickListener(v->setup.run());
-        }
+        orb.setOnTouchListener(this::touch);
         LinearLayout pad=new LinearLayout(ime); pad.setGravity(Gravity.CENTER);
         middle.addView(pad,new LayoutParams(-1,0,1));
         int diameter=Math.min(height-bar-dp(6),dp(92));
@@ -142,6 +138,7 @@ final class VoicePanel extends LinearLayout {
         if(a==ACTION_UP) {
             view.setPressed(false);
             if(!busy && !active) {
+                if(!ime.canSpeak()) { KeyGrid.feedback(view); setup.run(); return true; }
                 float dx=event.getRawX()-x;
                 KeyGrid.feedback(view);
                 int[] ids=ime.voiceLanguages();
@@ -174,6 +171,10 @@ final class VoicePanel extends LinearLayout {
             else { v.setScaleX(1); v.setScaleY(1); }
         }
         if(busy) return true;
+        if(!ime.canSpeak()) {
+            if(a==ACTION_UP) { KeyGrid.feedback(v); setup.run(); }
+            return true;
+        }
         if(a==ACTION_DOWN) {
             second=active; armed=dragging=held=false; x=e.getRawX();y=e.getRawY();
             KeyGrid.feedback(v);
@@ -199,6 +200,9 @@ final class VoicePanel extends LinearLayout {
     void state(boolean listening,boolean waiting) {
         active=listening; busy=waiting;
         if(!listening){ armed=held=dragging=false; removeCallbacks(hold); }
+        removeCallbacks(repeat);
+        delete.setPressed(false);
+        punctuation.setPressed(false);
         refresh();
     }
     void level(int volume){orb.level=volume; orb.invalidate();}

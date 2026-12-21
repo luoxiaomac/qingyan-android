@@ -69,6 +69,44 @@ jobjectArray candidates(JNIEnv* env,const Results& output) {
     }
     return list;
 }
+bool toUtf8(JNIEnv* env,jstring s,char* out,size_t cap) {
+    jsize len=env->GetStringLength(s);
+    if(len<0 || size_t(len)>=cap) return false;
+    jchar buf[4096];
+    if(size_t(len)>sizeof(buf)/sizeof(buf[0])) return false;
+    env->GetStringRegion(s,0,len,buf);
+    if(env->ExceptionCheck()) return false;
+    size_t n=0;
+    for(jsize i=0;i<len;i++) {
+        uint32_t cp=buf[i];
+        if(cp==0) return false;
+        if(cp>=0xd800 && cp<=0xdbff) {
+            if(i+1>=len || buf[i+1]<0xdc00 || buf[i+1]>0xdfff) return false;
+            cp=0x10000+(((cp-0xd800)<<10)|(buf[++i]-0xdc00));
+        } else if(cp>=0xdc00 && cp<=0xdfff) return false;
+        if(cp<0x80) {
+            if(n+1>=cap) return false;
+            out[n++]=char(cp);
+        } else if(cp<0x800) {
+            if(n+2>=cap) return false;
+            out[n++]=char(0xc0|(cp>>6));
+            out[n++]=char(0x80|(cp&0x3f));
+        } else if(cp<0x10000) {
+            if(n+3>=cap) return false;
+            out[n++]=char(0xe0|(cp>>12));
+            out[n++]=char(0x80|((cp>>6)&0x3f));
+            out[n++]=char(0x80|(cp&0x3f));
+        } else {
+            if(n+4>=cap) return false;
+            out[n++]=char(0xf0|(cp>>18));
+            out[n++]=char(0x80|((cp>>12)&0x3f));
+            out[n++]=char(0x80|((cp>>6)&0x3f));
+            out[n++]=char(0x80|(cp&0x3f));
+        }
+    }
+    out[n]=0;
+    return true;
+}
 }
 
 extern "C" JNIEXPORT jlong JNICALL
@@ -82,22 +120,20 @@ Java_org_qingyan_ink_Session_open(JNIEnv* env, jclass, jstring path, jstring gra
     if(!memory) return 0;
     auto* state=new(memory) Local(path!=nullptr);
     if(path) {
-        const char* name=env->GetStringUTFChars(path,nullptr);
+        char name[4096];
 #ifdef __ANDROID__
-        bool ok=name && state->custom.loadPrivate(name);
+        bool ok=toUtf8(env,path,name,sizeof(name)) && state->custom.loadPrivate(name);
 #else
-        bool ok=name && state->custom.load(name);
+        bool ok=toUtf8(env,path,name,sizeof(name)) && state->custom.load(name);
 #endif
-        if(name) env->ReleaseStringUTFChars(path,name);
         if(!ok) {
             dispose(state);
             return 0;
         }
     }
     if(grammar) {
-        const char* filename=env->GetStringUTFChars(grammar,nullptr);
-        bool loaded=filename && state->gram.load(filename);
-        if(filename) env->ReleaseStringUTFChars(grammar,filename);
+        char filename[4096];
+        bool loaded=toUtf8(env,grammar,filename,sizeof(filename)) && state->gram.load(filename);
         void* extra=loaded ? malloc(sizeof(Decoder)) : nullptr;
         if(!extra) { dispose(state); return 0; }
         state->background=new(extra) Decoder(Layout::Letters,state->gram.model(),state->decoder.words);

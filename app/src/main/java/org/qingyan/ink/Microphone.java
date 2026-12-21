@@ -7,18 +7,36 @@ import android.os.Bundle;
 import java.io.*;
 
 public final class Microphone extends Activity {
+    private android.app.AlertDialog notice;
+    private boolean denied;
+    private void showDenied() {
+        denied=true;
+        if(notice!=null) notice.dismiss();
+        notice=new android.app.AlertDialog.Builder(this).setTitle("麦克风权限已关闭")
+            .setMessage("要使用听写，请在应用权限中允许使用麦克风。")
+            .setPositiveButton("打开设置",(d,w)->startActivity(new android.content.Intent(
+                android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:"+getPackageName()))))
+            .setNegativeButton("取消",null)
+            .setOnDismissListener(d->{ if(notice==d) notice=null; if(!isChangingConfigurations()) finish(); })
+            .show();
+    }
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         if(state==null) requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO},1);
+        else if(state.getBoolean("denied")) showDenied();
+    }
+    @Override protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        out.putBoolean("denied",denied);
+    }
+    @Override protected void onDestroy() {
+        if(notice!=null) { notice.dismiss(); notice=null; }
+        super.onDestroy();
     }
     @Override public void onRequestPermissionsResult(int code,String[] names,int[] grants) {
         super.onRequestPermissionsResult(code,names,grants);
         if(grants.length>0 && grants[0]!=0 && !shouldShowRequestPermissionRationale(android.Manifest.permission.RECORD_AUDIO)) {
-            new android.app.AlertDialog.Builder(this).setTitle("麦克风权限已关闭")
-                .setMessage("要使用听写，请在应用权限中允许使用麦克风。")
-                .setPositiveButton("打开设置",(d,w)->startActivity(new android.content.Intent(
-                    android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:"+getPackageName()))))
-                .setNegativeButton("取消",null).setOnDismissListener(d->finish()).show();
+            showDenied();
             return;
         }
         android.widget.Toast.makeText(this,grants.length>0 && grants[0]==0 ?

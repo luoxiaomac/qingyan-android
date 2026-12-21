@@ -88,6 +88,7 @@ final class Keyboard extends LinearLayout {
     private void openVoice() {
         if(!ime.toolsAllowed()) return;
         closePanel();
+        rows.cancelPresses();
         rows.setVisibility(GONE);
         idle.setVisibility(GONE);
         int height=gridHeight+dp(40);
@@ -96,6 +97,12 @@ final class Keyboard extends LinearLayout {
             ime.render();
         });
         addView(voicePanel,-1,height);
+    }
+    private String voiceLabel() {
+        return ime.waitingVoice() ? "识别中…"
+            : ime.cancellingVoice() ? "松开取消"
+            : ime.startingSpaceSpeech() ? "准备中…"
+            : "上滑取消";
     }
     void audio(int level,String text) {
         if(voicePanel!=null) voicePanel.level(level);
@@ -181,7 +188,7 @@ final class Keyboard extends LinearLayout {
             }
         }
         if(spaceKey!=null && !recording && !normalSpace.contentEquals(spaceKey.getText())) spaceKey.setText(normalSpace);
-        if(spaceKey!=null && recording) spaceKey.setText(ime.waitingVoice()?"识别中…":ime.startingSpaceSpeech()?"准备中…":"上滑取消");
+        if(spaceKey!=null && recording) spaceKey.setText(voiceLabel());
         boolean writing=draft!=null, voice=sending && !writing;
         boolean hint=otp!=null && !writing && !sending && !recording;
         tabs.setVisibility(symbols ? VISIBLE:GONE);
@@ -268,7 +275,7 @@ final class Keyboard extends LinearLayout {
             String label=layouts && ime.available()?"":(count>=5 || narrow)?shortLabel:modeLabel;
             if(!label.contentEquals(status.getText())) status.setText(label);
         }
-        if(recording) status.setText(ime.startingSpaceSpeech()?"准备中…":"上滑取消");
+        if(recording) status.setText(voiceLabel());
         else if(voice || writing) status.setText(voice?"听写":"翻译草稿");
     }
 
@@ -1272,11 +1279,11 @@ final class Keyboard extends LinearLayout {
             int index=pageStart+i-back;
             String title,code;
             if(sounds==null) { title=code=MARKS[i]; }
-            else if(index<0) { title="撤音"; code="unpin"; }
+            else if(i<back) { title="撤音"; code="unpin"; }
             else if(i==3 && pages) { title=pageStart+slots<sounds.length?"更多":"首页"; code="cycle"; }
             else if(index<sounds.length) { title=sounds[index]; code="sound:"+title; }
             else { title=""; code="blank"; }
-            if(code.equals(v.getTag())) continue;
+            if(code.equals(v.getTag()) && title.equals(v.getText())) continue;
             v.setTag(code);
             v.setText(title);
             v.setContentDescription(title);
@@ -1403,7 +1410,7 @@ final class Keyboard extends LinearLayout {
         deck.setPadding(dp(5),dp(4),dp(5),0);
         addView(deck,-1,gridHeight);
         int headHeight=dp(gridHeight<dp(165)?30:40);
-        int bodyHeight=Math.max(dp(110),gridHeight-headHeight-dp(6));
+        int bodyHeight=Math.max(0,gridHeight-headHeight-dp(7));
         int height=bodyHeight/3;
         LinearLayout header=deckRow(deck,headHeight);
         if(!ime.toolsAllowed()) {

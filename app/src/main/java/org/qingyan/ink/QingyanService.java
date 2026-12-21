@@ -53,6 +53,7 @@ public final class QingyanService extends InputMethodService {
                     if(result==pairs || ticket!=generation || network!=neural || !plainField() ||
                             board==null || android.os.SystemClock.uptimeMillis()-start>92) return;
                     choices=mixed(pending.refine(result));
+                    if(nine) syncInline();
                     render();
                 });
             });
@@ -92,6 +93,7 @@ public final class QingyanService extends InputMethodService {
                 consider(result);
                 if(!java.util.Arrays.equals(choices,improved)) {
                     choices=improved;
+                    if(nine) syncInline();
                     render();
                 }
             });
@@ -229,7 +231,7 @@ public final class QingyanService extends InputMethodService {
     private final android.content.SharedPreferences.OnSharedPreferenceChangeListener settings=(p,k) -> {
         if("inline".equals(k)) syncInline();
         if("spaceSpeech".equals(k)) refreshTools();
-        if("toolbar".equals(k) && board!=null) { board.readToolbar(); refreshTools(); }
+        if(("toolbar".equals(k) || "layoutShortcutSet".equals(k)) && board!=null) { board.readToolbar(); refreshTools(); }
         if("neural".equals(k)) reloadNeural();
         if("learn".equals(k) || ("personal".equals(k) && !p.contains(k))) {
             boundary();
@@ -313,7 +315,9 @@ public final class QingyanService extends InputMethodService {
     private android.app.AlertDialog options;
     void customize() {
         if(toolsAllowed()) {
+            if(options!=null) options.dismiss();
             options=Appearance.customize(this);
+            options.setOnDismissListener(d->{ if(options==d) options=null; });
             Starter.show(options,board);
         }
     }
@@ -385,6 +389,7 @@ public final class QingyanService extends InputMethodService {
             draft="";
             language=prefs.getInt("language",1);
         } else if(id.equals("target") && draft!=null) {
+            if(options!=null) options.dismiss();
             options=new android.app.AlertDialog.Builder(this)
                 .setTitle("译成").setSingleChoiceItems(Cloud.LANG,language,(d,i) -> {
                     d.dismiss();
@@ -392,6 +397,7 @@ public final class QingyanService extends InputMethodService {
                     prefs.edit().putInt("language",i).apply();
                     draftChanged();
                 }).create();
+            options.setOnDismissListener(d->{ if(options==d) options=null; });
             Starter.show(options,board);
         } else if(id.equals("translate") && draft!=null) {
             finish(false);
@@ -436,8 +442,12 @@ public final class QingyanService extends InputMethodService {
 
     private InputConnection voiceEditor;
     private String provisional="";
+    private int voiceAnchor=-1;
+    private boolean voiceCleared;
     boolean editableSpeech(){return clip!=null && clip.live!=null && !clip.released;}
     boolean waitingVoice(){ return clip!=null && clip.released; }
+    boolean cancellingVoice(){ return clip!=null && clip.cancelHint; }
+    boolean activeSpaceSpeech(){ return clip!=null && clip.fromSpace && !clip.released && !clip.cancelled; }
     int[] voiceLanguages() {
         if(!prefs.contains("secret")) return new int[]{-1};
         int mask=prefs.getInt("speechLangs",3);
@@ -451,7 +461,8 @@ public final class QingyanService extends InputMethodService {
     }
     void voiceLanguage(int id){prefs.edit().putInt("speechLang",id).apply();}
     void cancelHint(boolean cancel) {
-        if(clip!=null) clip.cancelHint=cancel;
+        if(clip==null || clip.released) return;
+        clip.cancelHint=cancel;
         if(board!=null) board.audio(0,cancel?"松开取消":"上滑取消");
     }
     boolean startingSpaceSpeech() { return clip!=null && clip.fromSpace && !clip.ready; }
@@ -469,7 +480,11 @@ public final class QingyanService extends InputMethodService {
         if(clip.live==null || clip.released || voiceEditor==null || privateField ||
                 voiceEditor!=getCurrentInputConnection() || cursor!=selectionEnd) return;
         String changed=clip.edits.edit(insert);
-        if(!changed.equals(provisional) && voiceEditor.setComposingText(changed,1)) provisional=changed;
+        if(!changed.equals(provisional) && voiceEditor.setComposingText(changed,1)) {
+            if(provisional.isEmpty() && !changed.isEmpty() && cursor>=0) voiceAnchor=cursor;
+            voiceCleared=changed.isEmpty();
+            provisional=changed;
+        }
     }
     private void clearSpeech() {
         if(!provisional.isEmpty() && voiceEditor!=null && voiceEditor==getCurrentInputConnection()) {
@@ -478,10 +493,13 @@ public final class QingyanService extends InputMethodService {
         }
         voiceEditor=null;
         provisional="";
+        voiceAnchor=-1;
+        voiceCleared=false;
     }
     void cancelVoice(){ stopTools(); render(); }
-    void beginSpaceSpeech() {
+    boolean beginSpaceSpeech() {
         voice(true,false,true);
+        return clip!=null && clip.fromSpace;
     }
     void voice(boolean down,boolean cancel) { voice(down,cancel,false); }
     private void voice(boolean down,boolean cancel,boolean fromSpace) {
@@ -502,6 +520,8 @@ public final class QingyanService extends InputMethodService {
         clip=recording;
         recording.language=voiceLanguage();
         voiceEditor=getCurrentInputConnection();
+        voiceAnchor=cursor==selectionEnd ? cursor : -1;
+        voiceCleared=false;
         boundary();
         recording.fromSpace=fromSpace;
         if(prefs.getInt("speech",0)!=0) {
@@ -511,7 +531,11 @@ public final class QingyanService extends InputMethodService {
                         text.equals(provisional) || text.length()>8000) return;
                 if(provisional.isEmpty() && cursor!=selectionEnd) return;
                 String changed=recording.edits.revise(text);
-                if(!changed.equals(provisional) && voiceEditor.setComposingText(changed,1)) provisional=changed;
+                if(!changed.equals(provisional) && voiceEditor.setComposingText(changed,1)) {
+                    if(provisional.isEmpty() && !changed.isEmpty() && cursor>=0) voiceAnchor=cursor;
+                    voiceCleared=changed.isEmpty();
+                    provisional=changed;
+                }
             }));
             recording.live=stream;
         }
@@ -676,8 +700,9 @@ public final class QingyanService extends InputMethodService {
         boolean reuseKeys = sameField && previousField > 0 && !restricted &&
                 !numeric && !symbols && !shifted;
         boolean keepBuffer = sameField && previousField > 0 && !restricted && cursor >= 0
-                && cursor == info.initialSelStart && cursor == info.initialSelEnd;
-        if(!keepBuffer || inlineEditor!=getCurrentInputConnection()) forgetInline();
+                && cursor == info.initialSelStart && cursor == info.initialSelEnd
+                && (inlineEditor == null || inlineEditor == getCurrentInputConnection());
+        if(!keepBuffer) forgetInline();
         deleteSentAt = -1;
         previousField = info.fieldId;
         previousType = info.inputType;
@@ -735,12 +760,19 @@ public final class QingyanService extends InputMethodService {
     @Override public void onUpdateSelection(int oldStart, int oldEnd, int start, int end,
                                              int composingStart, int composingEnd) {
         super.onUpdateSelection(oldStart, oldEnd, start, end, composingStart, composingEnd);
-        if(clip!=null && (oldStart!=start || oldEnd!=end) &&
-                !(start==end && end==composingEnd && composingStart>=0)) {
+        boolean expectedVoiceMove = start==end && (
+                (composingStart>=0 && end==composingEnd) ||
+                (provisional.isEmpty() && (voiceCleared || (voiceAnchor>=0 && start==voiceAnchor)))
+        );
+        if(clip!=null && (oldStart!=start || oldEnd!=end) && !expectedVoiceMove) {
             // Do not overwrite a new selection after an external cursor move.
             if(voiceEditor!=null) voiceEditor.finishComposingText();
             provisional="";
             cancelVoice();
+        }
+        if(voiceCleared && start==end && composingStart<0) {
+            voiceCleared=false;
+            if(voiceAnchor<0) voiceAnchor=start;
         }
         boolean acknowledgedDelete = deleteSentAt >= 0 && start == end
                 && start < Math.max(oldStart,oldEnd)
@@ -752,6 +784,13 @@ public final class QingyanService extends InputMethodService {
         }
         acknowledgements.clear();
         if(inlineEditor!=null && (start!=cursor || end!=selectionEnd || composingStart<0)) {
+            if(acknowledgedDelete && composingStart<0 && hasPending()) {
+                // Multi-unit delete (e.g. emoji) landed before our queued inline setComposingText.
+                inlineStart=start;
+                cursor=selectionEnd=start;
+                expectCursor(start+inlineText.length());
+                return;
+            }
             // The editor took over the selection. Never delete or replace it.
             if(composingStart>=0 && inlineEditor==getCurrentInputConnection()) inlineEditor.finishComposingText();
             forgetInline();
@@ -759,7 +798,9 @@ public final class QingyanService extends InputMethodService {
         }
         if(start!=cursor || end!=selectionEnd) {
             if(draft!=null) cancelTranslation();
-            boundary(); refreshTools();
+            else if(job!=null && !acknowledgedDelete) { job.cancel(); job=null; }
+            if(!acknowledgedDelete) boundary();
+            refreshTools();
         }
         cursor = Math.min(start,end);
         selectionEnd = Math.max(start,end);
@@ -796,9 +837,11 @@ public final class QingyanService extends InputMethodService {
         super.onDestroy();
         clips.clear();
         DictionaryStore.detach(packs);
-        if (staged != null) retire(staged);
+        if (staged != null) { retire(staged); staged = null; }
         freezeRanking();
-        retire(session);
+        Session old = session;
+        session = Session.empty();
+        retire(old);
         scorer.shutdown();
         ranker.shutdown();
     }

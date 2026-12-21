@@ -91,7 +91,8 @@ bool visit(Image& table, int t, unsigned index, char* path, unsigned depth,
     char last=0;
     for(unsigned i=0;i<node.degree;i++) {
         const auto& arc=tree.arcs[node.arcs+i];
-        if(depth==48 || arc.symbol<=last || arc.child<=index) return false;
+        if(depth==48 || arc.symbol<=last || arc.child<=index ||
+           (t ? (arc.symbol<'2' || arc.symbol>'9') : (arc.symbol<'a' || arc.symbol>'z'))) return false;
         path[depth]=last=arc.symbol;
         if(!visit(table,t,arc.child,path,depth+1,seen)) return false;
     }
@@ -225,27 +226,37 @@ struct IndexCache {
         strcpy(stamp,path); strcat(stamp,".stamp");
         return true;
     }
-    bool reuse(Image& image,const void* source) {
+    bool reuse(Image& image,const void* source,size_t dictBytes) {
         File proof{open(stamp,O_RDONLY|O_CLOEXEC|O_NOFOLLOW)};
         Receipt expected;
         if(proof.fd<0 || read(proof.fd,&expected,sizeof(expected))!=sizeof(expected)) return false;
         current.sorted=expected.sorted;
         File file{open(index,O_RDONLY|O_CLOEXEC|O_NOFOLLOW)};
         if(file.fd<0 || !current.index.capture(file.fd) ||
+           current.dictionary.bytes!=dictBytes ||
            memcmp(&expected,&current,sizeof(expected))) return false;
         size_t bytes=current.index.bytes;
         if(bytes<sizeof(image.offsets) || bytes>maxBytes ||
-           !validImage(source,current.dictionary.bytes,image,true)) return false;
+           !validImage(source,dictBytes,image,true)) return false;
         void* data=mmap(nullptr,bytes,PROT_READ,MAP_PRIVATE,file.fd,0);
         if(data==MAP_FAILED) return false;
         memcpy(image.offsets,data,sizeof(image.offsets));
+        bool monotonic=image.offsets[0]==0 && image.offsets[676]<=image.count;
+        for(int i=0;monotonic && i<676;i++) monotonic=image.offsets[i]<=image.offsets[i+1];
         size_t front=sizeof(image.offsets)+size_t(image.offsets[676])*sizeof(InitialMatch);
-        if(front>bytes || image.offsets[676]>image.count ||
-           !image.shortcuts.attach(static_cast<char*>(data)+front,bytes-front)) {
+        if(!monotonic || front>bytes ||
+           !image.shortcuts.attach(static_cast<char*>(data)+front,bytes-front,image.count)) {
             munmap(data,bytes);
             return false;
         }
-        image.phrases=reinterpret_cast<InitialMatch*>(static_cast<char*>(data)+sizeof(image.offsets));
+        auto* phrases=reinterpret_cast<InitialMatch*>(static_cast<char*>(data)+sizeof(image.offsets));
+        for(uint32_t i=0;i<image.offsets[676];i++) {
+            if(phrases[i].id>=image.count) {
+                munmap(data,bytes);
+                return false;
+            }
+        }
+        image.phrases=phrases;
         image.ordered[0]=current.sorted&1;
         image.ordered[1]=current.sorted&2;
         image.cache=data;
@@ -275,18 +286,22 @@ bool validateDictionary(const void* data, size_t size) {
 static Dictionary defaults;
 Dictionary& builtin() { return defaults; }
 Dictionary::~Dictionary() {
-    if(data) {
-        if(data->cache) munmap(data->cache,data->cacheSize);
+    Image* img=data.exchange(nullptr,std::memory_order_acq_rel);
+    if(img) {
+        if(img->cache) munmap(img->cache,img->cacheSize);
         else {
-            data->shortcuts.release();
-            free(data->phrases);
+            img->shortcuts.release();
+            free(img->phrases);
         }
-        munmap(data->base,data->length);
-        free(data);
+        munmap(img->base,img->length);
+        free(img);
     }
 }
-bool Dictionary::ordered(Layout layout) const { return data->ordered[layout==Layout::Digits]; }
-unsigned Dictionary::size() const { return data ? data->count : 0; }
+bool Dictionary::ordered(Layout layout) const { return data.load(std::memory_order_acquire)->ordered[layout==Layout::Digits]; }
+unsigned Dictionary::size() const {
+    Image* img=data.load(std::memory_order_acquire);
+    return img ? img->count : 0;
+}
 // Called from synchronized initialization, before opening any session.
 bool Dictionary::map(int fd, int64_t first, int64_t size) {
     return openImage(fd,first,size,nullptr);
@@ -306,10 +321,10 @@ bool Dictionary::openImage(int fd,int64_t first,int64_t size,const char* private
     Image* next=memory ? new(memory) Image{} : nullptr;
     IndexCache cache;
     const bool store=privatePath && cache.init(privatePath,fd);
-    if(next && store && cache.reuse(*next,base)) {
+    if(next && store && cache.reuse(*next,static_cast<const char*>(base)+skip,size_t(size))) {
         next->base=base;
         next->length=length;
-        data=next;
+        data.store(next,std::memory_order_release);
         return true;
     }
     if(next) *next=Image{};
@@ -327,7 +342,7 @@ bool Dictionary::openImage(int fd,int64_t first,int64_t size,const char* private
         return Reading{next->pool+r.reading,r.count};
     });
     if(store) cache.save(*next);
-    data=next;
+    data.store(next,std::memory_order_release);
     return true;
 }
 bool Dictionary::loadPrivate(const char* path) {
@@ -345,20 +360,22 @@ bool Dictionary::load(const char* path) {
     close(fd);
     return ok;
 }
-const Trie& Dictionary::dictionary(Layout l) const { return data->tries[l==Layout::Digits]; }
-const char* Dictionary::syllable(uint16_t id) const { return data->pool+data->sounds[id]; }
-const KeypadShortcuts& Dictionary::shortcuts() const { return data->shortcuts; }
+const Trie& Dictionary::dictionary(Layout l) const { return data.load(std::memory_order_acquire)->tries[l==Layout::Digits]; }
+const char* Dictionary::syllable(uint16_t id) const { Image* img=data.load(std::memory_order_acquire); return img->pool+img->sounds[id]; }
+const KeypadShortcuts& Dictionary::shortcuts() const { return data.load(std::memory_order_acquire)->shortcuts; }
 const InitialMatch* Dictionary::initials(char a,char b,unsigned& count) const {
     count=0;
-    if(!data || !data->phrases || a<'a' || a>'z' || b<'a' || b>'z') return nullptr;
+    Image* img=data.load(std::memory_order_acquire);
+    if(!img || !img->phrases || a<'a' || a>'z' || b<'a' || b>'z') return nullptr;
     int index=26*(a-'a')+b-'a';
-    count=data->offsets[index+1]-data->offsets[index];
-    return data->phrases+data->offsets[index];
+    count=img->offsets[index+1]-img->offsets[index];
+    return img->phrases+img->offsets[index];
 }
 Word Dictionary::entry(unsigned id) const {
-    const Record& r=data->records[id];
-    const char* py=data->pool+r.reading;
-    return {data->pool+r.text,py,r.weight,int(strlen(py))+1-r.count,r.bias,r.categories,
-            data->ids+r.first,r.count};
+    Image* img=data.load(std::memory_order_acquire);
+    const Record& r=img->records[id];
+    const char* py=img->pool+r.reading;
+    return {img->pool+r.text,py,r.weight,int(strlen(py))+1-r.count,r.bias,r.categories,
+            img->ids+r.first,r.count};
 }
 }

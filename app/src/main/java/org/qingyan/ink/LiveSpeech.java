@@ -28,7 +28,7 @@ final class LiveSpeech {
     private final boolean seed,secondPass;
     private static final byte[] END=new byte[0];
     private final java.util.concurrent.atomic.AtomicBoolean closed=new java.util.concurrent.atomic.AtomicBoolean();
-    private volatile boolean ending;
+    private volatile boolean ending, stopRequested;
     private final TencentSentence sentence=new TencentSentence();
     private final CompletableFuture<String> second=new CompletableFuture<>();
     private final String base,sealed,id,model,words;
@@ -62,10 +62,14 @@ final class LiveSpeech {
         queue.clear(); queue.offer(END);
         new Thread(socket::close,"ink-close").start();
     }
+    private void endStream() {
+        stopRequested=true;
+        queue.offer(END);
+    }
     String finish(byte[] pcm) throws Exception {
         if(!secondPass || !TencentSentence.eligible(pcm.length) || closed.get()) return finish();
         SpeechRace race=new SpeechRace(result,second);
-        feed(END);
+        endStream();
         new Thread(()->{
             try {
                 if(closed.get()) return;
@@ -77,16 +81,18 @@ final class LiveSpeech {
         finally { abort(); }
     }
     private String finish() throws Exception {
-        feed(END);
+        endStream();
         try { return result.get(9,TimeUnit.SECONDS); }
         finally { abort(); }
     }
     String replay(byte[] pcm) throws Exception {
         start();
         try {
-            for(int offset=0;offset<pcm.length && !result.isDone();offset+=1280) {
-                feed(Arrays.copyOfRange(pcm,offset,Math.min(offset+1280,pcm.length)));
-                Thread.sleep(35);
+            for(int offset=0;offset<pcm.length && !result.isDone() && !closed.get();offset+=1280) {
+                byte[] frame=Arrays.copyOfRange(pcm,offset,Math.min(offset+1280,pcm.length));
+                while(!result.isDone() && !closed.get()) {
+                    if(queue.offer(frame,100,TimeUnit.MILLISECONDS)) break;
+                }
             }
             return finish(pcm);
         } finally { abort(); }
@@ -113,9 +119,9 @@ final class LiveSpeech {
             }
             new Thread(this::read,"ink-speech-results").start();
             while(!result.isDone()) {
-                byte[] data=queue.take();
+                byte[] data=stopRequested ? queue.poll() : queue.take();
                 if(result.isDone()) break;
-                if(data==END) {
+                if(data==null || data==END) {
                     ending=true;
                     if(seed) socket.send(2,packet(0x22,END));
                     else socket.send(1,"{\"type\":\"end\"}".getBytes(UTF_8));
@@ -143,7 +149,7 @@ final class LiveSpeech {
         JSONObject json=new JSONObject(new String(data,UTF_8));
         if(json.getInt("code")!=0) throw new IOException();
         JSONObject value=json.optJSONObject("result");
-        if(value!=null && value.has("voice_text_str")) {
+        if(value!=null && value.opt("voice_text_str") instanceof String) {
             parts.put(value.optInt("index",0),value.getString("voice_text_str"));
             last=String.join("",parts.values());
         }
@@ -169,7 +175,7 @@ final class LiveSpeech {
             }
         }
         JSONObject value=new JSONObject(json.toString("UTF-8")).optJSONObject("result");
-        if(value!=null && value.has("text")) last=value.getString("text");
+        if(value!=null && value.opt("text") instanceof String) last=value.getString("text");
         return (flags&2)!=0;
     }
     static byte[] packet(int type,byte[] data) {

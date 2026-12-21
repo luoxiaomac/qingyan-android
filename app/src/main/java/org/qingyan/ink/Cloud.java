@@ -28,7 +28,7 @@ final class Cloud {
     static SharedPreferences prefs(Context c) { return c.getSharedPreferences("cloud",0); }
     static String endpoint(String url) throws Exception {
         URI u=new URI(url.trim());
-        if(!"https".equalsIgnoreCase(u.getScheme()) || u.getHost()==null || u.getUserInfo()!=null ||
+        if(!"https".equalsIgnoreCase(u.getScheme()) || u.getHost()==null || u.getPort()>65535 || u.getUserInfo()!=null ||
                 u.getQuery()!=null || u.getFragment()!=null) throw new IOException();
         return u.toASCIIString().replaceFirst("/+$","");
     }
@@ -58,19 +58,20 @@ final class Cloud {
     }
 
     static final class Job {
-        private volatile boolean stopped;
+        private final java.util.concurrent.atomic.AtomicBoolean stopped=new java.util.concurrent.atomic.AtomicBoolean();
         private volatile HttpURLConnection active;
         void cancel() {
-            stopped=true;
+            if(!stopped.compareAndSet(false,true)) return;
             HttpURLConnection h=active;
             if(h!=null) new Thread(h::disconnect).start();
         }
         JSONObject post(String base,String path,String secret,boolean gemini,String type,byte[] body) throws Exception {
             String token=unseal(secret,base);
+            if(!token.matches("[!-~]+")) throw new IOException();
             HttpURLConnection h=(HttpURLConnection)new URL(endpoint(base)+path).openConnection();
             active=h;
             try {
-                if(stopped) throw new IOException();
+                if(stopped.get()) throw new IOException();
                 h.setInstanceFollowRedirects(false);
                 h.setUseCaches(false);
                 h.setConnectTimeout(10000);
@@ -81,7 +82,7 @@ final class Cloud {
                 h.setRequestProperty(gemini?"x-goog-api-key":"Authorization",gemini?token:"Bearer "+token);
                 h.setFixedLengthStreamingMode(body.length);
                 try(OutputStream out=h.getOutputStream()) {
-                    if(stopped) throw new IOException();
+                    if(stopped.get()) throw new IOException();
                     out.write(body);
                 }
                 int status=h.getResponseCode();
@@ -90,7 +91,7 @@ final class Cloud {
                     ByteArrayOutputStream result=new ByteArrayOutputStream();
                     byte[] buf=new byte[8192];
                     for(int n;(n=in.read(buf))!=-1;) {
-                        if(stopped || result.size()+n>1048576) throw new IOException();
+                        if(stopped.get() || result.size()+n>1048576) throw new IOException();
                         result.write(buf,0,n);
                     }
                     return new JSONObject(result.toString("UTF-8"));
@@ -119,12 +120,16 @@ final class Cloud {
             }
             JSONObject r=post(p.getString("base",""),path,p.getString("secret",""),gemini,
                 "application/json",body.toString().getBytes(StandardCharsets.UTF_8));
-            if(!gemini) return r.getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content");
+            if(!gemini) {
+                JSONObject message=r.getJSONArray("choices").getJSONObject(0).getJSONObject("message");
+                if(!(message.opt("content") instanceof String)) throw new IOException();
+                return message.getString("content");
+            }
             JSONArray parts=r.getJSONArray("candidates").getJSONObject(0).getJSONObject("content").getJSONArray("parts");
             StringBuilder result=new StringBuilder();
             for(int i=0;i<parts.length();i++) {
                 JSONObject part=parts.getJSONObject(i);
-                if(!part.optBoolean("thought")) result.append(part.optString("text",""));
+                if(!part.optBoolean("thought") && part.opt("text") instanceof String) result.append(part.getString("text"));
             }
             return result.toString();
         }
@@ -144,8 +149,10 @@ final class Cloud {
                 .putShort((short)2).putShort((short)16).putInt(0x61746164).putInt(pcm.length).array());
             body.write(pcm);
             body.write(("\r\n--"+boundary+"--\r\n").getBytes(StandardCharsets.US_ASCII));
-            return post(p.getString("voiceBase",""),"/audio/transcriptions",p.getString("voiceSecret",""),
-                false,"multipart/form-data; boundary="+boundary,body.toByteArray()).getString("text");
+            JSONObject response=post(p.getString("voiceBase",""),"/audio/transcriptions",p.getString("voiceSecret",""),
+                false,"multipart/form-data; boundary="+boundary,body.toByteArray());
+            if(!(response.opt("text") instanceof String)) throw new IOException();
+            return response.getString("text");
         }
     }
     // Never display arbitrary response bodies, credentials or the request URL.

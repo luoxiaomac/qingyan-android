@@ -14,7 +14,7 @@ def words(folder=lexicon.ROOT/'data'):
         word,before,after=row.split('\t')
         count=records.pop((word,before.replace(" ","'")),None)
         if count is not None and after!='-':
-            if len(after.split())!=len(word) or not all(x.isascii() and x.isalpha() and x.islower() and len(x)<=6 for x in after.split()):
+            if len(after.split())!=len(word) or len("".join(after.split()))>48 or not all(x.isascii() and x.isalpha() and x.islower() and len(x)<=6 for x in after.split()):
                 raise ValueError(row)
             key=word,"'".join(after.split())
             records[key]=max(records.get(key,0),count)

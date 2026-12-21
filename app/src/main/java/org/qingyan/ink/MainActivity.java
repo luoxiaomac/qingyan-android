@@ -28,21 +28,30 @@ public class MainActivity extends Activity {
     }
 
     private final Starter starter=new Starter();
+    private AlertDialog confirmDialog;
+    private boolean neuralBusy, storeBusy;
     @Override protected void onDestroy() {
         starter.dismiss();
+        if(confirmDialog!=null) { confirmDialog.dismiss(); confirmDialog=null; }
         super.onDestroy();
     }
     private static final int PICK_PACK = 4, PICK_NEURAL=15;
     private TextView neuralAction;
     private void changeNeural(Uri uri) {
-        neuralAction.setEnabled(false);
+        if(neuralBusy || storeBusy) return;
+        neuralBusy=true;
+        if(neuralAction!=null) neuralAction.setEnabled(false);
         new Thread(()->{
             boolean ok=Neural.change(getApplicationContext(),uri);
             runOnUiThread(()->{
+                neuralBusy=false;
                 if(isDestroyed()) return;
-                neuralAction.setEnabled(!DictionaryStore.downloading());
-                if(ok) status.setText(packTitle(DictionaryStore.current()));
-                neuralAction.setText(neuralLabel());
+                if(neuralAction!=null) {
+                    neuralAction.setEnabled(!storeBusy && !DictionaryStore.downloading());
+                    neuralAction.setText(neuralLabel());
+                }
+                if(ok && !storeBusy && !DictionaryStore.downloading() && status!=null)
+                    status.setText(packTitle(DictionaryStore.current()));
                 Toast.makeText(this,ok?(uri==null?"已移除":"4M 模型已启用"):"请确认文件可读且版本匹配，或从「神经重排」手动导入",Toast.LENGTH_LONG).show();
             });
         },"optional-model").start();
@@ -113,6 +122,7 @@ public class MainActivity extends Activity {
         startActivity(new Intent(Settings.ACTION_INPUT_METHOD_SETTINGS));
     }
     private final DictionaryStore.Status onStatus = (text,busy,external,grammar) -> {
+        storeBusy=busy;
         boolean fetching=DictionaryStore.downloading();
         if (fetching) showResult=true;
         else if (busy) showResult=false;
@@ -121,7 +131,7 @@ public class MainActivity extends Activity {
         if(section!=PACKS) return;
         if(neuralAction!=null) {
             neuralAction.setText(neuralLabel());
-            neuralAction.setEnabled(!busy);
+            neuralAction.setEnabled(!busy && !neuralBusy);
         }
         String summary=fetching || showResult ? DictionaryStore.current() : text;
         status.setText(packTitle(summary));
@@ -205,14 +215,17 @@ public class MainActivity extends Activity {
         if (name.length()>70 || name.matches("(?s).*[\\p{Cc}\\p{Cf}].*")) name="";
         boolean neural=name.toLowerCase(java.util.Locale.ROOT).endsWith(".safetensors")
                 || "application/x-safetensors".equals(intent.getType());
-        new AlertDialog.Builder(this).setTitle("导入并启用文件？")
+        if(confirmDialog!=null) confirmDialog.dismiss();
+        confirmDialog=new AlertDialog.Builder(this).setTitle("导入并启用文件？")
                 .setMessage((name.isEmpty() ? "" : name+"\n\n")+"只导入可信来源的词典、语法或 4M 模型。校验通过后替换当前同类文件。")
                 .setNegativeButton("取消",(d,w) -> intent.setAction(null))
                 .setOnCancelListener(d -> intent.setAction(null))
                 .setPositiveButton("导入",(d,w) -> {
                     intent.setAction(null);
                     if(neural) changeNeural(uri); else importFiles(new Uri[]{uri});
-                }).show();
+                }).create();
+        confirmDialog.setOnDismissListener(d -> { if(confirmDialog==d) confirmDialog=null; });
+        confirmDialog.show();
     }
 
     private EditText field(String hint, int type) {
@@ -381,10 +394,11 @@ public class MainActivity extends Activity {
             Spinner speed=options(appearance,new String[]{"快速 · 220 毫秒","标准 · 300 毫秒","稳妥 · 400 毫秒"},
                     p.getInt("holdMode",1));
             select(speed,i->p.edit().putInt("holdMode",i).apply());
-            speed.setVisibility(hold.isChecked()?View.VISIBLE:View.GONE);
+            View speedWrap=(View)speed.getParent();
+            speedWrap.setVisibility(hold.isChecked()?View.VISIBLE:View.GONE);
             hold.setOnCheckedChangeListener((v,on)->{
                 p.edit().putBoolean("spaceSpeech",on).apply();
-                speed.setVisibility(on?View.VISIBLE:View.GONE);
+                speedWrap.setVisibility(on?View.VISIBLE:View.GONE);
             });
             note(appearance,"连打时会稍等一下，震动后再说话。");
             return;

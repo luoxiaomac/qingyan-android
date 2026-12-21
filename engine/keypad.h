@@ -13,6 +13,7 @@ class KeypadShortcuts {
     static constexpr unsigned bins=16384;
     Item* items=nullptr;
     uint32_t* starts=nullptr;
+    uint32_t wordLimit=0;
     static unsigned bucket(uint32_t code) { return (code*2654435761u)>>18; }
     template<class Emit> static void enumerate(const char* py,int n,Emit emit) {
         if(n<2 || n>8) return;
@@ -47,16 +48,20 @@ public:
         return out.send(starts,(bins+1)*sizeof(uint32_t)) &&
                out.send(items,starts[bins]*sizeof(Item));
     }
-    bool attach(void* data,size_t size) {
+    bool attach(void* data,size_t size,uint32_t limit) {
         constexpr size_t header=(bins+1)*sizeof(uint32_t);
         auto offsets=static_cast<uint32_t*>(data);
-        if(size<header || (size-header)%sizeof(Item) || offsets[bins]!=(size-header)/sizeof(Item)) return false;
+        if(size<header || (size-header)%sizeof(Item) || offsets[0]!=0 ||
+           offsets[bins]!=(size-header)/sizeof(Item)) return false;
+        for(unsigned i=0;i<bins;i++) if(offsets[i]>offsets[i+1]) return false;
         starts=offsets;
         items=reinterpret_cast<Item*>(offsets+bins+1);
+        wordLimit=limit;
         return true;
     }
-    void release() { free(items);free(starts);items=nullptr;starts=nullptr; }
+    void release() { free(items);free(starts);items=nullptr;starts=nullptr;wordLimit=0; }
     template<class Row> void build(unsigned count,Row row) {
+        wordLimit=count;
         starts=static_cast<uint32_t*>(calloc(bins+1,sizeof(uint32_t)));
         if(!starts) return;
         for(unsigned i=0;i<count;i++) {
@@ -86,7 +91,7 @@ public:
         }
         unsigned b=bucket(code);
         for(unsigned i=starts[b],end=starts[b+1];i<end && i-starts[b]<4096;i++)
-            if(items[i].code==code) emit(items[i].word);
+            if(items[i].code==code && items[i].word<wordLimit) emit(items[i].word);
     }
 };
 }

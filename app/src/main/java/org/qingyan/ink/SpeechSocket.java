@@ -12,6 +12,7 @@ import static java.nio.charset.StandardCharsets.US_ASCII;
 final class SpeechSocket implements Closeable {
     private final SecureRandom random=new SecureRandom();
     private final Socket transport=new Socket();
+    private volatile SSLSocket secure;
     private DataInputStream in;
     private OutputStream out;
     private static final int LIMIT=1024*1024;
@@ -25,6 +26,8 @@ final class SpeechSocket implements Closeable {
         raw.setTcpNoDelay(true);
         raw.setSoTimeout(6000);
         SSLSocket tls=(SSLSocket)((SSLSocketFactory)SSLSocketFactory.getDefault()).createSocket(raw,host,port,true);
+        secure=tls;
+        tls.setSoTimeout(6000);
         SSLParameters options=tls.getSSLParameters();
         options.setEndpointIdentificationAlgorithm("HTTPS");
         tls.setSSLParameters(options);
@@ -34,7 +37,8 @@ final class SpeechSocket implements Closeable {
         byte[] nonce=new byte[16];
         random.nextBytes(nonce);
         String key=Base64.getEncoder().encodeToString(nonce);
-        String request="GET "+path+" HTTP/1.1\r\nHost: "+host+"\r\nUpgrade: websocket\r\n"+
+        String hostHeader=port==443 ? host : host+":"+port;
+        String request="GET "+path+" HTTP/1.1\r\nHost: "+hostHeader+"\r\nUpgrade: websocket\r\n"+
             "Connection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: "+key+"\r\n"+headers+"\r\n";
         out.write(request.getBytes(US_ASCII));
         out.flush();
@@ -44,24 +48,30 @@ final class SpeechSocket implements Closeable {
             if(response.length()>=4 && response.substring(response.length()-4).equals("\r\n\r\n")) break;
         }
         String[] lines=response.toString().split("\r\n");
-        if(!response.toString().endsWith("\r\n\r\n") || !lines[0].matches("HTTP/1[.]1 101( .*)?"))
+        if(!response.toString().endsWith("\r\n\r\n") || lines.length==0 || !lines[0].matches("HTTP/1[.]1 101( .*)?"))
             throw new ProtocolException();
         String check=Base64.getEncoder().encodeToString(MessageDigest.getInstance("SHA-1")
                 .digest((key+"258EAFA5-E914-47DA-95CA-C5AB0DC85B11").getBytes(US_ASCII)));
         boolean accept=false, upgrade=false, connection=false;
-        for(String line:lines) {
+        for(int idx=1;idx<lines.length;idx++) {
+            String line=lines[idx];
             int i=line.indexOf(':');
             if(i<1) continue;
             String value=line.substring(i+1).trim();
             switch(line.substring(0,i).toLowerCase(Locale.ROOT)) {
                 case "sec-websocket-accept": accept=value.equals(check); break;
-                case "upgrade": upgrade=value.equalsIgnoreCase("websocket"); break;
-                case "connection": connection=value.toLowerCase(Locale.ROOT).contains("upgrade"); break;
+                case "upgrade": upgrade|=hasToken(value,"websocket"); break;
+                case "connection": connection|=hasToken(value,"upgrade"); break;
             }
         }
         if(!(accept && upgrade && connection)) throw new ProtocolException();
         raw.setSoTimeout(75000);
         tls.setSoTimeout(75000);
+    }
+
+    private static boolean hasToken(String header,String token) {
+        for(String part:header.split(",")) if(part.trim().equalsIgnoreCase(token)) return true;
+        return false;
     }
 
     synchronized void send(int opcode,byte[] payload) throws IOException {
@@ -86,9 +96,12 @@ final class SpeechSocket implements Closeable {
             int a=in.readUnsignedByte(), b=in.readUnsignedByte(), op=a&15;
             if((a&112)!=0 || b>=128) throw new ProtocolException();
             long n=b==126?in.readUnsignedShort():b==127?in.readLong():b;
-            if(n<0 || n>LIMIT-message.size()) throw new ProtocolException();
             boolean last=(a&128)!=0;
-            if(op>=8 && (!last || n>125)) throw new ProtocolException();
+            if(op>=8) {
+                if(!last || n<0 || n>125) throw new ProtocolException();
+            } else if(n<0 || n>LIMIT-message.size()) {
+                throw new ProtocolException();
+            }
             byte[] payload=new byte[(int)n];
             in.readFully(payload);
             if(op==9) { send(10,payload); continue; }
@@ -102,6 +115,8 @@ final class SpeechSocket implements Closeable {
     }
 
     public void close() {
+        SSLSocket s=secure;
+        if(s!=null) { try { s.close(); } catch(IOException ignored) {} }
         try { transport.close(); } catch(IOException ignored) {}
     }
 }
