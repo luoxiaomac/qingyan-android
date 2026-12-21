@@ -1,0 +1,32 @@
+# 给帮忙改轻言的 AI
+
+先读 [README](README.md) 了解使用流程，再看 [手册](GUIDE.md) 与 [许可边界](NOTICE.md)。这是独立的 Android 输入法工程。用户只想改翻译语气、主题、工具栏或震动时，先看看设置里能否直接完成。
+
+## 从哪里改
+
+下表的 Java 文件都在 [org.qingyan.ink](app/src/main/java/org/qingyan/ink)。
+
+| 目标 | 入口 | 容易漏掉的事 |
+| --- | --- | --- |
+| 翻译语气与语言 | Cloud.java 的 TONE、LANG、translate，MainActivity.java 的设置，QingyanService.java 的草稿流程 | 保持已有语言下标与用户选项一致。原文按数据处理，保留名字、语气、换行和链接，输出只有译文。 |
+| 外观、键位和工具栏 | Appearance.java、Keyboard.java、KeyArt.java | 检查浅色、深色、横屏、系统底栏和窄屏。图标变小也要保留足够的触控范围。 |
+| 滑动、震动与空格听写 | KeyGrid.java、KeyPulse.java、SpaceHold.java、VoicePanel.java | 选词优先，横滑移光标，长按才开麦，首帧就绪再给提示。测试多指、取消和切换输入框。 |
+| 语音链路 | Microphone.java、SpeechFrames.java、LiveSpeech.java、TencentSentence.java | 保留首帧，取消和切换输入框后丢弃迟到的结果。真实录音与云端测试须由用户授权。 |
+| 中文词和读音 | data/chat.tsv、readings.tsv、keypad.tsv，tools/builtin.py | 一个词的多种读音可共存。别用整句硬编码修一条测试。词库更新先保留原始频次，改读音时指定旧音。 |
+| 英文补全与混输 | data/en_*.tsv、English.java、Mixed.java | 词表按小写键排序，检查中文简拼冲突。补全要点选，空格不代替用户改词。 |
+| 拼音切分与候选 | engine/decoder.cpp、keypad.h、ranking.h、gram.h，app/src/main/cpp/session.cpp | 分开测全拼、九键。比较开关语法模型前后的首选、前五和尾延迟。 |
+| 包导入与构建 | DictionaryStore.java、PackDownload.java、tools/build.py、tools/snapshot.py | 验证、索引和下载放后台。新增源码或资源后检查源码归档白名单。 |
+
+## 可以直接交给 Agent 的任务
+
+> 帮我加一套暖灰色主题，保留现有主题编号和默认值。先列出要改的文件，再做最小改动。用浅色和深色输入框检查全拼、九键、候选和按下状态，给我截图和测试结果。只在本地构建。
+
+> 帮我把墨西哥西班牙语的社交翻译调得更像朋友间聊天。先给我一段可粘贴到自定义风格的提示词，再用五句虚构对话解释如何判断效果。不要读取密钥或调用付费服务。
+
+## 修改和交付
+
+- 应用用 Android SDK、Java 和 C++17，构建用 Python 标准库。保留直接构建流程。不要引入旧工程源码或不明来源的数据。
+- 不把输入框内容、剪贴板、音频、密钥、签名文件写进日志、样例或提交。测试使用虚构文本与临时凭据。没有用户指令时不联网发送内容。
+- 改引擎先跑 `python3 tools/build.py sanitize`。通用检查为 `python3 tools/build.py test`、`python3 tests/composition.py`、`python3 tools/build.py apk` 和 `(cd build && shasum -a 256 -c SHA256SUMS)`。环境版本见 [构建说明](GUIDE.md#构建与验证)。
+- 新增项目源码使用 `SPDX-License-Identifier: LicenseRef-MITNC-1.0`。独立数据按其原许可保留声明和来源。发布包里不要混入私有模型、真实用户数据或本地签名文件。
+- 交付时写明改动、实测环境、尚未验证的项目。没有明确授权时不提交、不推送、不安装到用户手机。

@@ -1,0 +1,47 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
+package org.qingyan.ink;
+
+import java.io.*;
+import java.util.*;
+import java.util.concurrent.*;
+
+public class SpeechTest {
+    private static void framing(int length,int confirmAt) {
+        byte[] source=new byte[length];
+        new Random(27).nextBytes(source);
+        SpeechFrames audio=new SpeechFrames();
+        ByteArrayOutputStream sent=new ByteArrayOutputStream();
+        for(int pos=0;pos<length;pos+=640) {
+            audio.write(source,pos,Math.min(640,length-pos));
+            if(audio.size()>=confirmAt) audio.drain(frame->{
+                assert frame.length==1280;
+                sent.write(frame,0,frame.length);
+            },false);
+            else assert sent.size()==0;
+        }
+        if(length>=confirmAt) {
+            audio.drain(frame->sent.write(frame,0,frame.length),true);
+            audio.drain(frame->{throw new AssertionError("duplicate tail");},true);
+            assert Arrays.equals(sent.toByteArray(),source);
+        } else assert sent.size()==0;
+        assert Arrays.equals(audio.toByteArray(),source);
+    }
+    public static void main(String[] args) throws Exception {
+        for(int delay:new int[]{0,120,200,320,500})
+            for(int bytes:new int[]{640,3840,3850,15998,16000,1920000}) framing(bytes,delay*32);
+        for(boolean flip:new boolean[]{true,false}) {
+            for(int failure=0;failure<4;failure++) {
+                CompletableFuture<String> a=new CompletableFuture<>(), b=new CompletableFuture<>();
+                SpeechRace race=flip?new SpeechRace(b,a):new SpeechRace(a,b);
+                if((failure&1)!=0) a.completeExceptionally(new IOException()); else a.complete("早");
+                if(failure==0) assert race.await().equals("早");
+                if((failure&2)!=0) b.complete(" "); else b.complete("晚");
+                if(failure==3) {
+                    try {race.await();throw new AssertionError("empty speech");}
+                    catch(ExecutionException expected) {}
+                } else assert race.await().equals(failure==1?"晚":"早");
+            }
+        }
+        System.out.println("30 PCM onset, cancellation and tail cases; 8 final races OK");
+    }
+}

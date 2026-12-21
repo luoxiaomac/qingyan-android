@@ -1,0 +1,66 @@
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
+"""Exercise the actual Java preedit and JNI layer without UI or Android."""
+from pathlib import Path
+import os, platform, subprocess, tempfile, sys, struct
+
+root = Path(__file__).resolve().parents[1]
+os.chdir(root)
+sys.path.insert(0,str(root/"tools"))
+import binary
+import pack
+osname = platform.system()
+app = root/"app/src/main"
+package = app/"java/org/qingyan/ink"
+jdk = os.getenv("JAVA_HOME") or (subprocess.check_output(["/usr/libexec/java_home","-v","21"],text=True).strip()
+                                if osname == "Darwin" else None)
+if not jdk:
+    raise SystemExit("Set JAVA_HOME to your JDK")
+jdk = Path(jdk)
+with tempfile.TemporaryDirectory() as folder:
+    def run(*args):
+        subprocess.run(list(map(str,args)),check=True)
+    lib = Path(folder)/("libink.dylib" if osname == "Darwin" else "libink.so")
+    run(os.getenv("CXX","c++"),"-std=c++17","-O2","-shared","-fPIC","-Iengine","-Ibuild",
+        "-I"+str(jdk/"include"),"-I"+str(jdk/"include"/osname.lower()),"engine/decoder.cpp",
+        "engine/lexicon.cpp",app/"cpp/session.cpp","-o",lib)
+    run(jdk/"bin/javac","-encoding","UTF-8","-d",folder,"tests/CompositionTest.java",
+        *(package/(n+".java") for n in ("Session","Readings","Revision","Composition")))
+    sample=Path(folder)/"sample.qyd"
+    pack.write(pack.normalize({("米好","mi'hao"):100}),sample,{})
+    # An artificial one-entry grammar. Exercises the adapter and history
+    # reset without a network, a vendor model or an external dictionary.
+    grammar=Path(folder)/"tiny.gram"
+    def write_gram(path,phrase,strength):
+        units=[0]*256
+        node=0
+        used={0}
+        for ch in phrase:
+            for byte in (64+(ord(ch)>>8), ord(ch)&255):
+                base=next(b for b in range(1,256) if b!=node and (b^byte) not in used)
+                units[node]|=(node^base)<<10
+                node=base^byte
+                used.add(node)
+                units[node]=byte
+        leaf=next(i for i in range(1,256) if i not in used)
+        units[node]|=((node^leaf)<<10)|256
+        units[leaf]=0x80000000|strength
+        path.write_bytes(struct.pack("<32sIII256I",b"Rime::Grammar/1.0",0,256,4,*units))
+    write_gram(grammar,"你好晚上",180000)
+    # Force four distinct single-character transitions before the ambiguity.
+    separate=Path(folder)/"separate.qyd"
+    pack.write(pack.normalize({("你","ni"):100,("好","hao"):100,
+                               ("早上","zao'shang"):10000,("晚上","wan'shang"):1000}),separate,{})
+    span=Path(folder)/"span.gram"
+    write_gram(span,"你好你好晚上",225000)
+    cut=Path(folder)/"cut.qyd"
+    pack.write(pack.normalize({("洗啊","xi'a"):200,("下","xia"):100,
+                               ("雨","yu"):100,("天","tian"):100000}),cut,{})
+    java=[jdk/"bin/java","-ea","-Xcheck:jni","-Djava.library.path="+folder,"-cp",folder,
+          "org.qingyan.ink.CompositionTest"]
+    run(*java,"--builtin")
+    fixture=Path(folder)
+    (fixture/"build").mkdir()
+    binary.generate(fixture/"build"/"ink.qyd")
+    for name in ("data","tests"):
+        (fixture/name).symlink_to(root/name,target_is_directory=True)
+    subprocess.run([*java,sample,grammar,separate,span,cut,*sys.argv[1:]],cwd=fixture,check=True)

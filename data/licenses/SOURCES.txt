@@ -1,0 +1,80 @@
+Qingyan built-in dictionary — sources and changes
+
+The upstream terms in this directory remain applicable to their respective
+contributions. Qingyan's original additions are MIT. This distribution
+includes filtered vocabulary, normalized readings and aggregate counts.
+Changes include pruning, pronunciation corrections, new chat phrases,
+manual frequency floors, keypad adjustments and conversion to QYD1.
+No upstream program or original conversation transcripts are included.
+
+1. fxsjy/jieba (MIT License)
+   https://github.com/fxsjy/jieba
+   Copyright (c) 2013 Sun Junyi
+   Used for base Simplified Chinese vocabulary and segmented unigram counts
+   (heavily pruned to remove obscure rare words and random person names).
+
+2. thunlp/THUOCL (MIT License)
+   https://github.com/thunlp/THUOCL
+   Copyright (c) 2018 THUNLP (Tsinghua University)
+   Used for domain vocabularies (IT, finance, idioms, major place names,
+   food, law, medicine, automotive, classic verses), DF-pruned to remove
+   obscure entries.
+
+3. mozillazg/pinyin-data & mozillazg/phrase-pinyin-data (MIT License)
+   https://github.com/mozillazg/pinyin-data
+   https://github.com/mozillazg/phrase-pinyin-data
+   Copyright (c) 2016 mozillazg (pinyin-data)
+   Copyright (c) 2017 mozillazg (phrase-pinyin-data)
+   Used for Mandarin character readings and
+   phrase readings (pinyin.txt, di.txt, overwrite.txt ONLY;
+   cc_cedict.txt and zdic_*.txt are strictly excluded).
+
+4. Unicode Unihan Database (Unicode License v3 / Unicode-3.0)
+   https://www.unicode.org/Public/UCD/latest/ucd/Unihan.zip
+   Copyright (c) Unicode, Inc.
+   Used for official kTGHZ2013 readings and kHanyuPinlu single-character
+   reading frequency ratios.
+
+5. thu-coai/CrossWOZ (Apache License 2.0)
+   https://github.com/thu-coai/CrossWOZ
+   Copyright (c) Tsinghua University CoAI Group
+   Used for modern everyday Mandarin conversational word frequency statistics.
+
+6. thu-coai/KdConv (Apache License 2.0)
+   https://github.com/thu-coai/KdConv
+   Copyright (c) Tsinghua University CoAI Group
+   Used for modern everyday Mandarin conversational word frequency statistics.
+
+7. Mozilla Common Voice Simplified Chinese Sentences (CC0 1.0 Public Domain)
+   https://commonvoice.mozilla.org/
+   Used for modern everyday Mandarin spoken sentence frequency statistics.
+
+8. Qingyan Self-Authored Curated Tables (MIT License)
+   Original modern computer science, software engineering, AI/LLM, everyday
+   digital life, and conversational phrase tables authored for Qingyan IME.
+
+Input snapshots (SHA-256, before Qingyan corrections)
+9d39995b5de714e8ce93716ed5d15eaa0792d68e407cdf8a0add2893b8f4150b  unihan_readings / Unihan_Readings.txt
+83be5ecdfe0b8fcc1202ae45882a2f983c013db87ba68369d94a4dad775382bb  pinyin_data/kTGHZ2013.txt / kTGHZ2013.txt
+3538219db8ef4809e8de51c82655aedabacbc54f92acbe6a0e6925156f845f76  pinyin_data/kMandarin_8105.txt / kMandarin_8105.txt
+2aeaffe532e90cb7f56af9121a016d2b2041712b0f18bb0e03a5040d78a1ea22  pinyin_data/kMandarin_overwrite.txt / kMandarin_overwrite.txt
+0315577104e148c60f8069d65a45b28f5bea6e83912efc576f64e043a3840e06  pinyin_data/overwrite.txt / overwrite.txt
+ae255fab58d7bc31ddf2750b00eee5b960a5f9a82a689ca471a10a04a2a9be35  phrase_pinyin_data / upstream.zip
+a6ee256e35d19fe7191e0d135441ba6183b3bbbf8df7f83c905ddce2c2f4ff4d  qingyan_blocklist / blocklist.tsv
+9728e29fb470748315d6234faa6d5782f8a7fbb29b8b88ba5a413ec0d2333b0e  qingyan_tech_ai_cn / tech_ai_cn.tsv
+86ddb2013afd3b247f47d6ce828d0a0babd4d390f3951e49a66adc8cd5063c36  qingyan_common_words / common_words.tsv
+7aec06a7c6519e3bbf41248dd187904ea534eb7a2495b87b40f1906994a4cea3  qingyan_public_frequency / public_frequency.tsv
+a6e48581ccb9be5cb1f3192e128ca604bafb4158149f0e7d588932d31d5b44c4  qingyan_brands_life / brands_life.tsv
+88dea6d6751e6b3507cb4af63a7f324f6da34afde90110bfda8cc15d89c09fdf  qingyan_workplace_head / workplace_life.tsv
+e9efca19fe9619a3a9be1ae6f3976eea23b1319944abde57119b5f0e3a314310  curated_tech_modern / curated_tech_modern.tsv
+e632c26a7d39b509b6456d09651704288b24ea510f7585ac82b42124f2000831  curated_creator_ai / curated_creator_ai.tsv
+486aa7e7b58ad3271737d8473a3019c0137e4b961de8e4a0155db1ccf57cb70e  curated_daily_life / curated_daily_life.tsv
+0c710aeaf9b75b345c944c3c4f625bb4c8135ee97518dc5be5f444bf5ed1f89b  thunlp_THUOCL / upstream.zip
+97639e2b658fdc7b31c2139718d13ce098dd87c5f8010f69c6b327b659a1ae28  fxsjy_jieba / upstream.zip
+c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4  crosswoz/LICENSE / LICENSE
+b81f6a0845011bb4593d21dd58e2d76af4dd5d52e300ecc68cb8dee17ccc3cf8  crosswoz/train.json.zip / train.json.zip
+b2b717990f6f0a1c98daaf5dc465e61d42f7de69c0d31e88e674275b1f34c94c  crosswoz/val.json.zip / val.json.zip
+e57703894995211bba8638f130dc7df81e8992b71f3c05c10022ad23d6ca5310  crosswoz/test.json.zip / test.json.zip
+d05845f1f5597d5300f0941d17ca16866d1dabbc9efa9999a242a2cbc3885c5e  kdconv / kdconv.zip
+f2ff2dd62368539d1de60bc6f92c1bd2a55814817afee3772bd7264ffe253f00  commonvoice/cn.txt / cn.txt
+c3431534ec4dc0a087546c6e9f254295babec6a42f70bce738da629d41c76ca8  commonvoice/sentence-collector.txt / sentence-collector.txt

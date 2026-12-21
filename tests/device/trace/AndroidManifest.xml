@@ -1,0 +1,10 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="lab.qymit.trace" android:versionCode="1" android:versionName="1.0">
+    <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="35"/>
+    <application android:label="IME Trace" android:allowBackup="false"
+        android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <activity android:name=".Editor" android:exported="true"
+            android:windowSoftInputMode="stateAlwaysVisible|adjustResize"/>
+    </application>
+    <instrumentation android:name=".Replay" android:targetPackage="lab.qymit.trace"/>
+</manifest>

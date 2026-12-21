@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="org.qingyan.ink" android:versionCode="24" android:versionName="0.22.0-preview">
+    <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35"/>
+    <uses-permission android:name="android.permission.VIBRATE"/>
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+    <application android:usesCleartextTraffic="false" android:label="@string/app_name" android:icon="@drawable/mark"
+        android:allowBackup="false" android:theme="@style/AppTheme" android:extractNativeLibs="true">
+        <activity android:name=".MainActivity$FromKeyboard" android:exported="false"
+            android:taskAffinity="" android:launchMode="singleTask"
+            android:excludeFromRecents="true" android:windowSoftInputMode="adjustResize"/>
+        <activity android:name=".MainActivity" android:exported="true"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:scheme="content" android:host="*"/>
+                <data android:pathSuffix=".qyd"/>
+                <data android:pathSuffix=".gram"/>
+                <data android:pathSuffix=".safetensors"/>
+                <data android:pathPattern=".*\\.qyd"/>
+                <data android:pathPattern=".*\\.gram"/>
+                <data android:pathPattern=".*\\.safetensors"/>
+                <data android:pathPattern=".*\\..*\\.qyd"/>
+                <data android:pathPattern=".*\\..*\\.gram"/>
+                <data android:pathPattern=".*\\..*\\.safetensors"/>
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:scheme="content" android:host="*"/>
+                <data android:pathSuffix=".qyd"/>
+                <data android:pathSuffix=".gram"/>
+                <data android:pathSuffix=".safetensors"/>
+                <data android:pathPattern=".*\\.qyd"/>
+                <data android:pathPattern=".*\\.gram"/>
+                <data android:pathPattern=".*\\.safetensors"/>
+                <data android:pathPattern=".*\\..*\\.qyd"/>
+                <data android:pathPattern=".*\\..*\\.gram"/>
+                <data android:pathPattern=".*\\..*\\.safetensors"/>
+                <data android:mimeType="*/*"/>
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:scheme="content"/>
+                <data android:mimeType="application/x-qyd"/>
+                <data android:mimeType="application/x-gram"/>
+                <data android:mimeType="application/x-safetensors"/>
+            </intent-filter>
+        </activity>
+        <activity android:name=".Microphone" android:exported="false" android:theme="@android:style/Theme.Translucent.NoTitleBar"/>
+        <service android:name=".QingyanService" android:exported="true"
+            android:label="@string/app_name" android:permission="android.permission.BIND_INPUT_METHOD">
+            <intent-filter>
+                <action android:name="android.view.InputMethod"/>
+            </intent-filter>
+            <meta-data android:name="android.view.im" android:resource="@xml/method"/>
+        </service>
+    </application>
+</manifest>

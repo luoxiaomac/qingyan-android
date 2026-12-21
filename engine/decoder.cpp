@@ -1,0 +1,638 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
+#include "decoder.h"
+#include "lexicon.h"
+#include "ranking.h"
+#include "keypad.h"
+#include <string.h>
+
+namespace ink {
+namespace {
+// All three rows in half-key units, including the stagger at A and Z.
+struct Position { int x, y; };
+constexpr Position position(char letter) {
+    constexpr const char* rows[] = {"qwertyuiop","asdfghjkl","zxcvbnm"};
+    constexpr int offsets[] = {0,1,3};
+    for (int row=0; row<3; ++row)
+        for (int i=0; rows[row][i]; ++i)
+            if (rows[row][i] == letter) return {2*i + offsets[row],row};
+    return {-10,-10};
+}
+struct Keyboard {
+    Position centers[26]{};
+    constexpr Keyboard() {
+        for (int i=0; i<26; ++i) centers[i] = position('a'+i);
+    }
+};
+constexpr Keyboard qwerty;
+bool adjacent(char a, char b) {
+    auto p = qwerty.centers[a-'a'], q = qwerty.centers[b-'a'];
+    int dx = p.x-q.x, dy = p.y-q.y;
+    return a != b && dx*dx + 3*dy*dy <= 4;
+}
+
+bool valid(Layout layout, char ch) {
+    return layout == Layout::Letters ? ch >= 'a' && ch <= 'z' : ch >= '2' && ch <= '9';
+}
+}
+
+void Decoder::clear(Layout l) {
+    layout = l;
+    model = primary && primary->keypad && l==Layout::Digits ? primary->keypad : primary;
+    fallbackAt=-1;
+    length = locked = 0;
+    keys[0] = 0;
+    frames[0].count = 1;
+    frames[0].active=0;
+    frames[0].carried=false;
+    frames[0].paths[0] = {0, 0, 0, 0};
+}
+
+void Decoder::Frame::insert(Path p) {
+    int i = count;
+    if (i == beam && paths[i - 1].score >= p.score) return;
+    // Different segmentations can produce exactly the same Han sentence.
+    // Merge those before they consume the limited slots for other readings.
+    if(p.fingerprint) for(int j=0;j<count;j++) {
+        if(paths[j].fingerprint!=p.fingerprint) continue;
+        if(paths[j].score>=p.score) return;
+        i=j;
+        --count;
+        break;
+    }
+    if (i == beam) --i;
+    while (i && paths[i - 1].score < p.score) {
+        paths[i] = paths[i - 1];
+        --i;
+    }
+    paths[i] = p;
+    if (count < beam) ++count;
+}
+
+// An alternate final word may be absent from all 20 visible search paths
+// yet still win on the next key. Preserve its backpointer separately.
+void Decoder::Frame::retain(History state,Path p) {
+    int slot=0;
+    for (int i=0;i<active;i++) {
+        if (states[i]==state) {
+            if (p.score>paths[beam+i].score) {
+                paths[beam+i]=p;
+                lowest=-1;
+            }
+            return;
+        }
+        if(paths[beam+i].score<paths[beam+slot].score) slot=i;
+    }
+    if(active<histories) slot=active++;
+    else if(paths[beam+slot].score>=p.score) return;
+    lowest=-1;
+    states[slot]=state;
+    paths[beam+slot]=p;
+}
+
+// Retained paths compete independently of the visible beam. Both floors
+// must be met before a candidate may be skipped, including on equal scores.
+int Decoder::Frame::floor() const {
+    if(count<beam || active<histories) return -2147483647;
+    if(lowest<0) {
+        lowest=0;
+        for(int i=1;i<active;i++) if(paths[beam+i].score<paths[beam+lowest].score) lowest=i;
+    }
+    int threshold=paths[beam+lowest].score;
+    return threshold<paths[beam-1].score?threshold:paths[beam-1].score;
+}
+
+Decoder::Sources::Sources(const Frame& prefix,bool contextual):end(prefix.count) {
+    for(int i=0;i<end;i++) rank[i]=i;
+    for(int i=0;i<prefix.active;i++) {
+        const auto& alt=prefix.paths[beam+i];
+        bool seen=false;
+        for(int j=0;j<prefix.count;j++) {
+            const auto& p=prefix.paths[j];
+            if(p.word==alt.word && p.prev==alt.prev && p.rank==alt.rank) { seen=true;break; }
+        }
+        if(!seen) rank[end++]=beam+i;
+    }
+    if(contextual) for(int i=0;i<end;i++) {
+        same[i]=i;
+        for(int j=0;j<i;j++) if(prefix.paths[rank[j]].context==prefix.paths[rank[i]].context) {
+            same[i]=j;
+            break;
+        }
+    }
+}
+
+void Decoder::extend(Frame& dst,int start,unsigned id,const Word& w,const Sources& src) {
+    const Frame& prefix=frames[start];
+    int gain=ranking::exact(w,layout);
+    const bool join=layout==Layout::Digits && start && keys[start-1]!=39 && (w.categories&2);
+    const bool contextual=model && (start ? keys[start-1]!=39 : prefix.paths[0].context!=0);
+    const unsigned category=layout==Layout::Digits ? w.categories&1 : 0;
+    // Keep one earlier full-keyboard repair alive through subsequent exact
+    // words. It cannot displace a literal parse, or feed another repair.
+    if(prefix.carried) {
+        Path p{prefix.paths[repairSlot].score+gain,id,start,repairSlot};
+        if(!dst.carried || p.score>dst.paths[repairSlot].score) dst.paths[repairSlot]=p;
+        dst.carried=true;
+    }
+    if(!prefix.count) return;
+    const bool bounded=contextual && model->maxGain>=0 && model->maxGain<1000000;
+    int floor=bounded ? dst.floor() : -2147483647;
+    const int ceiling=gain+(join?ranking::maxJoin:0)+(bounded?model->maxGain:0);
+    // No retained winner can exceed the best visible score.
+    if(bounded && prefix.paths[0].score+ceiling<=floor) return;
+    uint64_t suffix=0,scale=1;
+    int scores[repairSlot];
+    unsigned computed=0;
+    const bool byReading=layout==Layout::Digits && model && primary->keypad;
+    Path best{-2147483647,id,start,0};
+    auto take=[&](int i) {
+        int rank=src.rank[i];
+        auto& prev=prefix.paths[rank];
+        int value=prev.score+gain;
+        if(join && (src.joins&(1u<<i))) value+=ranking::maxJoin;
+        History prior=contextual ? prev.context : 0;
+        if(prior) {
+            int at=src.same[i];
+            if(!(computed&(1u<<at))) {
+                scores[at]=model->score(model->data,prior,w);
+                computed|=1u<<at;
+            }
+            value+=scores[at];
+        }
+        if(value<=floor) return;
+        if(prior && (src.penalized&(1u<<i))) value-=8;
+        if(scale==1) for(int j=0;j<w.count*3;j++) {
+            suffix=suffix*257+static_cast<unsigned char>(w.text[j]);
+            scale*=257;
+        }
+        Path p{value,id,start,rank};
+        p.fingerprint=prev.fingerprint*scale+suffix;
+        if(model) {
+            p.context=model->advance(model->data,prior,w);
+            if(!byReading) dst.retain((p.context<<1)|category,p);
+        }
+        if(value>best.score) best=p;
+        dst.insert(p);
+    };
+    for(int i=0;i<prefix.count;i++) {
+        if(bounded && prefix.paths[i].score+ceiling<=floor) break;
+        if(i && !contextual && dst.count==beam &&
+           dst.paths[beam-1].score>=prefix.paths[i].score+ceiling) break;
+        take(i);
+    }
+    if(join || contextual) for(int i=prefix.count;i<src.end;i++)
+        if(!bounded || prefix.paths[src.rank[i]].score+ceiling>floor) take(i);
+    if(best.score==-2147483647) return;
+    // All paths through this word share a last reading. Keep its best
+    // backpointer once, so homophones cannot fill the reserve. The path
+    // still carries the original context for the next transition.
+    if(byReading) dst.retain((History(w.syllables[w.count-1])<<1)|category,best);
+    else if(!model && layout==Layout::Digits) dst.retain(category,best);
+}
+
+bool Decoder::push(char key) {
+    fallbackAt=-1;
+    if (length == kLimit || !words.ready()) return false;
+    if (key == '\'') {
+        if (!length || keys[length-1] == '\'') return false;
+        const Frame& before = frames[length];
+        keys[length++] = key;
+        keys[length] = 0;
+        graph.begin(length);
+        Frame& boundary = frames[length];
+        // Copy paths, not trie states. No word can cross a manual separator.
+        boundary.active=0;
+        boundary.carried=false;
+        boundary.count = before.count;
+        for (int i=0; i<before.count; ++i) boundary.paths[i] = before.paths[i];
+        memset(boundary.suffix, 0, sizeof(boundary.suffix));
+        return true;
+    }
+    if (!valid(layout, key)) return false;
+    auto& index = words.dictionary(layout);
+    keys[length++] = key;
+    keys[length] = 0;
+    Frame& frame = frames[length];
+    graph.begin(length);
+    frame.count = frame.active = 0;
+    frame.carried=false;
+    // Each start position needs just one trie transition. An old dead suffix stays dead.
+    for (int start = length>48?length-48:0; start < length; ++start) {
+        unsigned prior = start == length - 1 ? 0 : frames[length - 1].node(length-1-start);
+        unsigned node = (!prior && start < length - 1) ? 0 : index.step(prior, key);
+        frame.suffix[length-start-1] = node;
+        if (!node || (!frames[start].count && !frames[start].carried)) continue;
+        const auto& n = index.nodes[node];
+        if(!n.exact) continue;
+        const Frame& prefix=frames[start];
+        bool contextual=model && (start ? keys[start-1]!=39 : prefix.paths[0].context!=0);
+        Sources src(prefix,contextual);
+        if(layout==Layout::Digits && start && keys[start-1]!=39) {
+            const bool weakCut=model && primary->keypad && start>locked && graph.ambiguousSingle(start);
+            for(int i=0;i<src.end;i++) {
+                Word tail=words.entry(prefix.paths[src.rank[i]].word);
+                if(tail.categories&1) src.joins|=1u<<i;
+                if(weakCut && !words.syllable(tail.syllables[tail.count-1])[1]) src.penalized|=1u<<i;
+            }
+        }
+        // QYD1 does not require sorted ids. Only use the outer bound if
+        // validation proved monotonicity including the keypad bias.
+        const bool sorted=n.exact>beam && !locked && !prefix.carried &&
+            (!contextual || (model->maxGain>=0 && model->maxGain<1000000)) && words.ordered(layout);
+        const int bonus=(sorted && contextual ? model->maxGain : 0)+
+            (layout==Layout::Digits && start ? ranking::maxJoin : 0);
+        for (unsigned j = 0; j < n.exact; ++j) {
+            unsigned id = index.ids[n.ids + j];
+            const auto& word = words.entry(id);
+            if (!matches(start, word)) continue;
+            if(word.count==1) graph.connect(start,length);
+            // Never lose a syllable edge needed by the reading rail.
+            if(sorted && j>=beam && (length-start>6 || graph.has(start,length))) {
+                int threshold=!model && layout==Layout::Letters && frame.count==beam
+                    ? frame.paths[beam-1].score : frame.floor();
+                if(prefix.paths[0].score+ranking::exact(word,layout)+bonus<=threshold) break;
+            }
+            extend(frame,start,id,word,src);
+        }
+    }
+    if(layout==Layout::Letters && !frame.count && length>=2 && !frame.node(length)) {
+        Frame repaired;
+        repaired.count=0;
+        // Let a shorthand phrase continue into an ordinary exact suffix.
+        // Only carry one fallback, and do not chain speculative repairs.
+        abbreviate(repaired);
+        repairs(repaired);
+        fallbackAt=length;
+        fallbackCount=repaired.count;
+        memcpy(fallback,repaired.paths,sizeof(Path)*fallbackCount);
+        if(repaired.count && (!frame.carried || repaired.paths[0].score>frame.paths[repairSlot].score)) {
+            frame.paths[repairSlot]=repaired.paths[0];
+            frame.carried=true;
+        }
+    }
+    return true;
+}
+
+bool Decoder::pop() {
+    if (!length) return false;
+    if (length == locked) {
+        char saved[kLimit+1];
+        memcpy(saved, keys, length);
+        saved[length-1] = 0;
+        return sync(layout, saved, "", frames[0].paths[0].context);
+    }
+    keys[--length] = 0;
+    return true;
+}
+
+bool Decoder::matches(int start, const Word& word) const {
+    for(int i=0;start<locked && i<word.count;i++) {
+        const char* py=words.syllable(word.syllables[i]);
+        while (*py && start<locked) {
+            if (*py++!=lock[start] || ends[start]!=(!*py)) return false;
+            ++start;
+        }
+    }
+    return true;
+}
+
+int Decoder::syllables(const char **dest, int capacity,bool segmentOnly) const {
+    if (layout != Layout::Digits || !capacity) return 0;
+    bool ok[kLimit+1];
+    if(segmentOnly) graph.cuts(keys,length,frames[length].suffix,ok);
+    int start = locked;
+    if (start < length && keys[start] == 39) ++start;
+    const auto& trie = words.dictionary(layout);
+    int count=0;
+    for(int end=start+6<length?start+6:length;end>start;--end) {
+        if(!graph.has(start,end) || (segmentOnly && !ok[end])) continue;
+        const Node& n=trie.nodes[frames[end].node(end-start)];
+        for(unsigned j=0;j<n.exact;j++) {
+            Word word=words.entry(trie.ids[n.ids+j]);
+            if(word.count!=1) continue;
+            const char* py=words.syllable(word.syllables[0]);
+            int i=0;
+            while(i<count && dest[i]!=py) ++i;
+            if(i==count) dest[count++]=py;
+            if(count==capacity) return count;
+        }
+    }
+    return count;
+}
+
+// Enumerate words that consume a real prefix. Prefer longer dictionary
+// spans. Within one span keep the lookup order, including distinct readings.
+// A page can reach every single character, independent of sentence pruning.
+int Decoder::segments(Results& output,int offset,const char* sound) const {
+    output.count=0;
+    if(!length || offset<0) return -1;
+    const Trie& trie=words.dictionary(layout);
+    bool ok[kLimit+1];
+    graph.cuts(keys,length,frames[length].suffix,ok);
+    int visited=0;
+    for(int end=length;end>0;--end) {
+        unsigned node=frames[end].node(end);
+        if(!node) continue;
+        int used=end+(end<length && keys[end]==39);
+        if(!ok[used]) continue;
+        const Node& n=trie.nodes[node];
+        for(unsigned j=0;j<n.exact;j++) {
+            Word w=words.entry(trie.ids[n.ids+j]);
+            if((used==length && w.count>1) || !matches(0,w)) continue;
+            if(sound && strcmp(words.syllable(w.syllables[0]),sound)) continue;
+            if(visited++<offset) continue;
+            if(output.count==kChoices) return visited-1;
+            auto& candidate=output.items[output.count++];
+            strcpy(candidate.text,w.text);
+            strcpy(candidate.spelling,w.reading);
+            candidate.consumed=used;
+        }
+    }
+    return -1;
+}
+
+bool Decoder::sync(Layout l, const char *s, const char *reading, History seed) {
+    int n = 0;
+    while (s[n]) {
+        if (n == kLimit) return false;
+        if (s[n] == '\'') {
+            if (!n || s[n-1] == '\'') return false;
+        } else if (!valid(l, s[n])) return false;
+        ++n;
+    }
+    // Translate a pinned phonetic prefix into constraints on raw key positions.
+    // A pinned syllable may still be part of a longer word. A manual cut is stronger.
+    int used = 0;
+    char letters[kLimit+1] = {};
+    bool cuts[kLimit] = {};
+    if (*reading && l != Layout::Digits) return false;
+    for (const char *p = reading; *p; ++p) {
+        if (*p == 39) {
+            if (!used || !p[1] || p[1] == 39) return false;
+            if (s[used] == 39) letters[used++] = 39;
+            continue;
+        }
+        if (*p < 'a' || *p > 'z' || used == n ||
+                s[used] != "22233344455566677778889999"[*p-'a']) return false;
+        cuts[used] = !p[1] || p[1] == 39;
+        letters[used++] = *p;
+    }
+    if (!model || !n) seed=0;
+    if (frames[0].paths[0].context != seed || layout != l || used != locked || (used && (memcmp(lock, letters, used)
+            || memcmp(ends, cuts, used * sizeof(bool))))) {
+        clear(l);
+        frames[0].paths[0].context=seed;
+        locked = used;
+        memcpy(lock, letters, used);
+        memcpy(ends, cuts, used * sizeof(bool));
+    }
+    int prefix = 0;
+    while (prefix < length && prefix < n && keys[prefix] == s[prefix]) ++prefix;
+    while (length > prefix) pop();
+    while (length < n) if (!push(s[length])) return false;
+    return true;
+}
+
+void Decoder::emit(Path path, Results& out) const {
+    if (out.count == kChoices) return;
+    unsigned sequence[kLimit];
+    int size = 0;
+    while (true) {
+        sequence[size++] = path.word;
+        if (!path.prev) break;
+        path = frames[path.prev].paths[path.rank];
+    }
+    auto& item = out.items[out.count];
+    size_t t = 0, p = 0;
+    while (size) {
+        const auto& word = words.entry(sequence[--size]);
+        size_t bytes = strlen(word.text), letters = strlen(word.reading);
+        if (t + bytes >= sizeof(item.text) || p + letters + (p ? 1 : 0) >= sizeof(item.spelling)) return;
+        memcpy(item.text + t, word.text, bytes);
+        if (p) item.spelling[p++] = '\'';
+        memcpy(item.spelling + p, word.reading, letters);
+        t += bytes;
+        p += letters;
+    }
+    item.consumed=length;
+    item.text[t] = 0;
+    item.spelling[p] = 0;
+    for (int i = 0; i < out.count; ++i) {
+        if (strcmp(item.text, out.items[i].text) == 0) return;
+    }
+    ++out.count;
+}
+
+void Decoder::suggest(Results& out) const {
+    out.count = 0;
+    if (!length) return;
+    const auto& index = words.dictionary(layout);
+    const Frame& frame = frames[length];
+    // Whole dictionary matches are stable anchors. Rebuilding them from
+    // smaller words must not win just because it collects more join bonuses.
+    // This is a display preference only. All paths can extend on the next key.
+    if(frame.node(length) && !frames[0].paths[0].context) {
+        const Node& whole=index.nodes[frame.node(length)];
+        for(unsigned k=0;k<whole.exact;++k) {
+            unsigned id=index.ids[whole.ids+k];
+            const Word& w=words.entry(id);
+            if(!matches(0,w)) continue;
+            if(w.count>1) {
+                emit({0,id,0,0},out);
+                // Reserve one slot for a frequent continuation of the exact
+                // text AND reading. Never promote unrelated T9 collisions.
+                if(!locked && !strchr(keys,39)) {
+                    int best=w.weight;
+                    unsigned choice=0;
+                    size_t bytes=strlen(w.reading);
+                    for(unsigned j=0;j<whole.more;++j) {
+                        unsigned next=index.ids[whole.ids+whole.exact+j];
+                        const Word& longer=words.entry(next);
+                        if(longer.weight<=best || longer.count<=w.count || longer.length-length>8) continue;
+                        if(strncmp(longer.text,w.text,strlen(w.text)) ||
+                           strncmp(longer.reading,w.reading,bytes) || longer.reading[bytes]!=39) continue;
+                        best=longer.weight;
+                        choice=next;
+                    }
+                    if(best>w.weight) emit({0,choice,0,0},out);
+                }
+            }
+            break;
+        }
+    }
+    Frame ranked;
+    ranked.count = 0;
+    for (int i = 0; i < frame.count; ++i) {
+        Path p = frame.paths[i];
+        if (layout == Layout::Digits && p.prev && keys[p.prev-1] != 39) p.score += ranking::terminal(words.entry(p.word));
+        if(model && model->ending && (!p.prev || keys[p.prev-1]!=39)) {
+            History prior=frames[p.prev].paths[p.rank].context;
+            if(prior) p.score+=model->ending(model->data,prior,words.entry(p.word));
+        }
+        ranked.insert(p);
+    }
+
+    // Predict the unfinished last syllable, including when earlier words are complete.
+    for (int start = length>48?length-48:0; start < length; ++start) {
+        unsigned node = frame.node(length-start);
+        if (!node || (!frames[start].count && (!frames[start].carried || frame.count))) continue;
+        const auto& n = index.nodes[node];
+        for (unsigned j = 0; j < n.more; ++j) {
+            unsigned id = index.ids[n.ids + n.exact + j];
+            const auto& word = words.entry(id);
+            if (!matches(start, word)) continue;
+            int missing = word.length - (length - start);
+            int prefixRank=frames[start].count ? 0 : repairSlot;
+            int score = frames[start].paths[prefixRank].score + ranking::completion(word, missing);
+            // A longer phrase extending a complete multi-syllable entry should be
+            // reachable before unrelated individual character combinations.
+            if (start == 0 && n.exact && length >= 4) {
+                for (unsigned k = 0; k < n.exact; ++k) {
+                    const char* match = words.entry(index.ids[n.ids + k]).reading;
+                    size_t bytes = strlen(match);
+                    if (strchr(match, '\'') && !strncmp(match, word.reading, bytes)
+                            && word.reading[bytes] == '\'') {
+                        score = ranking::extension(word, missing);
+                        break;
+                    }
+                }
+            }
+            // Half weight on an unfinished word. Never use a cut as context.
+            const History history=frames[start].paths[prefixRank].context;
+            if(model && history && (!start || keys[start-1]!=39))
+                score+=model->score(model->data,history,word)/2;
+            ranked.insert({score, id, start, prefixRank});
+        }
+    }
+
+    if(fallbackAt==length) {
+        for(int i=0;i<fallbackCount;i++) ranked.insert(fallback[i]);
+    } else {
+        abbreviate(ranked);
+        repairs(ranked);
+    }
+    if(!frame.count && frame.carried) {
+        const Path& extra=frame.paths[repairSlot];
+        bool seen=false;
+        for(int i=0;i<ranked.count;i++) {
+            const Path& p=ranked.paths[i];
+            if(p.word==extra.word && p.prev==extra.prev && p.rank==extra.rank) { seen=true; break; }
+        }
+        if(!seen) ranked.insert(extra);
+    }
+    for (int i = 0; i < ranked.count; ++i) emit(ranked.paths[i], out);
+}
+
+// Resolve exact phonetic input first. A pinned reading or manual cut
+// prevents any shorthand from jumping across the user's decision.
+void Decoder::abbreviate(Frame& ranked) const {
+    if(locked || length<2 || length>=48 || strchr(keys,39)) return;
+    const Frame& frame=frames[length];
+    if(layout==Layout::Digits) {
+        words.shortcuts().match(keys,length,[&](unsigned id) {
+            const Word w=words.entry(id);
+            if(w.length<=length) return;
+            int score=ranking::exact(w,layout)-18;
+            // Short numeric sequences have many legitimate full readings.
+            // Preserve their best exact path and offer abbreviations below it.
+            if(frame.count && score>=frame.paths[0].score) score=frame.paths[0].score-1;
+            ranked.insert({score,id,0,0});
+        });
+        return;
+    }
+    unsigned visited=0;
+    int budget=4096;
+    for(int split=1;split<=6 && split<length && budget>0;++split) {
+        if(split>1 && !graph.has(0,split) && !(split==2 && keys[1]=='h' &&
+                (keys[0]=='z'||keys[0]=='c'||keys[0]=='s'))) continue;
+        unsigned bit=1u<<(keys[split]-'a');
+        if(visited&bit) continue;
+        visited|=bit;
+        unsigned count=0;
+        auto ids=words.initials(keys[0],keys[split],count);
+        for(unsigned i=0;i<count && budget>0;++i,--budget) {
+            const InitialMatch& item=ids[i];
+            if(length<item.minimum || length>=item.full) continue;
+            // Key two can only be the next initial or part of syllable one.
+            if(keys[1]!=keys[split] && keys[1]!=item.second) continue;
+            Word word=words.entry(item.id);
+            // Each bit is a reachable raw-key offset. Never enumerate all 2^N
+            // combinations of long and abbreviated syllables.
+            uint64_t positions=1;
+            for(int k=0;k<word.count && positions;k++) {
+                uint64_t next=0;
+                const char* py=words.syllable(word.syllables[k]);
+                int size=int(strlen(py));
+                while(positions) {
+                    int at=__builtin_ctzll(positions);
+                    positions&=positions-1;
+                    if(at>=length || keys[at]!=*py) continue;
+                    next|=1ULL<<(at+1);
+                    if(size>2 && py[1]=='h' && at+1<length && keys[at+1]=='h' &&
+                            (py[0]=='z'||py[0]=='c'||py[0]=='s')) next|=1ULL<<(at+2);
+                    if(size>1 && at+size<=length && !memcmp(keys+at,py,size))
+                        next|=1ULL<<(at+size);
+                }
+                positions=next;
+            }
+            if(!(positions&(1ULL<<length))) continue;
+            int score=ranking::exact(word,layout)-18;
+            // A complete reading takes precedence over shorthand.
+            if(frame.count && score>=frame.paths[0].score) score=frame.paths[0].score-1;
+            ranked.insert({score,item.id,0,0});
+        }
+    }
+}
+
+void Decoder::repairs(Frame& ranked) const {
+    const auto& index=words.dictionary(layout);
+    const auto& frame=frames[length];
+    // A repair consumes one entire dictionary phrase, optionally after a valid
+    // prefix. Never repair across a user decision or a known full-word prefix.
+    if (length >= 4 && !frame.node(length)) {
+        auto offer = [&](unsigned node, int start, int penalty) {
+            if (!node) return;
+            const Node& n = index.nodes[node];
+            for (unsigned j = 0; j < n.exact && j < 4; ++j) {
+                unsigned id = index.ids[n.ids + j];
+                const Word& word = words.entry(id);
+                if (!strchr(word.reading, 39)) continue;
+                int score = frames[start].paths[0].score + ranking::repair(word) - penalty;
+                if (penalty && frame.count && score >= frame.paths[0].score) score = frame.paths[0].score - 1;
+                ranked.insert({score, id, start, 0});
+            }
+        };
+        for (int start = length-4; start >= locked && length-start<=49; --start) {
+            if (keys[start] == 39) break;
+            if (!frames[start].count || frame.node(length-start)) continue;
+            if (start && (layout == Layout::Digits || frame.count)) continue;
+            unsigned prefix = 0;
+            for (int at = start; at < length; ++at) {
+                char c = keys[at];
+                if (c == 39) break;
+                auto finish = [&](unsigned node, int next, int penalty) {
+                    for (int i=next; node && i<length; ++i) node = index.step(node, keys[i]);
+                    offer(node, start, penalty);
+                };
+                if (at+1 < length && c == keys[at+1]) {
+                    finish(index.step(prefix, c), at+2, 0);
+                } else if (layout == Layout::Letters && at+1 < length) {
+                    unsigned node = index.step(prefix, keys[at+1]);
+                    if (node) finish(index.step(node, c), at+2, 0);
+                }
+                // Adjacent-letter substitution is a last resort. The keypad is
+                // already ambiguous, so it has no such correction.
+                if (layout == Layout::Letters && length-start >= 5) {
+                    const Node& n = index.nodes[prefix];
+                    for (unsigned j=n.arcs; j<n.arcs+n.degree; ++j) {
+                        const auto& arc = index.arcs[j];
+                        if (adjacent(c, arc.symbol)) finish(arc.child, at+1, 4);
+                    }
+                }
+                prefix = index.step(prefix, c);
+                if (!prefix) break;
+            }
+        }
+    }
+}
+}

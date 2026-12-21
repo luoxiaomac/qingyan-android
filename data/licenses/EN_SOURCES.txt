@@ -1,0 +1,26 @@
+English suggestions in Qingyan. Original contributions are MIT. Upstream terms remain applicable.
+Changes include filtering, aggregate frequencies, casing and merge with previous local terms.
+See AOSP-NOTICE.txt and SymSpell.txt. Google Books Ngrams attribution license https://creativecommons.org/licenses/by/3.0/
+
+1. Android Open Source Project — LatinIME (Apache License 2.0)
+   https://android.googlesource.com/platform/packages/inputmethods/LatinIME/
+   Copyright (c) 2008, The Android Open Source Project
+   Used for mobile-calibrated English typing frequencies, contractions, and
+   offensive-word filtering.
+
+2. wolfgarbe/SymSpell (MIT License)
+   https://github.com/wolfgarbe/SymSpell
+   Copyright (c) 2018 Wolf Garbe
+   frequency_dictionary_en_82_765.txt (derived from Google Books Ngram data
+   under CC BY 3.0 intersected with SCOWL permissive spell-checker wordlists).
+   Used for genuine English spelling verification and frequency cross-check.
+
+3. Qingyan Self-Authored Curated English List (MIT License)
+   Modern AI, LLM, software engineering, and self-media/video creator terms.
+
+Input snapshots (SHA-256, before Qingyan corrections)
+b039d9f26aa3e9e999f045158271728e6664f0123fc65a4d9a3725c4040c746c  aosp_latinime_en_US / aosp_en_US.combined
+d04394c729fc9fda050d5733d8ee11663fb54fe54d94532de968cf85c1cc42fb  aosp_latinime_NOTICE / aosp_NOTICE
+c604e1121e398ae7c7fbf777f11e0a0f2fa66eda932cb9fba1321466cf3acd7b  symspell_en_82k / symspell_en_82k.txt
+858e5c7e7a38824f33cf466719509884f2ee5e35992dbfce377fec0656545814  symspell_LICENSE / symspell_LICENSE
+22b45ba7735fc9a4efbae3f711f5fd65adfe958057b350e34392c1a15a88ee79  curated_en_tech_creator / curated_en_tech_creator.tsv

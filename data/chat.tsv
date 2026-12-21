@@ -1,0 +1,821 @@
+# SPDX-License-Identifier: MIT
+# 轻言日常用语 · 手工设置频次下限，已有更高分时保留原分
+吧	ba	170000
+吗	ma	170000
+想	xiang	85000
+看	kan	85000
+怎么	zen me	85000
+现在	xian zai	85000
+还是	hai shi	85000
+玩	wan	85000
+么	me	85000
+睡	shui	85000
+太	tai	85000
+跟	gen	85000
+哪	na	85000
+再	zai	85000
+没	mei	65000
+呢	ne	65000
+今天	jin tian	65000
+真的	zhen de	65000
+觉得	jue de	65000
+时候	shi hou	65000
+喜欢	xi huan	65000
+你们	ni men	65000
+谢谢	xie xie	58000
+晚上	wan shang	58000
+记得	ji de	58000
+一样	yi yang	58000
+就是	jiu shi	58000
+感觉	gan jue	58000
+写	xie	40000
+啊	a	40000
+哦	o	40000
+有点	you dian	40000
+回去	hui qu	40000
+一起	yi qi	40000
+朋友	peng you	36000
+其实	qi shi	36000
+再见	zai jian	36000
+好像	hao xiang	36000
+早上	zao shang	36000
+没事	mei shi	36000
+开心	kai xin	36000
+好看	hao kan	36000
+可爱	ke ai	36000
+注意	zhu yi	36000
+快乐	kuai le	36000
+意思	yi si	36000
+加油	jia you	36000
+老师	lao shi	36000
+想要	xiang yao	36000
+搞笑	gao xiao	36000
+休息	xiu xi	36000
+认识	ren shi	36000
+好好	hao hao	36000
+哈哈	ha ha	26000
+嘛	ma	26000
+啥	sha	26000
+拍	pai	26000
+发	fa	26000
+明天	ming tian	26000
+也是	ye shi	26000
+怎么样	zen me yang	26000
+不知道	bu zhi dao	26000
+看到	kan dao	26000
+你看	ni kan	26000
+我觉得	wo jue de	22000
+晚安	wan an	21000
+早安	zao an	21000
+昨天	zuo tian	21000
+最近	zui jin	21000
+之前	zhi qian	21000
+手机	shou ji	21000
+睡觉	shui jiao	21000
+好吃	hao chi	21000
+有空	you kong	21000
+晚点	wan dian	21000
+早点	zao dian	21000
+真的很	zhen de hen	21000
+真好	zhen hao	21000
+太好	tai hao	21000
+宝宝	bao bao	21000
+放假	fang jia	21000
+恭喜	gong xi	21000
+昨晚	zuo wan	21000
+超级	chao ji	21000
+好玩	hao wan	21000
+游戏	you xi	21000
+经常	jing chang	21000
+记住	ji zhu	21000
+以前	yi qian	21000
+居然	ju ran	21000
+还想	hai xiang	21000
+这是	zhe shi	19200
+啦	la	16000
+嗯	en	16000
+诶	ei	16000
+哈哈哈	ha ha ha	16000
+怎么办	zen me ban	16000
+为什么	wei shen me	16000
+以为	yi wei	16000
+上午	shang wu	16000
+下午	xia wu	16000
+中午	zhong wu	16000
+到底	dao di	16000
+不用	bu yong	16000
+能不能	neng bu neng	16000
+刚刚	gang gang	16000
+回复	hui fu	16000
+视频	shi pin	16000
+好吧	hao ba	10000
+还可以	hai ke yi	10000
+我也是	wo ye shi	10000
+懂了	dong le	10000
+有意思	you yi si	10000
+怎么了	zen me le	10000
+好久	hao jiu	10000
+好的呀	hao de ya	10000
+头像	tou xiang	10000
+就好	jiu hao	10000
+早就	zao jiu	10000
+还以为	hai yi wei	10000
+屏幕	ping mu	10000
+评测	ping ce	10000
+拍摄	pai she	10000
+羡慕	xian mu	10000
+失眠	shi mian	10000
+午饭	wu fan	10000
+礼物	li wu	10000
+开心点	kai xin dian	10000
+无聊	wu liao	10000
+昵称	ni cheng	10000
+早呀	zao ya	10000
+晚饭	wan fan	10000
+辛苦	xin ku	10000
+真的好	zhen de hao	10000
+有趣	you qu	10000
+期待	qi dai	10000
+拍照	pai zhao	10000
+照片	zhao pian	10000
+回家	hui jia	10000
+想念	xiang nian	10000
+逛街	guang jie	10000
+再说	zai shuo	10000
+见面	jian mian	10000
+玩了	wan le	10000
+我可以	wo ke yi	10000
+我也想	wo ye xiang	10000
+追剧	zhui ju	10000
+好累	hao lei	10000
+知道了	zhi dao le	10000
+太可爱	tai ke ai	10000
+好可爱	hao ke ai	10000
+抱抱	bao bao	10000
+厉害	li hai	10000
+好帅	hao shuai	10000
+好棒	hao bang	10000
+好美	hao mei	10000
+真的呀	zhen de ya	10000
+哈哈哈哈	ha ha ha ha	8500
+咋	za	8500
+呗	bei	8500
+轻言	qing yan	8500
+微信	wei xin	8500
+不是吧	bu shi ba	8500
+下班	xia ban	8500
+上班	shang ban	8500
+睡了	shui le	8500
+好了	hao le	8500
+干嘛	gan ma	8500
+一会儿	yi hui er	8500
+到了	dao le	8500
+可以吗	ke yi ma	8500
+好不好	hao bu hao	8500
+没问题	mei wen ti	8500
+不太	bu tai	8500
+是啊	shi a	8500
+对啊	dui a	8500
+下次	xia ci	8500
+哪儿	na er	8500
+哪有	na you	8500
+你说	ni shuo	8500
+你是	ni shi	8500
+我是	wo shi	8500
+我在	wo zai	8500
+吃饭	chi fan	8500
+还没	hai mei	8500
+今晚	jin wan	7800
+跟你	gen ni	7200
+谁	shui	7000
+打电话	da dian hua	6500
+那是	na shi	6400
+跟我	gen wo	6100
+没办法	mei ban fa	5100
+哎呀	ai ya	4800
+嘿嘿	hei hei	4600
+我喜欢	wo xi huan	4600
+没想到	mei xiang dao	4400
+不一定	bu yi ding	4300
+招商银行	zhao shang yin hang	4200
+拜拜	bai bai	4100
+嘻嘻	xi xi	3900
+等你	deng ni	3900
+银行卡	yin hang ka	3850
+你也	ni ye	3800
+我说	wo shuo	3800
+你们的	ni men de	3800
+你呢	ni ne	3800
+你在	ni zai	3800
+我去	wo qu	3800
+你去	ni qu	3800
+我来	wo lai	3800
+我看	wo kan	3800
+我还	wo hai	3800
+你还	ni hai	3800
+我给	wo gei	3800
+你给	ni gei	3800
+你想	ni xiang	3800
+我以为	wo yi wei	3800
+我这	wo zhe	3800
+你这	ni zhe	3800
+你家	ni jia	3800
+你要	ni yao	3800
+我会	wo hui	3800
+我能	wo neng	3800
+我才	wo cai	3800
+我又	wo you	3800
+我都	wo dou	3800
+你都	ni dou	3800
+你就	ni jiu	3800
+你没	ni mei	3800
+我不	wo bu	3800
+你不	ni bu	3800
+不是吗	bu shi ma	3800
+太多	tai duo	3800
+等会儿	deng hui er	3800
+想吃	xiang chi	3800
+一点儿	yi dian er	3800
+哈喽	ha lou	3800
+辛苦了	xin ku le	3800
+你在哪	ni zai na	3800
+吃什么	chi shen me	3800
+看不懂	kan bu dong	3800
+真的啊	zhen de a	3800
+发给我	fa gei wo	3800
+发给你	fa gei ni	3800
+发消息	fa xiao xi	3800
+有时间	you shi jian	3800
+真的吗	zhen de ma	3800
+好想	hao xiang	3800
+干啥	gan sha	3800
+今天晚上	jin tian wan shang	3800
+在吗	zai ma	3800
+是呀	shi ya	3800
+对呀	dui ya	3800
+这样吧	zhe yang ba	3800
+没啥	mei sha	3800
+了吗	le ma	3800
+还好	hai hao	3800
+还行	hai xing	3800
+咋了	za le	3800
+记不住	ji bu zhu	3800
+忘了	wang le	3800
+着急	zhao ji	3800
+有道理	you dao li	3600
+没空	mei kong	3600
+算了吧	suan le ba	3600
+晚安啦	wan an la	3600
+早点休息	zao dian xiu xi	3600
+长得	zhang de	3600
+好好吃	hao hao chi	3600
+还有吗	hai you ma	3600
+好嘛	hao ma	3600
+好好休息	hao hao xiu xi	3600
+早上好	zao shang hao	3600
+晚上好	wan shang hao	3600
+下午好	xia wu hao	3600
+中午好	zhong wu hao	3600
+舍不得	she bu de	3600
+睡着	shui zhao	3600
+好想你	hao xiang ni	3600
+长大	zhang da	3600
+长得像	zhang de xiang	3600
+最近怎么样	zui jin zen me yang	3600
+好多了	hao duo le	3600
+好好睡	hao hao shui	3600
+好好玩	hao hao wan	3600
+好好学习	hao hao xue xi	3600
+不至于	bu zhi yu	3600
+可以的	ke yi de	3600
+没事的	mei shi de	3600
+懂你	dong ni	3600
+我知道了	wo zhi dao le	3600
+真的假的	zhen de jia de	3600
+当然可以	dang ran ke yi	3600
+没关系啦	mei guan xi la	3600
+说得对	shuo de dui	3600
+笑死	xiao si	3600
+笑死我了	xiao si wo le	3600
+笑死了	xiao si le	3600
+好家伙	hao jia huo	3600
+太难了	tai nan le	3600
+开玩笑	kai wan xiao	3600
+干啥呢	gan sha ne	3600
+还好吧	hai hao ba	3600
+还有呢	hai you ne	3600
+告诉我	gao su wo	3400
+是谁	shi shei	3200
+不会吧	bu hui ba	3100
+呵呵	he he	3000
+稍等	shao deng	2820
+明天见	ming tian jian	2750
+你觉得	ni jue de	2750
+在干嘛	zai gan ma	2700
+找你	zhao ni	2600
+喜欢你	xi huan ni	2600
+眼镜	yan jing	2550
+工商银行	gong shang yin hang	2500
+建设银行	jian she yin hang	2500
+爱你	ai ni	2500
+看不见	kan bu jian	2350
+找不到	zhao bu dao	2300
+我爱你	wo ai ni	2300
+停车场	ting che chang	2250
+好嘞	hao lei	2200
+农业银行	nong ye yin hang	2200
+火锅	huo guo	2200
+奶茶	nai cha	2050
+好像是	hao xiang shi	2050
+睡着了	shui zhao le	2000
+喵	miao	2000
+耳机	er ji	2000
+那就好	na jiu hao	1980
+明早	ming zao	1950
+蛋糕	dan gao	1950
+我想要	wo xiang yao	1950
+几号	ji hao	1900
+交通银行	jiao tong yin hang	1850
+是谁	shi shui	1800
+谁的	shei de	1800
+打个电话	da ge dian hua	1800
+什么时候到	shen me shi hou dao	1800
+太棒了	tai bang le	1800
+不方便	bu fang bian	1800
+谁知道	shei zhi dao	1750
+你猜	ni cai	1750
+回家了	hui jia le	1750
+不着急	bu zhao ji	1700
+怎么样了	zen me yang le	1700
+买房	mai fang	1700
+几点到	ji dian dao	1660
+好哒	hao da	1650
+好呀	hao ya	1650
+行啊	xing a	1650
+可以呀	ke yi ya	1650
+谢啦	xie la	1650
+不急	bu ji	1650
+没得	mei de	1650
+没呢	mei ne	1650
+不知道啊	bu zhi dao a	1650
+没有啊	mei you a	1650
+是嘛	shi ma	1650
+发我	fa wo	1650
+发你	fa ni	1650
+发一下	fa yi xia	1650
+到家了	dao jia le	1650
+下班了	xia ban le	1650
+快到了	kuai dao le	1650
+看看吧	kan kan ba	1650
+还好吗	hai hao ma	1650
+吃了吗	chi le ma	1650
+好久不见	hao jiu bu jian	1650
+干嘛呢	gan ma ne	1650
+忙吗	mang ma	1650
+等会	deng hui	1650
+一起去	yi qi qu	1650
+一起吃	yi qi chi	1650
+先这样	xian zhe yang	1650
+下次吧	xia ci ba	1650
+啥意思	sha yi si	1650
+挺好	ting hao	1650
+麻烦了	ma fan le	1650
+麻烦你	ma fan ni	1650
+辛苦啦	xin ku la	1650
+早点睡	zao dian shui	1650
+回来了	hui lai le	1650
+搞定了	gao ding le	1650
+有点事	you dian shi	1650
+说得	shuo de	1650
+出发了	chu fa le	1650
+吃啥	chi sha	1650
+吃过	chi guo	1650
+吃完	chi wan	1650
+吃完饭	chi wan fan	1650
+接我	jie wo	1650
+找我	zhao wo	1650
+发个	fa ge	1650
+发出来	fa chu lai	1650
+发过去	fa guo qu	1650
+看到了	kan dao le	1650
+看不到	kan bu dao	1650
+看见了	kan jian le	1650
+睡不着	shui bu zhao	1650
+来得及	lai de ji	1650
+挺好的	ting hao de	1650
+早点回去	zao dian hui qu	1650
+路上小心	lu shang xiao xin	1650
+有空吗	you kong ma	1650
+你好吗	ni hao ma	1650
+也行	ye xing	1650
+不用啦	bu yong la	1650
+不清楚	bu qing chu	1650
+还钱	huan qian	1650
+还款	huan kuan	1650
+轻言输入法	qing yan shu ru fa	1650
+语音输入	yu yin shu ru	1650
+语音识别	yu yin shi bie	1650
+密码	mi ma	1650
+验证码	yan zheng ma	1650
+朋友圈	peng you quan	1650
+快递	kuai di	1650
+外卖	wai mai	1650
+订单	ding dan	1650
+群里	qun li	1650
+群聊	qun liao	1650
+点赞	dian zan	1650
+转发	zhuan fa	1650
+链接	lian jie	1650
+截图	jie tu	1650
+拍的	pai de	1650
+拍得	pai de	1650
+能用	neng yong	1650
+微信号	wei xin hao	1650
+打车	da che	1650
+地铁站	di tie zhan	1650
+堵车	du che	1650
+周三	zhou san	1650
+周四	zhou si	1650
+原图	yuan tu	1650
+几点了	ji dian le	1650
+明天再说	ming tian zai shuo	1600
+那也	na ye	1600
+打不开	da bu kai	1560
+在哪儿	zai na er	1550
+几点钟	ji dian zhong	1540
+受不了	shou bu liao	1500
+哇塞	wa sai	1500
+没收到	mei shou dao	1500
+去不了	qu bu liao	1400
+打不通	da bu tong	1400
+下午茶	xia wu cha	1400
+网约车	wang yue che	1360
+停车位	ting che wei	1350
+戴上	dai shang	1350
+来看看	lai kan kan	1350
+长按	chang an	1300
+充电器	chong dian qi	1300
+没电了	mei dian le	1300
+茄子	qie zi	1300
+听不懂	ting bu dong	1270
+番茄	fan qie	1260
+来不了	lai bu liao	1250
+你是谁	ni shi shei	1200
+得去	dei qu	1200
+干吗	gan ma	1200
+手机银行	shou ji yin hang	1200
+今早	jin zao	1200
+视频号	shi pin hao	1200
+可不是嘛	ke bu shi ma	1200
+我也觉得	wo ye jue de	1200
+我不太懂	wo bu tai dong	1200
+你也是	ni ye shi	1200
+借你吉言	jie ni ji yan	1200
+我都不知道	wo dou bu zhi dao	1200
+突然想起	tu ran xiang qi	1200
+确认收到	que ren shou dao	1200
+下班了吗	xia ban le ma	1200
+今天下班	jin tian xia ban	1200
+到了吗	dao le ma	1200
+你在哪儿	ni zai na er	1200
+我快到了	wo kuai dao le	1200
+再等一下	zai deng yi xia	1200
+在楼下	zai lou xia	1200
+地铁口	di tie kou	1200
+等下哈	deng xia ha	1200
+几点见	ji dian jian	1200
+什么时候见	shen me shi hou jian	1200
+加个好友	jia ge hao you	1200
+发个定位	fa ge ding wei	1200
+发定位	fa ding wei	1200
+共享位置	gong xiang wei zhi	1200
+在干嘛呢	zai gan ma ne	1200
+明天有空吗	ming tian you kong ma	1200
+你先忙吧	ni xian mang ba	1200
+先这样吧	xian zhe yang ba	1200
+很开心	hen kai xin	1200
+回头再聊	hui tou zai liao	1200
+晚点再说	wan dian zai shuo	1200
+抽空看看	chou kong kan kan	1200
+帮我看看	bang wo kan kan	1200
+记得吃饭	ji de chi fan	1200
+好久没见	hao jiu mei jian	1200
+等会儿见	deng hui er jian	1200
+有点困	you dian kun	1200
+睡不着了	shui bu zhao le	1200
+注意休息	zhu yi xiu xi	1200
+好好照顾自己	hao hao zhao gu zi ji	1200
+早点睡吧	zao dian shui ba	1200
+晚安好梦	wan an hao meng	1200
+一路顺风	yi lu shun feng	1200
+生日快乐	sheng ri kuai le	1200
+周末愉快	zhou mo yu kuai	1200
+假期快乐	jia qi kuai le	1200
+节日快乐	jie ri kuai le	1200
+新年快乐	xin nian kuai le	1200
+祝你好运	zhu ni hao yun	1200
+没事儿	mei shi er	1200
+谢谢你呀	xie xie ni ya	1200
+你也一样	ni ye yi yang	1200
+跟我说一下	gen wo shuo yi xia	1200
+知道啦	zhi dao la	1200
+没看懂	mei kan dong	1200
+有点意思	you dian yi si	1200
+等你消息	deng ni xiao xi	1200
+打个视频	da ge shi pin	1200
+给你发了	gei ni fa le	1200
+没收到吗	mei shou dao ma	1200
+你看一下	ni kan yi xia	1200
+再发一次	zai fa yi ci	1200
+能不能发一下	neng bu neng fa yi xia	1200
+回去了吗	hui qu le ma	1200
+可以了吧	ke yi le ba	1200
+现在方便吗	xian zai fang bian ma	1200
+先吃饭吧	xian chi fan ba	1200
+随时联系	sui shi lian xi	1200
+有空联系	you kong lian xi	1200
+见到你	jian dao ni	1200
+评论区	ping lun qu	1200
+转发一下	zhuan fa yi xia	1200
+关注一下	guan zhu yi xia	1200
+主播	zhu bo	1200
+直播带货	zhi bo dai huo	1200
+点个赞	dian ge zan	1200
+私信我	si xin wo	1200
+给我发个	gei wo fa ge	1200
+收藏一下	shou cang yi xia	1200
+更新一下	geng xin yi xia	1200
+新版本	xin ban ben	1200
+剪辑	jian ji	1200
+配音	pei yin	1200
+字幕	zi mu	1200
+录屏	lu ping	1200
+输入法皮肤	shu ru fa pi fu	1200
+翻译一下	fan yi yi xia	1200
+点餐	dian can	1100
+月饼	yue bing	1100
+看不出来	kan bu chu lai	1100
+顺路	shun lu	1050
+西红柿	xi hong shi	1030
+得了	de le	1000
+用不了	yong bu liao	1000
+线下	xian xia	1000
+近视	jin shi	1000
+回头见	hui tou jian	980
+线上	xian shang	950
+双击	shuang ji	950
+微信支付	wei xin zhi fu	950
+充电桩	chong dian zhuang	950
+回个消息	hui ge xiao xi	930
+带伞	dai san	930
+你是谁	ni shi shui	900
+谁的	shui de	900
+谁知道	shui zhi dao	900
+谁说	shei shuo	900
+发型	fa xing	900
+哎哟	ai yo	900
+发语音	fa yu yin	900
+买菜	mai cai	900
+登不上	deng bu shang	900
+叫车	jiao che	870
+几点出发	ji dian chu fa	860
+我是谁	wo shi shei	850
+着凉	zhao liang	850
+还没到	hai mei dao	850
+堵车了	du che le	850
+快递到了	kuai di dao le	830
+记得带	ji de dai	820
+长大了	zhang da le	800
+看不了	kan bu liao	800
+车牌号	che pai hao	780
+嗯哼	en heng	750
+喵喵	miao miao	750
+打视频	da shi pin	750
+能用吗	neng yong ma	740
+登不进去	deng bu jin qu	730
+好不好吃	hao bu hao chi	730
+地下车库	di xia che ku	700
+改好了	gai hao le	690
+还行吧	hai xing ba	680
+一会见	yi hui jian	680
+等我一下	deng wo yi xia	680
+我到家了	wo dao jia le	680
+到家没	dao jia mei	680
+到哪儿了	dao na er le	680
+先走了	xian zou le	680
+回头聊	hui tou liao	680
+有时间吗	you shi jian ma	680
+有事吗	you shi ma	680
+开会呢	kai hui ne	680
+在路上呢	zai lu shang ne	680
+没看到	mei kan dao	680
+晚一点	wan yi dian	680
+早一点	zao yi dian	680
+等一下啊	deng yi xia a	680
+没问题吧	mei wen ti ba	680
+没办法了	mei ban fa le	680
+没睡醒	mei shui xing	680
+出门了	chu men le	680
+到公司了	dao gong si le	680
+先去忙	xian qu mang	680
+回个电话	hui ge dian hua	680
+方便吗	fang bian ma	680
+有点忙	you dian mang	680
+晚点聊	wan dian liao	680
+路上堵车	lu shang du che	680
+回去再说	hui qu zai shuo	680
+有空再聊	you kong zai liao	680
+说好了	shuo hao le	680
+记错了	ji cuo le	680
+看错了	kan cuo le	680
+好不好呀	hao bu hao ya	680
+收到了吗	shou dao le ma	680
+能看到吗	neng kan dao ma	680
+收不到	shou bu dao	680
+不客气啦	bu ke qi la	680
+不好说	bu hao shuo	680
+等下	deng xia	680
+看完了	kan wan le	680
+吃完了	chi wan le	680
+你到了吗	ni dao le ma	680
+下雨了	xia yu le	680
+打个车	da ge che	680
+吃点	chi dian	680
+早饭	zao fan	680
+收款码	shou kuan ma	680
+快递柜	kuai di gui	680
+取件码	qu jian ma	680
+取快递	qu kuai di	680
+顺丰	shun feng	680
+点外卖	dian wai mai	680
+加个微信	jia ge wei xin	680
+微信里	wei xin li	680
+回消息	hui xiao xi	680
+私聊	si liao	680
+扫一下	sao yi xia	680
+扫一扫	sao yi sao	680
+付款码	fu kuan ma	680
+取餐码	qu can ma	680
+提取码	ti qu ma	680
+开热点	kai re dian	680
+截个图	jie ge tu	680
+发个图	fa ge tu	680
+发张照片	fa zhang zhao pian	680
+照片里	zhao pian li	680
+已读	yi du	680
+未读	wei du	680
+拉黑	la hei	680
+删除好友	shan chu hao you	680
+转账	zhuan zhang	680
+申请退款	shen qing tui kuan	680
+换货	huan huo	680
+客服	ke fu	680
+收货地址	shou huo di zhi	680
+已发货	yi fa huo	680
+发货	fa huo	680
+下单	xia dan	680
+收货	shou huo	680
+自提	zi ti	680
+快递员	kuai di yuan	680
+送到了	song dao le	680
+放门口	fang men kou	680
+热搜	re sou	680
+聊天记录	liao tian ji lu	680
+群消息	qun xiao xi	680
+消息通知	xiao xi tong zhi	680
+一键复制	yi jian fu zhi	680
+分享链接	fen xiang lian jie	680
+语音消息	yu yin xiao xi	680
+视频通话	shi pin tong hua	680
+短信验证码	duan xin yan zheng ma	680
+人脸识别	ren lian shi bie	680
+指纹解锁	zhi wen jie suo	680
+充电线	chong dian xian	680
+静音模式	jing yin mo shi	680
+关机	guan ji	680
+重启手机	chong qi shou ji	680
+手机号	shou ji hao	680
+手机号码	shou ji hao ma	680
+网络不好	wang luo bu hao	680
+没信号	mei xin hao	680
+卡住了	ka zhu le	680
+自动翻译	zi dong fan yi	680
+听写	ting xie	680
+输入框	shu ru kuang	680
+选词	xuan ci	680
+键盘布局	jian pan bu ju	680
+锁屏	suo ping	680
+蓝牙耳机	lan ya er ji	680
+西班牙语	xi ban ya yu	680
+葡萄牙语	pu tao ya yu	680
+韩语	han yu	680
+行程单	xing cheng dan	680
+登机牌	deng ji pai	680
+高铁站	gao tie zhan	680
+机场大巴	ji chang da ba	680
+打卡	da ka	680
+请假条	qing jia tiao	680
+加班费	jia ban fei	680
+报销单	bao xiao dan	680
+线上会议	xian shang hui yi	680
+群公告	qun gong gao	680
+转文字	zhuan wen zi	680
+查收	cha shou	680
+附件	fu jian	680
+发邮件	fa you jian	680
+确认一下	que ren yi xia	680
+收一下	shou yi xia	680
+看一眼	kan yi yan	680
+没听清	mei ting qing	680
+拿快递	na kuai di	680
+叫外卖	jiao wai mai	680
+送外卖	song wai mai	680
+外卖到了	wai mai dao le	680
+付款成功	fu kuan cheng gong	680
+网上银行	wang shang yin hang	680
+信用卡	xin yong ka	680
+还信用卡	huan xin yong ka	680
+还房贷	huan fang dai	680
+还车贷	huan che dai	680
+还给我	huan gei wo	680
+还给你	huan gei ni	680
+给你打电话	gei ni da dian hua	680
+发原图	fa yuan tu	650
+有电话	you dian hua	650
+有点堵	you dian du	630
+我是谁	wo shi shui	600
+谁说	shui shuo	600
+还款日	huan kuan ri	600
+看一下吧	kan yi xia ba	600
+明天再聊	ming tian zai liao	590
+约车	yue che	580
+开车了	kai che le	530
+得了	de liao	500
+手机没电了	shou ji mei dian le	490
+发卡	fa ka	480
+银行转账	yin hang zhuan zhang	450
+导航到	dao hang dao	450
+耳机盒	er ji he	380
+进小区	jin xiao qu	380
+截图发我	jie tu fa wo	330
+上行	shang hang	100
+充电宝	chong dian bao	1200
+出血	chu xue	924
+卡住	ka zhu	950
+吐血	tu xue	158
+哀乐	ai le	80
+回文树	hui wen shu	46
+图象	tu xiang	39
+多条语句	duo tiao yu ju	189
+帐户	zhang hu	350
+成份	cheng fen	199
+成行	cheng hang	150
+放血	fang xue	134
+流血	liu xue	985
+猪血	zhu xue	264
+现在在	xian zai zai	540
+看得懂	kan de dong	900
+睡得着	shui de zhao	500
+血淋淋	xue lin lin	186
+行不通	xing bu tong	450
+行了	xing le	2100
+行李箱	xing li xiang	660
+见长	jian zhang	800
+调课	diao ke	380
+转账记录	zhuan zhang ji lu	410
+还书	huan shu	450
+还好没事	hai hao mei shi	560
+还得	hai dei	3500
+还款日期	huan kuan ri qi	450
+还没到吗	hai mei dao ma	550
+还行吗	hai xing ma	650
+这样吗	zhe yang ma	13
+重发一下	chong fa yi xia	520
+重新登录	chong xin deng lu	420
+重装	zhong zhuang	120
+重载	chong zai	520
+银行行长	yin hang hang zhang	350
+音乐会	yin yue hui	800
+鸡血	ji xue	44
+鸭血汤	ya xue tang	65
+嗯哼	n heng	460
+不会这么快吧	bu hui zhe me kuai ba	750
+拿骚	na sao	32
+去散步	qu san bu	750
+去跑步	qu pao bu	640
+去运动	qu yun dong	490
+去健身	qu jian shen	475
+去遛狗	qu liu gou	380
+去走走	qu zou zou	580
+带下去	dai xia qu	760
+带上去	dai shang qu	760
+带下来	dai xia lai	780
+带上来	dai shang lai	780
+拿下去	na xia qu	790
+拿上去	na shang qu	790
+拿上来	na shang lai	810
+拿下来	na xia lai	830
+浇点水	jiao dian shui	360
+加点水	jia dian shui	420
+喝点水	he dian shui	880
+倒点水	dao dian shui	380
