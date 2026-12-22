@@ -84,7 +84,7 @@ final class VoicePanel extends LinearLayout {
                     case ACTION_DOWN: v.setPressed(true); origin=e.getRawY(); period=false; KeyGrid.feedback(v); break;
                     case ACTION_MOVE:
                         boolean next=origin-e.getRawY()>=dp(period?16:22);
-                        if(next!=period) { period=next; KeyGrid.feedback(v); punctuation.setText(comma(period)); }
+                        if(next!=period) { period=next; punctuation.setText(comma(period)); }
                         break;
                     case ACTION_UP: v.setPressed(false); ime.editSpeech(comma(period)); punctuation.setText(comma(false)); break;
                     case ACTION_CANCEL: v.setPressed(false); punctuation.setText(comma(false)); break;

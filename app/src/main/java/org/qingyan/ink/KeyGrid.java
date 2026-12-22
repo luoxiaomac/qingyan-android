@@ -154,7 +154,10 @@ final class KeyGrid extends android.widget.FrameLayout {
             if(p.clear) { if(ime.hasPending()) ime.key("cancel"); return; }
             if(p.symbol) {
                 if(t9 && "space".equals(p.key.getTag())) { ime.key("literal:0"); return; }
-                p.key.performLongClick();
+                boolean haptic = p.key.isHapticFeedbackEnabled();
+                p.key.setHapticFeedbackEnabled(false);
+                try { p.key.performLongClick(); }
+                finally { p.key.setHapticFeedbackEnabled(haptic); }
                 return;
             }
             if(p.trackingSwipe) return;
@@ -432,7 +435,6 @@ final class KeyGrid extends android.widget.FrameLayout {
                     disarmSpace();
                     p.trackingSwipe=true;
                     boolean armed=up>=stride*1.5f && up>Math.abs(dx)*1.25f;
-                    if(armed!=p.symbol) ime.tap(p.key,true);
                     p.symbol=armed;
                     continue;
                 }
@@ -444,7 +446,6 @@ final class KeyGrid extends android.widget.FrameLayout {
                     p.trackingSwipe=true;
                     boolean armed=travel>=Math.max(stride,p.key.getHeight()*(p.symbol ? .32f : p.quick ? .59f : .46f)) && travel>Math.abs(dx)*1.25f;
                     if(armed!=p.symbol) {
-                        ime.tap(p.key,true);
                         Keyboard b=board();
                         if(p==preview && b!=null) b.bubble(p.key,p.tile,armed);
                     }
