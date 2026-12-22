@@ -14,12 +14,12 @@ final class KeyPulse {
     static final int DEFAULT_LEVEL = 6;
     static final String[] LABELS = {
         "震动 · 关闭",
-        "震动 · 1 档 很轻 (35%)",
-        "震动 · 2 档 轻柔 (55%)",
-        "震动 · 3 档 适中 (75%)",
-        "震动 · 4 档 清脆 (92%)",
+        "震动 · 1 档 很轻",
+        "震动 · 2 档 轻柔",
+        "震动 · 3 档 适中",
+        "震动 · 4 档 清脆",
         "震动 · 5 档 硬件清脆",
-        "震动 · 6 档 扎实（系统原生）"
+        "震动 · 6 档 原生扎实"
     };
     private static final float[] SCALES = {0f, 0.35f, 0.55f, 0.75f, 0.92f, 1.00f, 1.00f};
     private static final long[] FALLBACK_MS = {0L, 8L, 9L, 10L, 11L, 13L, 15L};

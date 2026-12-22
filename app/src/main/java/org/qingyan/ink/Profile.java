@@ -19,9 +19,20 @@ final class Profile {
 
     static String export(SharedPreferences p,boolean includeText) throws Exception {
         // Never iterate over the cloud preferences or the learning store.
-        JSONObject out=new JSONObject().put("version",1).put("theme",Appearance.theme(p))
+        int activeTheme=Appearance.theme(p);
+        int exportTheme=activeTheme<Appearance.THEMES.length ? activeTheme : 1;
+        String exportColors=p.getString("palette","{}");
+        if(activeTheme>=Appearance.THEMES.length) {
+            java.util.List<Appearance.CustomTheme> custom=Appearance.customThemes(p);
+            int idx=activeTheme-Appearance.THEMES.length;
+            if(idx>=0 && idx<custom.size()) {
+                exportTheme=custom.get(idx).base;
+                exportColors=custom.get(idx).colors.toString();
+            }
+        }
+        JSONObject out=new JSONObject().put("version",1).put("theme",exportTheme)
                 .put("height",p.getInt("height",100)).put("symbolSwipe",p.getInt("symbolSwipe",0))
-                .put("colors",new JSONObject(p.getString("palette","{}")));
+                .put("colors",new JSONObject(exportColors));
         JSONArray marks=new JSONArray();
         for(String mark:p.getString("ninePunctuation","，\n。\n？\n！\n…\n、").split("\n")) marks.put(mark);
         out.put("ninePunctuation",marks);
@@ -102,6 +113,11 @@ final class Profile {
         if(d.has(key) && (!(d.get(key) instanceof Integer) || d.getInt(key)<min || d.getInt(key)>max)) throw new IOException();
     }
     String preview() throws Exception { return data.toString(2); }
+    boolean hasColors() { return data.has("colors") && data.optJSONObject("colors")!=null && data.optJSONObject("colors").length()>0; }
+    int themeBase() { return data.optInt("theme",1); }
+    JSONObject colors() { return data.optJSONObject("colors"); }
+    boolean hasStyle() { return data.has("custom") || data.has("style"); }
+    boolean hasPhrases() { return data.has("phrases"); }
     void apply(SharedPreferences p) throws Exception {
         SharedPreferences.Editor e=p.edit();
         for(String key:new String[]{"theme","height","symbolSwipe","style"}) if(data.has(key)) e.putInt(key,data.getInt(key));

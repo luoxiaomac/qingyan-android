@@ -16,9 +16,86 @@ final class Appearance {
         "拟态黑"
     };
 
+    static final class CustomTheme {
+        final String name;
+        final int base;
+        final org.json.JSONObject colors;
+        CustomTheme(String name,int base,org.json.JSONObject colors) {
+            this.name=name; this.base=base; this.colors=colors;
+        }
+    }
+
+    static java.util.List<CustomTheme> customThemes(SharedPreferences p) {
+        java.util.List<CustomTheme> out=new java.util.ArrayList<>();
+        String raw=p.getString("customThemes","");
+        if(raw.isEmpty()) return out;
+        try {
+            org.json.JSONArray arr=new org.json.JSONArray(raw);
+            for(int i=0;i<arr.length() && out.size()<12;i++) {
+                org.json.JSONObject o=arr.optJSONObject(i);
+                if(o==null) continue;
+                String name=o.optString("name","AI 主题").trim();
+                int base=o.optInt("base",1);
+                if(base<1 || base>=PRESETS.length) base=1;
+                org.json.JSONObject colors=o.optJSONObject("colors");
+                if(colors==null) colors=new org.json.JSONObject();
+                out.add(new CustomTheme(name.isEmpty()?"AI 主题":name,base,colors));
+            }
+        } catch(Exception ignored) {}
+        return out;
+    }
+
+    static int addCustomTheme(SharedPreferences p,String name,int base,org.json.JSONObject colors) {
+        if(base<1 || base>=PRESETS.length) base=1;
+        String clean=(name==null?"":name.replaceAll("[\\p{Cc}\\p{Cf}\\s]+","")).trim();
+        if(clean.length()>7) clean=clean.substring(0,7);
+        if(clean.isEmpty()) clean="AI 主题";
+        final String label=clean;
+        java.util.List<CustomTheme> list=customThemes(p);
+        list.removeIf(t->t.name.equals(label));
+        while(list.size()>=12) list.remove(list.size()-1);
+        list.add(0,new CustomTheme(label,base,colors==null?new org.json.JSONObject():colors));
+        saveCustomThemes(p,list);
+        int id=THEMES.length;
+        p.edit().putInt("theme",id).putString("palette",(colors==null?new org.json.JSONObject():colors).toString()).apply();
+        return id;
+    }
+
+    static void removeCustomTheme(SharedPreferences p,int customIndex) {
+        java.util.List<CustomTheme> list=customThemes(p);
+        if(customIndex<0 || customIndex>=list.size()) return;
+        list.remove(customIndex);
+        saveCustomThemes(p,list);
+        int cur=p.getInt("theme",0);
+        int target=THEMES.length+customIndex;
+        SharedPreferences.Editor e=p.edit();
+        if(cur==target) e.putInt("theme",0).remove("palette");
+        else if(cur>target) e.putInt("theme",cur-1);
+        e.apply();
+    }
+
+    private static void saveCustomThemes(SharedPreferences p,java.util.List<CustomTheme> list) {
+        org.json.JSONArray arr=new org.json.JSONArray();
+        try {
+            for(CustomTheme t:list) {
+                arr.put(new org.json.JSONObject().put("name",t.name).put("base",t.base).put("colors",t.colors));
+            }
+        } catch(Exception ignored) {}
+        p.edit().putString("customThemes",arr.toString()).apply();
+    }
+
     static int theme(SharedPreferences p) {
         int id=p.getInt("theme",0);
-        return id>=0 && id<THEMES.length ? id : 0;
+        int total=THEMES.length+customThemes(p).size();
+        return id>=0 && id<total ? id : 0;
+    }
+
+    static String themeName(SharedPreferences p) {
+        int id=theme(p);
+        if(id<THEMES.length) return THEMES[id];
+        java.util.List<CustomTheme> list=customThemes(p);
+        int idx=id-THEMES.length;
+        return idx>=0 && idx<list.size() ? list.get(idx).name : THEMES[0];
     }
 
     // ARGB palette:
@@ -60,10 +137,24 @@ final class Appearance {
 
     static Appearance resolve(SharedPreferences p, boolean systemDark) {
         int id=theme(p);
+        if(id>=THEMES.length) {
+            java.util.List<CustomTheme> list=customThemes(p);
+            int idx=id-THEMES.length;
+            if(idx>=0 && idx<list.size()) {
+                CustomTheme ct=list.get(idx);
+                try { return preview(ct.base,systemDark).tint(ct.colors); }
+                catch(Exception ignored) { return preview(ct.base,systemDark); }
+            }
+        }
         Appearance preset=preview(id,systemDark);
         if(!p.contains("palette")) return preset;
         try { return preset.tint(new org.json.JSONObject(p.getString("palette","{}"))); }
         catch(Exception ignored) { return preset; }
+    }
+
+    static Appearance previewCustom(CustomTheme ct,boolean systemDark) {
+        try { return preview(ct.base,systemDark).tint(ct.colors); }
+        catch(Exception ignored) { return preview(ct.base,systemDark); }
     }
 
     private static int color(org.json.JSONObject c,String key,int fallback) {
