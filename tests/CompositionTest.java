@@ -60,9 +60,9 @@ final class CompositionTest {
         c=input(s,"64426943943");
         choosePrefix(c,s,"你好");
         assert c.move(-100) && c.cursor()==0;
-        assert c.fixed().equals("你好") && !c.append((char)39);
+        assert c.prefixCount()==1 && c.fixed().equals("你好") && !c.append((char)39);
         c.erase();
-        assert c.fixed().isEmpty() && c.all().equals("64426943943");
+        assert c.prefixCount()==0 && c.fixed().isEmpty() && c.all().equals("64426943943");
         assert c.cursor()==5 && c.move(100) && !c.moving();
         System.out.println("Cursor, insertion, deletion, cuts, prefix rollback OK");
     }

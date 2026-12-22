@@ -71,6 +71,7 @@ final class Composition {
     }
     String all() { return keys.toString(); }
     String tail() { return keys.substring(start); }
+    int prefixCount() { return history.size(); }
     String fixed() { return fixed; }
     boolean canSegment() { return !revision.active() && length()>start; }
     String[] refine(String[] pairs) {

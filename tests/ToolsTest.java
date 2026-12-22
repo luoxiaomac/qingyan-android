@@ -186,13 +186,13 @@ public final class ToolsTest {
         assert Mixed.add(py->"kuan".equals(py)?"款":null,"tuikuan",new String[]{"退款","tui'kuan"})[0].equals("退款");
         assert Mixed.add(py->"tai".equals(py)?"太":null,"taigui",new String[]{"太贵","tai'gui"})[0].equals("太贵");
         assert Mixed.add("claud",new String[0])[0].equals("Claude");
-        // Old counts remain readable. A single assembly is not a preference.
+        // Old counts remain readable. Multi-character segments still need confirmation.
         Personal dyn=new Personal();
         dyn.load("nihao 2你好\n");
         assert dyn.lookup("nihao").equals("你好");
-        assert dyn.select("linmo","林默","",true);
+        assert dyn.select("linmo","林默","");
         assert dyn.lookup("linmo").isEmpty() && !dyn.save().contains("林默");
-        assert dyn.select("linmo","林默","",true);
+        assert dyn.select("linmo","林默","");
         assert dyn.lookup("linmo").equals("林默");
         assert dyn.undo() && dyn.lookup("linmo").isEmpty();
         assert !dyn.select("abcdefgh","这是一次性长句","");
@@ -241,16 +241,32 @@ public final class ToolsTest {
         assert dyn.save().split("\n").length==1025;
         assert dyn.lookup("aaaa").isEmpty();
         dyn.load("");
-        assert dyn.select("linmo","林默","",true);
-        assert dyn.undo() && dyn.select("linmo","林默","",true);
+        assert dyn.select("linmo","林默","");
+        assert dyn.undo() && dyn.select("linmo","林默","");
         assert dyn.save().isEmpty();
         dyn.clearTrials();
-        assert dyn.select("linmo","林默","",true) && dyn.save().isEmpty();
-        assert dyn.select("linmo","林默","",true);
+        assert dyn.select("linmo","林默","") && dyn.save().isEmpty();
+        assert dyn.select("linmo","林默","");
         String[] list={"临摹","lin'mo","林某","lin'mou"};
         assert dyn.promote("linmo",list)[2].equals("林默");
-        assert dyn.select("linmo","林默","",true);
+        assert dyn.select("linmo","林默","");
         assert dyn.promote("linmo",list)[0].equals("林默");
+        for(String code:new String[]{"linmo","54666"}) {
+            dyn.load("");
+            assert dyn.select(code,"林默","介绍",1) && dyn.persistentEdit();
+            assert dyn.lookup(">介绍").isEmpty();
+            assert dyn.promote(code,new String[]{"临摹","lin'mo"})[2].equals("林默");
+            assert dyn.undo() && dyn.save().isEmpty();
+            assert dyn.select(code,"林默","介绍",1);
+            dyn.load(dyn.save());
+            assert dyn.promote(code,list)[2].equals("林默");
+            assert dyn.select(code,"林默","");
+            assert dyn.promote(code,list)[0].equals("林默");
+            assert dyn.forgetWord("林默") && !dyn.undo() && dyn.save().isEmpty();
+        }
+        assert dyn.select("linmoran","林默然","",1) && dyn.save().isEmpty();
+        assert dyn.select("jintianqunaer","今天去哪儿","",4) && dyn.save().isEmpty();
+        assert dyn.select("linmoran","林默然","",2) && dyn.lookup("linmoran").equals("林默然");
         assert new PackDownload("https://localhost/m.safetensors","").neural;
         PackDownload dictionary=new PackDownload("https://localhost/d.qyd","");
         PackDownload model=new PackDownload("https://localhost/m.gram","");

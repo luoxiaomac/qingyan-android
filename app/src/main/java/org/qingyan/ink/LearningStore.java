@@ -58,6 +58,7 @@ final class LearningStore {
             data.load("");
             edit.remove("personal").remove("touchBias");
         } else edit.putString("personal",data.save());
-        edit.putInt("personalEdit",prefs.getInt("personalEdit",0)+1).apply();
+        String event=clearAll?"personalClear":"personalEdit";
+        edit.putInt(event,prefs.getInt(event,0)+1).apply();
     }
 }

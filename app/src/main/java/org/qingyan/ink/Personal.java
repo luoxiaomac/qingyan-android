@@ -134,8 +134,9 @@ final class Personal {
         });
     }
 
-    private void remember(Table table,String key,String word,int limit) {
+    private void remember(Table table,String key,String word,int limit,boolean immediate) {
         int count=table.count(key,word);
+        if(immediate && count==0 && trials.count(key,word)==0) count=1;
         if(count==0) {
             if(trials.count(key,word)==0) {
                 replace(trials,key,word,1,TRIALS);
@@ -168,16 +169,18 @@ final class Personal {
         });
     }
     boolean select(String keys,String word,String previous) {
-        return select(keys,word,previous,false);
+        return select(keys,word,previous,0);
     }
-    synchronized boolean select(String keys,String word,String previous,boolean assembled) {
+    synchronized boolean select(String keys,String word,String previous,int prefixCount) {
         forgetUndo();
         persistentEdit=false;
         if(!KEY.matcher(keys).matches() || !HAN.matcher(word).matches() ||
-                word.length()>(assembled?8:6)) return false;
-        remember(codes,keys,word,CODES);
+                word.length()>(prefixCount>0?8:6)) return false;
+        // Each locked prefix and the final tap must contribute one Han character.
+        boolean spelled=prefixCount>0 && word.length()==prefixCount+1 && word.length()<=4;
+        remember(codes,keys,word,CODES,spelled);
         if(previous!=null && previous.length()<=6 && HAN.matcher(previous).matches())
-            remember(pairs,">"+previous,word,PAIRS);
+            remember(pairs,">"+previous,word,PAIRS,false);
         return true;
     }
     boolean pinned(String key,String word) { return word!=null && word.equals(pins.get(key)); }
@@ -280,7 +283,7 @@ final class Personal {
         while(pos<items.length && !items[pos].equals(word)) pos+=2;
         if(pos==0 && items.length!=0) return items;
         int target=0;
-        if(fromCode && pos>2) {
+        if(fromCode && (pos>2 || (pos==2 && items.length==2))) {
             for(Slot slot:codes.get(key)) if(slot.word.equals(word) && slot.count==2) target=2;
         }
         boolean insert=pos==items.length;

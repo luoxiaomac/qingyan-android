@@ -415,7 +415,12 @@ public final class QingyanService extends InputMethodService {
             }
         }
         if("neural".equals(k)) reloadNeural();
-        if("learn".equals(k) || "personalEdit".equals(k)) {
+        if("personalEdit".equals(k)) {
+            // Invalidate stale predictions without losing the editor's context.
+            dismissAssociation();
+            if(board!=null) update();
+        }
+        if("learn".equals(k) || "personalClear".equals(k)) {
             boundary();
             if(!p.getBoolean("learn",true)) personal.clearTrials();
             touchBias.load(p.getBoolean("learn",true)?p.getString("touchBias",""):"");
@@ -1304,14 +1309,14 @@ public final class QingyanService extends InputMethodService {
             }
             forgetInline();
         }
-        boolean assembled=!pending.fixed().isEmpty();
+        int prefixCount=pending.prefixCount();
         boundary();
         reset();
         if(write(value,composingLen)!=null && eligible) {
             previousTail=Session.tail(value);
             if(prefs.getBoolean("cursorContext",true))
                 cursorTail=value.length()>=4?previousTail:Session.tail(prior+value);
-            if(explicit && learning() && personal.select(keys,value,last,assembled)) {
+            if(explicit && learning() && personal.select(keys,value,last,prefixCount)) {
                 previousPick=value;
                 if(personal.persistentEdit()) persist();
             }
