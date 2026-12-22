@@ -1,155 +1,249 @@
 // SPDX-License-Identifier: LicenseRef-MITNC-1.0
 package org.qingyan.ink;
 
-import java.util.Iterator;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Pattern;
 
-// Local dynamic learning with recency-weighted frequency decay.
-// Stores only explicit selections (no raw editor text, timestamps, or passwords).
+// Main-thread owner. Buckets and slots are replaced, never mutated: a rollback or
+// a background serialization snapshot can safely retain their old references.
 final class Personal {
-    private static final int CAPACITY = 512;
-    private static final int MAX_COUNT = 99;
-    private static final Pattern KEY = Pattern.compile("[a-z]{2,32}|[2-9]{2,32}|>[一-鿿]{1,8}");
-    private static final Pattern HAN = Pattern.compile("[一-鿿]{1,12}");
-
+    private static final int CODES=1024, PAIRS=512, ALTERNATIVES=4, TRIALS=96;
+    private static final Pattern KEY=Pattern.compile("[a-z]{2,32}|[2-9]{2,32}");
+    private static final Pattern HAN=Pattern.compile("[一-鿿]{1,12}");
     private static final class Slot {
-        String word;
-        int count;
-        Slot(String word, int count) { this.word = word; this.count = count; }
+        final String word;
+        final int count;
+        Slot(String word,int count) { this.word=word; this.count=count; }
+    }
+    private static final class Table extends LinkedHashMap<String,Slot[]> {
+        int count(String key,String word) {
+            Slot[] group=get(key);
+            if(group!=null) for(Slot s:group) if(s.word.equals(word)) return s.count;
+            return 0;
+        }
+
+        // Newest first within one code. Only an actual selection refreshes age.
+        void record(String key,String word,int count) {
+            Slot[] old=remove(key);
+            int size=old==null ? 0 : old.length;
+            int same=-1;
+            for(int i=0;i<size;i++) if(old[i].word.equals(word)) same=i;
+            Slot[] next=new Slot[Math.min(ALTERNATIVES,size+(same<0?1:0))];
+            next[0]=new Slot(word,count);
+            for(int i=0,j=1;i<size && j<next.length;i++) if(i!=same) next[j++]=old[i];
+            put(key,next);
+        }
+
+        // Return the best confirmed preference. A tie is not evidence.
+        String best(String key) {
+            Slot[] group=get(key);
+            if(group==null) return "";
+            int first=1,second=0;
+            String word="";
+            for(Slot s:group) {
+                if(s.count>first) {
+                    second=first; first=s.count; word=s.word;
+                } else second=Math.max(second,s.count);
+            }
+            return first>second ? word : "";
+        }
+        boolean removeWords(Set<String> words) {
+            boolean changed=false;
+            java.util.Iterator<Map.Entry<String,Slot[]>> it=entrySet().iterator();
+            while(it.hasNext()) {
+                Map.Entry<String,Slot[]> e=it.next();
+                if(e.getKey().startsWith(">") && words.contains(e.getKey().substring(1))) {
+                    it.remove();
+                    changed=true;
+                    continue;
+                }
+                Slot[] slots=e.getValue();
+                int keep=0;
+                for(Slot slot:slots) if(!words.contains(slot.word)) keep++;
+                if(keep==slots.length) continue;
+                changed=true;
+                if(keep==0) it.remove();
+                else {
+                    Slot[] next=new Slot[keep];
+                    int j=0;
+                    for(Slot slot:slots) if(!words.contains(slot.word)) next[j++]=slot;
+                    e.setValue(next);
+                }
+            }
+            return changed;
+        }
+    }
+    // A one-off tap cannot displace any persistent preference or reach disk.
+    private final Table trials=new Table();
+    private final Table codes=new Table(), pairs=new Table();
+    private final LinkedHashMap<String,String> pins=new LinkedHashMap<>();
+    private final ArrayList<Runnable> rollback=new ArrayList<>(4);
+    private boolean persistentEdit;
+    boolean persistentEdit() { return persistentEdit; }
+    boolean hasPairs() { return !pairs.isEmpty(); }
+
+    Personal snapshot() {
+        Personal copy=new Personal();
+        copy.codes.putAll(codes);
+        copy.pairs.putAll(pairs);
+        copy.pins.putAll(pins);
+        return copy;
     }
 
-    private final LinkedHashMap<String, Slot> entries = new LinkedHashMap<>(128, 0.75f, true);
-    private String undo;
-    private boolean pairs;
-    boolean hasPairs() { return pairs; }
-
-    void load(String data) {
-        undo = null;
-        entries.clear();
-        pairs=false;
-        if (data == null || data.isEmpty()) return;
-        for (String line : data.split("\n")) {
-            int sp = line.indexOf(' ');
-            if (sp <= 0 || sp + 2 >= line.length()) continue;
-            String key = line.substring(0, sp);
-            String val = line.substring(sp + 1);
-            if (!KEY.matcher(key).matches()) continue;
+    synchronized void load(String data) {
+        forgetUndo();
+        codes.clear(); pairs.clear(); pins.clear(); trials.clear();
+        if(data==null || data.isEmpty()) return;
+        for(String line:data.split("\n")) {
+            int space=line.indexOf(' ');
+            if(space<=0 || space+2>=line.length()) continue;
+            String key=line.substring(0,space), val=line.substring(space+1);
+            boolean pair=key.startsWith(">");
+            if(pair ? !HAN.matcher(key.substring(1)).matches() : !KEY.matcher(key).matches()) continue;
+            if(val.startsWith("*:")) {
+                if(!pair && HAN.matcher(val.substring(2)).matches()) pins.put(key,val.substring(2));
+                continue;
+            }
+            int colon=val.indexOf(':');
+            if(colon<0 && val.charAt(0)!='1' && val.charAt(0)!='2') continue;
             int count;
-            String word;
-            int colon = val.indexOf(':');
-            if (colon > 0) {
-                try { count = Integer.parseInt(val.substring(0, colon)); }
-                catch (NumberFormatException e) { continue; }
-                word = val.substring(colon + 1);
-            } else if (val.charAt(0) == '1' || val.charAt(0) == '2') {
-                // Legacy format: "key 2word"
-                count = val.charAt(0) - '0';
-                word = val.substring(1);
-            } else continue;
-            if (count < 1 || count > MAX_COUNT || !HAN.matcher(word).matches()) continue;
-            if(key.startsWith(">") && count>=2) pairs=true;
-            entries.put(key, new Slot(word, count));
-            if (entries.size() >= CAPACITY) break;
+            try { count=Integer.parseInt(val.substring(0,colon<0?1:colon)); }
+            catch(NumberFormatException invalid) { continue; }
+            String word=val.substring(colon<0?1:colon+1);
+            if(count<1 || count>99 || !HAN.matcher(word).matches()) continue;
+            Table table=pair?pairs:codes;
+            if(table.size()<(pair?PAIRS:CODES) || table.containsKey(key))
+                table.record(key,word,Math.min(12,count));
         }
     }
-
     String save() {
-        StringBuilder out = new StringBuilder(entries.size() * 18);
-        for (Map.Entry<String, Slot> e : entries.entrySet()) {
-            Slot s = e.getValue();
-            out.append(e.getKey()).append(' ').append(s.count).append(':').append(s.word).append('\n');
-        }
+        StringBuilder out=new StringBuilder();
+        write(out,codes);
+        write(out,pairs);
+        pins.forEach((key,word)->out.append(key).append(" *:").append(word).append('\n'));
         return out.toString();
     }
-
-    private void evictIfNeeded() {
-        if (entries.size() < CAPACITY) return;
-        // Decay oldest quarter gently; drop entries that fall to 0.
-        int target = CAPACITY / 4;
-        int seen = 0;
-        Iterator<Map.Entry<String, Slot>> it = entries.entrySet().iterator();
-        while (it.hasNext() && seen < target) {
-            Slot s = it.next().getValue();
-            seen++;
-            s.count /= 2;
-            if (s.count <= 0) it.remove();
-        }
-        while (entries.size() >= CAPACITY && !entries.isEmpty()) {
-            entries.remove(entries.keySet().iterator().next());
-        }
+    private static void write(StringBuilder out,Table table) {
+        table.forEach((key,group)->{
+            for(int i=group.length-1;i>=0;i--)
+                out.append(key).append(' ').append(group[i].count).append(':').append(group[i].word).append('\n');
+        });
     }
 
-    private void bump(String key, String word, int boost) {
-        Slot old = entries.remove(key);
-        evictIfNeeded();
-        int next;
-        if (old != null && old.word.equals(word)) {
-            next = Math.min(MAX_COUNT, old.count + Math.max(1, boost));
-        } else {
-            next = Math.min(MAX_COUNT, Math.max(1, boost));
+    private void remember(Table table,String key,String word,int limit) {
+        int count=table.count(key,word);
+        if(count==0) {
+            if(trials.count(key,word)==0) {
+                replace(trials,key,word,1,TRIALS);
+                return;
+            }
+            Slot[] trial=trials.get(key);
+            if(trial.length==1) trials.remove(key);
+            else {
+                Slot[] rest=new Slot[trial.length-1];
+                int i=0;
+                for(Slot slot:trial) if(!slot.word.equals(word)) rest[i++]=slot;
+                trials.put(key,rest);
+            }
+            rollback.add(()->trials.put(key,trial));
+            count=1;
         }
-        entries.put(key, new Slot(word, next));
+        persistentEdit=true;
+        replace(table,key,word,Math.min(12,count+1),limit);
     }
 
-    boolean select(String keys, String word, String previous) {
-        return select(keys, word, previous, false);
+    private void replace(Table table,String key,String word,int count,int limit) {
+        Slot[] prior=table.get(key);
+        String victim=prior==null && table.size()>=limit ? table.keySet().iterator().next() : null;
+        Slot[] removed=victim==null?null:table.remove(victim);
+        table.record(key,word,count);
+        rollback.add(()->{
+            if(prior==null) table.remove(key);
+            else table.put(key,prior);
+            if(victim!=null) table.put(victim,removed);
+        });
     }
-
-    boolean select(String keys, String word, String previous, boolean assembled) {
-        undo = null;
-        if (keys.startsWith(">") || !KEY.matcher(keys).matches() || !HAN.matcher(word).matches()) return false;
-        undo = save();
-        bump(keys, word, assembled ? 2 : 1);
-        if (previous != null && HAN.matcher(previous).matches() && previous.length() <= 8) {
-            String pair=">"+previous;
-            bump(pair, word, 1);
-            if(entries.get(pair).count>=2) pairs=true;
-        }
+    boolean select(String keys,String word,String previous) {
+        return select(keys,word,previous,false);
+    }
+    synchronized boolean select(String keys,String word,String previous,boolean assembled) {
+        forgetUndo();
+        persistentEdit=false;
+        if(!KEY.matcher(keys).matches() || !HAN.matcher(word).matches() ||
+                word.length()>(assembled?8:6)) return false;
+        remember(codes,keys,word,CODES);
+        if(previous!=null && previous.length()<=6 && HAN.matcher(previous).matches())
+            remember(pairs,">"+previous,word,PAIRS);
         return true;
     }
-
-    boolean has(String keys, String word) {
-        if (keys == null || word == null) return false;
-        Slot old = entries.get(keys);
-        return old != null && old.word.equals(word);
-    }
-
-    boolean pin(String keys, String word) {
-        if (keys == null || keys.startsWith(">") || !KEY.matcher(keys).matches() || !HAN.matcher(word).matches())
-            return false;
-        bump(keys, word, 8);
+    boolean pinned(String key,String word) { return word!=null && word.equals(pins.get(key)); }
+    synchronized boolean pin(String key,String word) {
+        if(key==null || word==null || !KEY.matcher(key).matches() || !HAN.matcher(word).matches()) return false;
+        pins.put(key,word);
         return true;
     }
-
-    boolean forget(String keys, String word) {
-        if (!has(keys, word)) return false;
-        entries.remove(keys);
+    synchronized void unpin(String key) { pins.remove(key); }
+    // Explicit deletion is global for this exact text, including both ends of
+    // a learned pair. A stale backspace must never reinstate deleted data.
+    boolean forgetWord(String word) {
+        return forgetWords(java.util.Collections.singleton(word));
+    }
+    synchronized boolean forgetWords(Set<String> words) {
+        if(words.isEmpty()) return false;
+        boolean changed=pins.values().removeIf(words::contains);
+        changed|=trials.removeWords(words);
+        changed|=codes.removeWords(words);
+        changed|=pairs.removeWords(words);
+        if(changed) forgetUndo();
+        return changed;
+    }
+    String[] words() {
+        LinkedHashSet<String> unique=new LinkedHashSet<>();
+        pairs.forEach((key,group)->{
+            unique.add(key.substring(1));
+            for(Slot s:group) unique.add(s.word);
+        });
+        codes.forEach((key,group)->{
+            for(int i=group.length-1;i>=0;i--) {
+                unique.remove(group[i].word);
+                unique.add(group[i].word);
+            }
+        });
+        ArrayList<String> recent=new ArrayList<>(unique);
+        java.util.Collections.reverse(recent);
+        unique.clear();
+        unique.addAll(pins.values());
+        unique.addAll(recent);
+        return unique.toArray(new String[0]);
+    }
+    boolean known(String word) {
+        for(Slot[] group:trials.values()) for(Slot s:group) if(s.word.equals(word)) return true;
+        if(trials.containsKey(">"+word) || pins.containsValue(word) || pairs.containsKey(">"+word)) return true;
+        for(Slot[] group:codes.values()) for(Slot s:group) if(s.word.equals(word)) return true;
+        for(Slot[] group:pairs.values()) for(Slot s:group) if(s.word.equals(word)) return true;
+        return false;
+    }
+    void clearTrials() { trials.clear(); forgetUndo(); }
+    void forgetUndo() { rollback.clear(); }
+    synchronized boolean undo() {
+        if(rollback.isEmpty()) return false;
+        for(Runnable action:rollback) action.run();
+        forgetUndo();
         return true;
     }
-
-    void forgetUndo() { undo = null; }
-
-    boolean undo() {
-        if (undo == null) return false;
-        load(undo);
-        return true;
+    synchronized String lookup(String key) {
+        if(key.startsWith(">")) return pairs.best(key);
+        String pin=pins.get(key);
+        return pin!=null ? pin : codes.best(key);
     }
+    String[] promote(String key,String[] items) { return promote(key,items,""); }
 
-    String lookup(String key) {
-        Slot s = entries.get(key);
-        return s != null && s.count >= 2 ? s.word : "";
-    }
-
-    String[] promote(String key, String[] items) {
-        return promote(key,items,"");
-    }
-
-    // Reuse an explicitly learned pair only when its second word already
-    // exists with this exact spelling. Never learn the editor snapshot.
     private String paired(String before,String key,String[] items) {
-        if(!pairs || before.isEmpty() || key.isEmpty()) return "";
+        if(!hasPairs() || before.isEmpty() || key.isEmpty()) return "";
         boolean digits=key.charAt(0)>='2' && key.charAt(0)<='9';
         for(int start=0;start<before.length();start++) {
             String word=lookup(">"+before.substring(start));
@@ -175,25 +269,27 @@ final class Personal {
     }
 
     String[] promote(String key,String[] items,String before) {
-        Slot saved=entries.get(key);
-        String word=saved!=null && saved.count>=8 ? saved.word : paired(before,key,items);
-        if(word.isEmpty() && saved!=null && saved.count>=2) word=saved.word;
+        String word=pins.get(key);
+        if(word==null) word=paired(before,key,items);
+        boolean fromCode=word.isEmpty();
+        if(fromCode) word=codes.best(key);
         if (word.isEmpty()) return items;
-        for (int i = 0; i < items.length; i += 2) {
-            if (items[i].equals(word)) {
-                if (i == 0) return items;
-                String[] out = items.clone();
-                System.arraycopy(items, 0, out, 2, i);
-                out[0] = word;
-                out[1] = items[i + 1];
-                return out;
-            }
+        // A weak preference can surface an obscure choice, but does not
+        // displace a model winner from far down the list until confirmed again.
+        int pos=0;
+        while(pos<items.length && !items[pos].equals(word)) pos+=2;
+        if(pos==0 && items.length!=0) return items;
+        int target=0;
+        if(fromCode && pos>2) {
+            for(Slot slot:codes.get(key)) if(slot.word.equals(word) && slot.count==2) target=2;
         }
-        // A custom name or phrase assembled from multiple selections may not be in the dictionary.
-        String[] out = new String[Math.min(32, items.length + 2)];
-        out[0] = word;
-        out[1] = "";
-        System.arraycopy(items, 0, out, 2, out.length - 2);
+        boolean insert=pos==items.length;
+        int size=insert ? Math.min(32,items.length+2) : items.length;
+        String[] out=java.util.Arrays.copyOf(items,size);
+        int shift=Math.min(pos,size-2)-target;
+        if(shift>0) System.arraycopy(items,target,out,target+2,shift);
+        out[target]=word;
+        out[target+1]=insert ? "" : items[pos+1];
         return out;
     }
 }

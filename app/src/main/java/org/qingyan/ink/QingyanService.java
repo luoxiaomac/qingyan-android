@@ -221,7 +221,7 @@ public final class QingyanService extends InputMethodService {
     }
 
     private static final java.util.regex.Pattern HAN=java.util.regex.Pattern.compile("[一-鿿]+");
-    private final Personal personal=new Personal();
+    private Personal personal;
     private String previousPick="",previousTail="";
     // Never block a key event on editor IPC. A snapshot can seed the next
     // composition only while both the editor and the caret are unchanged.
@@ -337,7 +337,7 @@ public final class QingyanService extends InputMethodService {
     }
     void acceptAssociation(String text) {
         if(text==null || text.isEmpty() || hasPending() || restricted || privateField) return;
-        for(String w:assocWords) if(text.equals(w)) { commit(text); return; }
+        for(String w:associations()) if(text.equals(w)) { commit(text); return; }
     }
     void dismissAssociation() {
         assocTicket++;
@@ -345,7 +345,7 @@ public final class QingyanService extends InputMethodService {
         assocWords=NONE;
         refreshTools();
     }
-    private int assocTicket;
+    private volatile int assocTicket;
     private void refreshAssociations() {
         int ticket = ++assocTicket;
         if(hasPending() || restricted || privateField || !prefs.getBoolean("wordAssoc",true)) {
@@ -376,8 +376,7 @@ public final class QingyanService extends InputMethodService {
     }
     String prediction() {
         if(hasPending() || restricted || privateField) return "";
-        String next=learning() && !previousPick.isEmpty()?personal.lookup(">"+previousPick):"";
-        if(!next.isEmpty()) return next;
+        // Learned continuations belong only to the dismissible association strip.
         String tail=!previousPick.isEmpty()?previousPick:previousTail;
         return EmojiSuggest.afterCommit(tail,
                 prefs.getBoolean("emojiSuggest",true),
@@ -386,7 +385,7 @@ public final class QingyanService extends InputMethodService {
     void acceptPrediction(String text) {
         if(!text.isEmpty() && prediction().equals(text)) commit(text);
     }
-    private void persist() { prefs.edit().putString("personal",personal.save()).apply(); }
+    private void persist() { LearningStore.changed(); }
 
     private final Runnable refreshAppearance=()->{ if(board!=null) setInputView(onCreateInputView()); };
     private org.json.JSONObject phrases;
@@ -403,6 +402,7 @@ public final class QingyanService extends InputMethodService {
             if(hasPending()) { pending.clearSeed(); update(); }
             else warmContext();
         }
+        if("wordAssoc".equals(k)) dismissAssociation();
         if("spaceSpeech".equals(k)) refreshTools();
         if(("toolbar".equals(k) || "toolbarV2".equals(k) || "layoutShortcutSet".equals(k)) && board!=null) { board.readToolbar(); refreshTools(); }
         if("nine".equals(k)) {
@@ -415,17 +415,10 @@ public final class QingyanService extends InputMethodService {
             }
         }
         if("neural".equals(k)) reloadNeural();
-        if("learn".equals(k) || ("personal".equals(k) && !p.contains(k))) {
+        if("learn".equals(k) || "personalEdit".equals(k)) {
             boundary();
-            boolean on=p.getBoolean("learn",true);
-            boolean wiped="personal".equals(k) && !p.contains(k);
-            personal.load(on?p.getString("personal",""):"");
-            if(wiped) {
-                touchBias.clear();
-                if(p.contains("touchBias")) p.edit().remove("touchBias").apply();
-            } else {
-                touchBias.load(on?p.getString("touchBias",""):"");
-            }
+            if(!p.getBoolean("learn",true)) personal.clearTrials();
+            touchBias.load(p.getBoolean("learn",true)?p.getString("touchBias",""):"");
             if(board!=null) update();
         }
         if("phrases".equals(k)) loadPhrases();
@@ -828,8 +821,8 @@ public final class QingyanService extends InputMethodService {
         keySound=new KeySound(this);
         keySound.configure(prefs.getInt("keySound",0));
         reloadNeural();
+        personal=LearningStore.get(prefs);
         if(prefs.getBoolean("learn",true)) {
-            personal.load(prefs.getString("personal",""));
             touchBias.load(prefs.getString("touchBias",""));
         }
         loadPhrases();
@@ -1016,6 +1009,7 @@ public final class QingyanService extends InputMethodService {
     }
 
     @Override public void onWindowHidden() {
+        LearningStore.flush();
         clearNeuralContext();
         clearEnglish();
         hideTools();
@@ -1040,6 +1034,7 @@ public final class QingyanService extends InputMethodService {
     }
 
     @Override public void onDestroy() {
+        LearningStore.flush();
         clearNeuralContext();
         hideTools();
         if (board != null) board.cancelPresses();
@@ -1298,7 +1293,7 @@ public final class QingyanService extends InputMethodService {
 
     private void sendChoice(String value,boolean explicit) {
         if(traditional() && !english && !restricted) value=Traditional.convert(value);
-        String keys=pending.all(),last=previousPick,prior=localTail();
+        String keys=pending.all(),last=previousPick,prior=localTail(),recent=recentCommitted;
         boolean eligible=plainField() && HAN.matcher(value).matches();
         int composingLen=0;
         // commitText replaces the composing span in one edit.
@@ -1318,11 +1313,12 @@ public final class QingyanService extends InputMethodService {
                 cursorTail=value.length()>=4?previousTail:Session.tail(prior+value);
             if(explicit && learning() && personal.select(keys,value,last,assembled)) {
                 previousPick=value;
-                persist();
+                if(personal.persistentEdit()) persist();
             }
-            recentCommitted=recentCommitted.length()+value.length()>12
-                    ? (recentCommitted+value).substring(recentCommitted.length()+value.length()-12)
-                    : recentCommitted+value;
+            if(prefs.getBoolean("wordAssoc",true)) {
+                String joined=recent+value;
+                recentCommitted=joined.substring(Math.max(0,joined.length()-6));
+            }
             refreshAssociations();
         } else {
             assocWords=NONE;
@@ -1348,15 +1344,19 @@ public final class QingyanService extends InputMethodService {
         return keyLen>=2 && keyLen<=32 && word!=null && word.length()<=12 && !word.isEmpty() && HAN.matcher(word).matches();
     }
     boolean canForgetCandidate(String word) {
-        return canManageCandidate(word) && personal.has(pending.tail(),word);
+        return canManageCandidate(word) && personal.known(word);
     }
+    boolean pinnedCandidate(String word) { return personal.pinned(pending.tail(),word); }
     void pinCandidate(String word) {
         if(!canManageCandidate(word)) return;
-        if(personal.pin(pending.tail(),word)) { persist(); update(); }
+        if(pinnedCandidate(word)) personal.unpin(pending.tail());
+        else if(!personal.pin(pending.tail(),word)) return;
+        persist();
+        update();
     }
     void forgetCandidate(String word) {
         if(!canManageCandidate(word)) return;
-        if(personal.forget(pending.tail(),word)) { persist(); update(); }
+        if(personal.forgetWord(word)) LearningStore.deleted(false);
     }
 
     void moveCursor(int step) {
@@ -1437,7 +1437,7 @@ public final class QingyanService extends InputMethodService {
                             return;
                         }
                     }
-                    if(learning() && personal.undo()) persist();
+                    if(learning() && personal.undo() && personal.persistentEdit()) persist();
                     String typed=prefix;
                     boundary();
                     if(english && toolsAllowed() && !typed.isEmpty() && cursor==selectionEnd && cursor>0)

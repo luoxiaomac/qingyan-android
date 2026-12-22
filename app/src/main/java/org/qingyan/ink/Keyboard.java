@@ -594,6 +594,24 @@ final class Keyboard extends LinearLayout {
         wordMenu=null;
     }
 
+    private void candidateMenu(TextView key) {
+        key.setOnLongClickListener(view -> {
+            String word=key.getText().toString();
+            if(picking || !ime.canManageCandidate(word)) return false;
+            String code=ime.pending.all();
+            boolean forget=ime.canForgetCandidate(word);
+            String pin=ime.pinnedCandidate(word)?"取消置顶":"置顶";
+            String[] options=forget ? new String[]{"忘记这个词",pin} : new String[]{pin};
+            KeyGrid.feedback(key);
+            showMenuDialog(DialogStyle.menu(ime,word,options,which->{
+                if(!code.equals(ime.pending.all())) return;
+                if(forget && which==0) ime.forgetCandidate(word);
+                else ime.pinCandidate(word);
+            }));
+            return true;
+        });
+    }
+
     void orderedTap(View v, View.OnClickListener listener) {
         v.setOnClickListener(listener);
         v.setOnTouchListener((key, event) -> {
@@ -825,27 +843,7 @@ final class Keyboard extends LinearLayout {
                 if (picking) ime.selectReading(position);
                 else ime.choose(v.getText().toString());
             });
-            v.setOnLongClickListener(key -> {
-                if (picking) return false;
-                String word = v.getText().toString();
-                if (!ime.canManageCandidate(word)) return false;
-                KeyGrid.feedback(key);
-                String code=ime.pending.all();
-                boolean canForget=ime.canForgetCandidate(word);
-                String[] options=canForget
-                        ? new String[]{"置顶该词（设为首选）", "忘记该词（清除学习记录）"}
-                        : new String[]{"置顶该词（设为首选）"};
-                android.app.AlertDialog d = DialogStyle.menu(ime, word, options, which -> {
-                    if(!code.equals(ime.pending.all())) return;
-                    if (which == 0) ime.pinCandidate(word);
-                    else ime.forgetCandidate(word);
-                });
-                if(wordMenu!=null) wordMenu.dismiss();
-                wordMenu=d;
-                d.setOnDismissListener(dialog->{ if(wordMenu==d) wordMenu=null; });
-                Starter.show(d, this);
-                return true;
-            });
+            candidateMenu(v);
             candidates[i] = v;
             strip.addView(v,-2,-1);
         }
@@ -958,12 +956,12 @@ final class Keyboard extends LinearLayout {
         int height=gridHeight;
         panel.addView(scroller,-1,height);
         int width=getWidth()>0 ? getWidth() : getResources().getDisplayMetrics().widthPixels;
-        int columns=Math.min(5,Math.max(1,width/dp(78)));
+        int columns=Math.min(5,Math.max(1,width/dp(60)));
         int free=0;
         LinearLayout line=null;
         for(int i=0;i<snapshot.length;i+=2) {
             String word=snapshot[i], sound=snapshot[i+1].replace((char)39,' ');
-            int desired=Math.max(dp(64),Math.max(dp(20*word.length()+22),dp(7*sound.length()+18)));
+            int desired=dp(Math.max(48,candidateSp*word.length()+18));
             int span=Math.min(columns,(desired*columns+width-1)/width);
             if(line==null || free<span) {
                 if(free>0) gap(line,free);
@@ -971,29 +969,22 @@ final class Keyboard extends LinearLayout {
                 list.addView(line,-1,-2);
                 free=columns;
             }
-            LinearLayout cell=new LinearLayout(ime);
-            cell.setOrientation(VERTICAL);
-            cell.setGravity(Gravity.CENTER);
-            cell.setMinimumHeight(dp(54));
-            cell.setPadding(dp(6),dp(6),dp(6),dp(6));
-            cell.setBackground(new InsetDrawable(pillState(paper,active,8,divider),dp(2)));
             TextView title=text(word,Math.max(18,candidateSp-1),i==0 ? accent : ink);
+            title.setGravity(Gravity.CENTER);
+            title.setMinimumHeight(dp(48));
+            title.setPadding(dp(6),dp(5),dp(6),dp(5));
+            title.setBackground(new InsetDrawable(pillState(paper,active,8,divider),dp(2)));
             title.setSingleLine(false);
             title.setHorizontallyScrolling(false);
             if(i==0) title.setTypeface(medium);
-            cell.addView(title,-1,-2);
-            if(!sound.isEmpty()) {
-                TextView pronunciation=text(sound,11,muted);
-                pronunciation.setEllipsize(TextUtils.TruncateAt.END);
-                cell.addView(pronunciation,-1,-2);
-            }
-            cell.setContentDescription(word+" "+sound);
-            orderedTap(cell,v -> {
+            title.setContentDescription(word+" "+sound);
+            candidateMenu(title);
+            orderedTap(title,v -> {
                 if(!expanded || current!=snapshot) return;
                 KeyGrid.feedback(v);
                 ime.choose(word);
             });
-            line.addView(cell,new LayoutParams(0,LayoutParams.WRAP_CONTENT,span));
+            line.addView(title,new LayoutParams(0,LayoutParams.MATCH_PARENT,span));
             free-=span;
         }
         if(snapshot.length==0) list.addView(text("暂无匹配，试试分词或删除一键",14,muted),-1,dp(60));
@@ -1056,22 +1047,15 @@ final class Keyboard extends LinearLayout {
                 final int index=4*r+c;
                 if(index>=page.count()) { gap(line,1); continue; }
                 String word=page.word(index), py=page.spelling(index).replace((char)39,' ');
-                LinearLayout cell=new LinearLayout(ime);
-                cell.setOrientation(VERTICAL);
-                cell.setGravity(Gravity.CENTER);
-                cell.setContentDescription(word+" "+py);
-                cell.setBackground(new InsetDrawable(pillState(paper,active,8,divider),dp(2)));
                 TextView value=text(word, word.length()>3 ? Math.max(15,candidateSp-4) : Math.max(18,candidateSp-1),ink);
                 value.setTypeface(medium);
                 value.setEllipsize(TextUtils.TruncateAt.END);
-                cell.addView(value,-1,-2);
-                if(height>=dp(176)) {
-                    TextView sound=text(py,11,muted);
-                    sound.setEllipsize(TextUtils.TruncateAt.END);
-                    cell.addView(sound,-1,-2);
-                }
-                orderedTap(cell,v->{ KeyGrid.feedback(v); ime.segment(page,index); });
-                line.addView(cell,new LayoutParams(0,-1,1));
+                value.setContentDescription(word+" "+py);
+                value.setGravity(Gravity.CENTER);
+                value.setBackground(new InsetDrawable(pillState(paper,active,8,divider),dp(2)));
+                if(page.length(index)==ime.pending.tail().length()) candidateMenu(value);
+                orderedTap(value,v->{ KeyGrid.feedback(v); ime.segment(page,index); });
+                line.addView(value,new LayoutParams(0,-1,1));
             }
         }
         panel.setVisibility(VISIBLE);

@@ -710,13 +710,46 @@ public class MainActivity extends Activity {
         toggle(appearance,"本机学习与联想","learn",true);
         toggle(appearance,"光标前四字上下文","cursorContext",true);
         appearance.addView(new View(this),1,dp(14));
+        appearance.addView(action("管理已学词",false,v->manageLearnedWords()),-1,dp(46));
+        note(appearance,"长按候选也可删除学习记录。词典原有的词仍可正常出现。");
         TextView wipe=action("清空学习与热区记录",false,v->{
             showDialog(new AlertDialog.Builder(this).setTitle("清空记录？").setMessage("清空后无法恢复。")
-                .setNegativeButton("取消",null).setPositiveButton("清空",(dialog,n)->p.edit().remove("personal").remove("touchBias").apply()).create());
+                .setNegativeButton("取消",null).setPositiveButton("清空",(dialog,n)->{
+                    LearningStore.get(p);
+                    LearningStore.deleted(true);
+                }).create());
         });
         wipe.setTextColor((night?0xffffa69d:0xffaa5049));
         wipe.setBackground(shape((night?0xff422e2c:0xfffcf1ef),14));
         appearance.addView(wipe,-1,dp(46));
+    }
+
+    private void manageLearnedWords() {
+        Personal personal=LearningStore.get(Cloud.prefs(this));
+        String[] words=personal.words();
+        if(words.length==0) {
+            Toast.makeText(this,"还没有已学词",Toast.LENGTH_SHORT).show();
+            return;
+        }
+        boolean[] checked=new boolean[words.length];
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("选择要忘记的词")
+                .setMultiChoiceItems(words,checked,null)
+                .setNegativeButton("取消",null)
+                .setPositiveButton("忘记",(d,which)->{
+                    java.util.HashSet<String> removed=new java.util.HashSet<>();
+                    for(int i=0;i<words.length;i++) if(checked[i]) removed.add(words[i]);
+                    if(personal.forgetWords(removed)) LearningStore.deleted(false);
+                }).create();
+        showDialog(dialog);
+        Button remove=dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+        remove.setEnabled(false);
+        dialog.getListView().setOnItemClickListener((parent,view,index,id)->{
+            ListView list=dialog.getListView();
+            checked[index]=list.isItemChecked(index);
+            int count=list.getCheckedItemCount();
+            remove.setEnabled(count>0);
+            remove.setText(count==0?"忘记":"忘记 "+count+" 个词");
+        });
     }
 
     void note(LinearLayout panel,String text) {

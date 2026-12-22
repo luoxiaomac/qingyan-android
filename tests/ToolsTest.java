@@ -98,9 +98,9 @@ public final class ToolsTest {
         assert personal.select("943943","谢谢","好的");
         assert personal.promote("943943",bare)==bare;
         String once=personal.save();
-        personal.load(once);
+        assert once.isEmpty() && !personal.persistentEdit() && personal.words().length==0;
         assert personal.select("943943","谢谢","好的");
-        assert personal.lookup(">好的").equals("谢谢");
+        assert personal.persistentEdit() && personal.lookup(">好的").equals("谢谢");
         assert personal.promote("943943",bare)[1].equals("xie'xie");
         assert bare[0].equals("这些");
         assert personal.promote("xiexie",bare)==bare;
@@ -186,17 +186,71 @@ public final class ToolsTest {
         assert Mixed.add(py->"kuan".equals(py)?"款":null,"tuikuan",new String[]{"退款","tui'kuan"})[0].equals("退款");
         assert Mixed.add(py->"tai".equals(py)?"太":null,"taigui",new String[]{"太贵","tai'gui"})[0].equals("太贵");
         assert Mixed.add("claud",new String[0])[0].equals("Claude");
-        // Upgraded Personal: legacy load, assembled immediate promotion, pin/forget without clobbering undo
+        // Old counts remain readable. A single assembly is not a preference.
         Personal dyn=new Personal();
         dyn.load("nihao 2你好\n");
         assert dyn.lookup("nihao").equals("你好");
         assert dyn.select("linmo","林默","",true);
+        assert dyn.lookup("linmo").isEmpty() && !dyn.save().contains("林默");
+        assert dyn.select("linmo","林默","",true);
         assert dyn.lookup("linmo").equals("林默");
-        assert dyn.pin("ceshi","测试词组");
-        assert dyn.has("ceshi","测试词组") && dyn.lookup("ceshi").equals("测试词组");
-        assert dyn.forget("ceshi","测试词组");
-        assert !dyn.has("ceshi","测试词组") && dyn.lookup("ceshi").isEmpty();
         assert dyn.undo() && dyn.lookup("linmo").isEmpty();
+        assert !dyn.select("abcdefgh","这是一次性长句","");
+
+        // Same code, independent words, ties defer to the decoder.
+        dyn.load("943943 2:谢谢\n");
+        assert dyn.select("943943","这些","");
+        assert dyn.lookup("943943").equals("谢谢");
+        assert dyn.select("943943","这些","");
+        assert dyn.promote("943943",bare)==bare;
+        assert dyn.pin("943943","谢谢");
+        for(int i=0;i<6;i++) dyn.select("943943","这些","好的");
+        assert dyn.promote("943943",bare,"好的")[0].equals("谢谢");
+        dyn.load(dyn.save());
+        assert dyn.pinned("943943","谢谢");
+        dyn.unpin("943943");
+        assert dyn.lookup("943943").equals("这些");
+        assert dyn.pin("xiexie","谢谢");
+        assert dyn.select("nihao","你好","谢谢");
+        assert dyn.select("943943","谢谢","好的");
+        Personal frozen=dyn.snapshot();
+        assert dyn.forgetWord("谢谢");
+        assert !dyn.undo() && !dyn.known("谢谢");
+        assert frozen.known("谢谢") && frozen.pinned("xiexie","谢谢");
+        dyn.load(dyn.save());
+        assert !dyn.save().contains("谢谢");
+        assert dyn.lookup("943943").equals("这些");
+        assert dyn.lookup(">好的").equals("这些");
+        assert dyn.forgetWords(new java.util.HashSet<>(java.util.Arrays.asList("你好","好的")));
+        assert !dyn.known("你好") && !dyn.known("好的") && dyn.known("这些");
+        assert dyn.words().length==1;
+        dyn.load(">好的 2:谢谢\n943943 2:谢谢\nxiexie 2:谢谢\n>星桥 2:墨雀\n");
+        assert NextWord.suggest(null,dyn,true,"星桥","星桥","星桥",false,false)[0].equals("墨雀");
+        assert !java.util.Arrays.asList(NextWord.suggest(null,dyn,false,"星桥","星桥","星桥",false,false)).contains("墨雀");
+        assert dyn.forgetWord("墨雀");
+        assert !java.util.Arrays.asList(NextWord.suggest(null,dyn,true,"星桥","星桥","星桥",false,false)).contains("墨雀");
+        assert dyn.pin("943943","谢谢") && dyn.forgetWord("谢谢");
+        assert dyn.save().isEmpty() && dyn.promote("943943",bare,"好的")==bare;
+        assert dyn.pin("linmo","林默");
+        for(int i=0;i<1400;i++) {
+            String code="a"+(char)(97+i/676)+(char)(97+i/26%26)+(char)(97+i%26);
+            dyn.select(code,"测试","");
+            dyn.select(code,"测试","");
+        }
+        assert dyn.pinned("linmo","林默");
+        assert dyn.save().split("\n").length==1025;
+        assert dyn.lookup("aaaa").isEmpty();
+        dyn.load("");
+        assert dyn.select("linmo","林默","",true);
+        assert dyn.undo() && dyn.select("linmo","林默","",true);
+        assert dyn.save().isEmpty();
+        dyn.clearTrials();
+        assert dyn.select("linmo","林默","",true) && dyn.save().isEmpty();
+        assert dyn.select("linmo","林默","",true);
+        String[] list={"临摹","lin'mo","林某","lin'mou"};
+        assert dyn.promote("linmo",list)[2].equals("林默");
+        assert dyn.select("linmo","林默","",true);
+        assert dyn.promote("linmo",list)[0].equals("林默");
         assert new PackDownload("https://localhost/m.safetensors","").neural;
         PackDownload dictionary=new PackDownload("https://localhost/d.qyd","");
         PackDownload model=new PackDownload("https://localhost/m.gram","");
