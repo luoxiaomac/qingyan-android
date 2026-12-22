@@ -596,9 +596,32 @@ public final class QingyanService extends InputMethodService {
             refreshTools();
         }
     }
-    private static final String[] REPLY_CHIP={"AI 怎么回"};
+    private String[] replyChip;
+    private String replyChipFor;
     private String pendingReplySource;
     private Cloud.Job replyJob;
+    void openAiReplyFor(String text) {
+        if(text==null || text.trim().isEmpty() || !toolsAllowed() || board==null) return;
+        pendingReplySource=text.trim();
+        board.openPanel(5);
+    }
+    void openAiReplyFromClipboard() {
+        if(!toolsAllowed() || board==null) return;
+        String text=clipState.replySource();
+        if(text==null) {
+            android.content.ClipboardManager cm=getSystemService(android.content.ClipboardManager.class);
+            try {
+                android.content.ClipData d=cm==null?null:cm.getPrimaryClip();
+                if(d!=null && d.getItemCount()>=1) {
+                    CharSequence cs=d.getItemAt(0).coerceToText(this);
+                    if(cs!=null) text=cs.toString().trim();
+                }
+            } catch(SecurityException ignored) {}
+        }
+        if(text==null || text.length()<2) { notice("剪贴板里没有可回复的文字"); return; }
+        if(text.length()>1200) text=text.substring(0,1200);
+        openAiReplyFor(text);
+    }
     void requestAiReplies(java.util.function.BiConsumer<String[],String> cb) {
         if(replyJob!=null) replyJob.cancel();
         String src=pendingReplySource;
@@ -634,13 +657,23 @@ public final class QingyanService extends InputMethodService {
         if(selLabels!=null && !hasPending()) return selLabels;
         String[] smart=clipState.smartLabels();
         if(smart!=null) return smart;
-        if(clipState.replySource()!=null) return REPLY_CHIP;
+        String src=clipState.replySource();
+        if(src!=null) {
+            if(!src.equals(replyChipFor)) {
+                String flat=src.replace('\n',' ').trim();
+                String preview=flat.length()>10 ? flat.substring(0,10)+"…" : flat;
+                replyChip=new String[]{"AI 怎么回 · "+preview};
+                replyChipFor=src;
+            }
+            return replyChip;
+        }
         return null;
     }
     void quickAction(String[] labels,int index) {
         if(labels==null || labels!=quickLabels() || index<0 || index>=labels.length) return;
-        if(labels==REPLY_CHIP) {
+        if(replyChip!=null && labels==replyChip) {
             pendingReplySource=clipState.consumeReply();
+            replyChip=null; replyChipFor=null;
             refreshTools();
             if(pendingReplySource!=null && board!=null) board.openPanel(5);
             return;

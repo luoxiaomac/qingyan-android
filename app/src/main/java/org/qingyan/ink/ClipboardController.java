@@ -23,6 +23,7 @@ final class ClipboardController {
     private boolean allowRead;
 
     private final Runnable expire = this::onExpire;
+    private final Runnable delayedRead = this::read;
     private final ClipboardManager.OnPrimaryClipChangedListener copied = this::read;
 
     ClipboardController(Handler ui, Clips clips, Runnable onChange) {
@@ -121,8 +122,13 @@ final class ClipboardController {
         if (tracking && !allow) manager.removePrimaryClipChangedListener(copied);
         if (!tracking && allow) manager.addPrimaryClipChangedListener(copied);
         tracking = allow;
-        if (allow) read();
-        else {
+        if (allow) {
+            read();
+            // Android 10+ may grant IME clipboard focus a frame after onStartInputView.
+            ui.removeCallbacks(delayedRead);
+            if (otp == null && smart == null && replySource == null) ui.postDelayed(delayedRead, 180);
+        } else {
+            ui.removeCallbacks(delayedRead);
             ui.removeCallbacks(expire);
             expire.run();
         }
@@ -144,53 +150,59 @@ final class ClipboardController {
                 boolean save = historyEnabled() && stamp != lastClip;
                 long age = System.currentTimeMillis() - stamp;
                 boolean fresh = age >= 0 && age < 60000;
+                boolean replyFresh = age >= 0 && age < 120000;
                 boolean wantReply = prefs.getBoolean("aiReply", true) && prefs.contains("secret");
-                if (!save && fresh) {
-                    if (prevOtp != null && stamp == codeStamp && prefs.getBoolean("codes", true) && stamp != usedCode) {
+                if (!save && (fresh || replyFresh)) {
+                    if (fresh && prevOtp != null && stamp == codeStamp && prefs.getBoolean("codes", true) && stamp != usedCode) {
                         otp = prevOtp;
                         ui.postDelayed(expire, 60000 - age);
                         onChange.run();
                         return;
                     }
-                    if (prevSmart != null && stamp == smartStamp && prefs.getBoolean("smartClip", false) && stamp != usedSmart) {
+                    if (fresh && prevSmart != null && stamp == smartStamp && prefs.getBoolean("smartClip", false) && stamp != usedSmart) {
                         smart = prevSmart;
                         ui.postDelayed(expire, 60000 - age);
                         onChange.run();
                         return;
                     }
-                    if (prevReply != null && stamp == replyStamp && wantReply && stamp != usedReply) {
+                    if (replyFresh && prevReply != null && stamp == replyStamp && wantReply && stamp != usedReply) {
                         replySource = prevReply;
-                        ui.postDelayed(expire, 60000 - age);
+                        ui.postDelayed(expire, 120000 - age);
                         onChange.run();
                         return;
                     }
                 }
-                boolean detect = prefs.getBoolean("codes", true) && stamp != usedCode && stamp != checkedClip;
-                boolean extract = prefs.getBoolean("smartClip", false) && stamp != usedSmart && stamp != checkedClip;
-                boolean reply = wantReply && stamp != usedReply && stamp != checkedClip;
-                if (save || ((extract || detect || reply) && fresh)) {
+                boolean detect = fresh && prefs.getBoolean("codes", true) && stamp != usedCode && stamp != checkedClip;
+                boolean extract = fresh && prefs.getBoolean("smartClip", false) && stamp != usedSmart && stamp != checkedClip;
+                boolean reply = replyFresh && wantReply && stamp != usedReply && stamp != checkedClip;
+                if (save || extract || detect || reply) {
                     ClipData data = manager.getPrimaryClip();
-                    if (data != null && data.getItemCount() == 1 && !sensitive(data.getDescription())
+                    if (data != null && data.getItemCount() >= 1 && !sensitive(data.getDescription())
                             && data.getDescription().getTimestamp() == stamp) {
-                        CharSequence value = data.getItemAt(0).getText();
+                        ClipData.Item first = data.getItemAt(0);
+                        CharSequence value = first.getText();
+                        if (value == null) value = first.getHtmlText();
                         if (save) { clips.add(value); lastClip = stamp; }
-                        if (detect && fresh) otp = CodeHint.find(value);
-                        if (extract && fresh && otp == null) {
+                        String trimmed = value == null ? "" : value.toString().trim();
+                        if (detect && trimmed.length() <= 120) otp = CodeHint.find(value);
+                        if (extract && otp == null) {
                             smart = Clips.hint(value);
                             smartStamp = stamp;
                         }
-                        if (reply && fresh && otp == null && smart == null && value != null) {
-                            String s = value.toString().trim();
-                            if (s.length() >= 4 && s.length() <= 300
-                                    && !s.startsWith("http://") && !s.startsWith("https://")
-                                    && !s.matches("[0-9\\s+-]+")) {
-                                replySource = s;
+                        if (reply && (otp == null || trimmed.length() > 60) && smart == null) {
+                            if (trimmed.length() >= 4 && trimmed.length() <= 1200
+                                    && !trimmed.matches("https?://\\S+")
+                                    && !trimmed.matches("[0-9\\s+-]+")) {
+                                replySource = trimmed;
                                 replyStamp = stamp;
                             }
                         }
-                        if (otp != null || smart != null || replySource != null) {
+                        if (otp != null || smart != null) {
                             codeStamp = stamp;
                             ui.postDelayed(expire, 60000 - age);
+                        } else if (replySource != null) {
+                            codeStamp = stamp;
+                            ui.postDelayed(expire, 120000 - age);
                         } else if ((detect || extract || reply) && age >= 0) {
                             checkedClip = stamp;
                         }
@@ -202,6 +214,7 @@ final class ClipboardController {
     }
 
     void clear() {
+        ui.removeCallbacks(delayedRead);
         ui.removeCallbacks(expire);
         if (tracking && manager != null) {
             manager.removePrimaryClipChangedListener(copied);

@@ -284,8 +284,15 @@ final class DeckPanels {
     private static void clipboardPanel(Keyboard kb, LinearLayout list) {
         QingyanService ime = kb.ime;
         int rowH = kb.dp(46);
+        boolean hasAi = Cloud.prefs(ime).contains("secret");
+        if (hasAi) {
+            tile(kb, row(kb, list, rowH), "AI 怎么回 · 读取当前剪贴板", true, () -> {
+                kb.closePanel();
+                ime.openAiReplyFromClipboard();
+            });
+        }
         if (!ime.historyEnabled()) {
-            tile(kb, row(kb, list, rowH), "开启本机历史 · 仅保留最近 12 条", true, () -> {
+            tile(kb, row(kb, list, rowH), "开启本机历史 · 仅保留最近 12 条", false, () -> {
                 Cloud.prefs(ime).edit().putBoolean("clips", true).apply();
                 kb.openPanel(1);
             });
@@ -297,15 +304,21 @@ final class DeckPanels {
                 TextView entry = tile(kb, r, item, false, () -> { ime.insert(item); kb.closePanel(); });
                 entry.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
                 entry.setPadding(kb.dp(12), 0, kb.dp(12), 0);
+                if (hasAi) {
+                    tile(kb, r, "怎么回", true, () -> {
+                        kb.closePanel();
+                        ime.openAiReplyFor(item);
+                    }).setLayoutParams(new LayoutParams(kb.dp(56), -1));
+                }
                 boolean pinned = ime.clips.pinned(item);
                 tile(kb, r, pinned ? "取消" : "置顶", pinned, () -> {
                     ime.clips.pin(item);
                     kb.openPanel(1);
-                }).setLayoutParams(new LayoutParams(kb.dp(60), -1));
-                tile(kb, r, "删除", false, () -> {
+                }).setLayoutParams(new LayoutParams(kb.dp(50), -1));
+                tile(kb, r, "删", false, () -> {
                     ime.clips.remove(item);
                     kb.openPanel(1);
-                }).setLayoutParams(new LayoutParams(kb.dp(60), -1));
+                }).setLayoutParams(new LayoutParams(kb.dp(40), -1));
             }
             if (items.length > 0) tile(kb, row(kb, list, rowH), "清空历史", false, () -> {
                 ime.clips.clear();
