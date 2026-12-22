@@ -22,4 +22,4 @@
 
 我还会继续更新。九键长句有时会猜错，语音起录和翻译语气也还有得磨。如果轻言把你的话猜成了一句更好笑的话，欢迎给我留个能复现的例子。
 
-[下载轻言](https://github.com/luoxiaomac/qingyan-android/releases/tag/v0.26.0-preview) · [回到项目首页](../README.md)
+[下载轻言](https://github.com/luoxiaomac/qingyan-android/releases/tag/v0.27.0-preview) · [回到项目首页](../README.md)
