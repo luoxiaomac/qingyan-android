@@ -98,7 +98,11 @@ public final class Replay extends Instrumentation {
     }
 
     private void tap(char key) {
+        tap(key,0);
+    }
+    private void tap(char key,float offset) {
         PointF p = keys.get(key);
+        if(offset!=0) p=new PointF(p.x+offset,p.y);
         if (!focused() || !ime.contains((int)p.x, (int)p.y))
             throw new IllegalStateException("IME hidden or tap outside IME " + ime + " key=" + key + " " + p);
         long start = SystemClock.uptimeMillis();
@@ -110,7 +114,21 @@ public final class Replay extends Instrumentation {
 
     private void replay(int index, String word) {
         long start = SystemClock.uptimeMillis();
-        for (char key : word.toCharArray()) tap(key);
+        // Replay two consecutive slips at a fixed fraction of each layout's pitch.
+        int slips=millis("slips",0);
+        if(index<=slips && word.length()>=2) {
+            int at=(index*7)%(word.length()-1);
+            for(int pos=0;pos<word.length();pos++) {
+                char key=word.charAt(pos);
+                float dx=0;
+                if(pos==at || pos==at+1) {
+                    String row="23456789".indexOf(key)>=0 ? "369" : "plm";
+                    float pitch=Float.parseFloat(args.getString("r1").split(",")[2]);
+                    dx=(row.indexOf(key)>=0?-1:1)*pitch*.58f;
+                }
+                tap(key,dx);
+            }
+        } else for (char key : word.toCharArray()) tap(key);
         SystemClock.sleep(pre);
         long choose = SystemClock.uptimeMillis();
         tap('_');

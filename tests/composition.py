@@ -58,6 +58,11 @@ with tempfile.TemporaryDirectory() as folder:
     java=[jdk/"bin/java","-ea","-Xcheck:jni","-Djava.library.path="+folder,"-cp",folder,
           "org.qingyan.ink.CompositionTest"]
     run(*java,"--builtin")
+    if os.getenv("QY_PAIR_REPLAY"):
+        run(jdk/"bin/javac","-encoding","UTF-8","-cp",folder,"-d",folder,"tests/PairReplay.java",
+            *(package/(n+".java") for n in ("RepairPolicy","Mixed","English")))
+        model=os.getenv("QY_PAIR_GRAM")
+        run(*java[:-1],"org.qingyan.ink.PairReplay",*([model] if model else []))
     fixture=Path(folder)
     (fixture/"build").mkdir()
     binary.generate(fixture/"build"/"ink.qyd")

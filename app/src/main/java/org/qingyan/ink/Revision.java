@@ -12,7 +12,7 @@ final class Revision {
     void clear() { keys=text=spelling=""; }
     private static final String MAP = "22233344455566677778889999";
 
-    private static String code(boolean nine, String py) {
+    static String code(boolean nine, String py) {
         if (!nine) return py;
         StringBuilder digits = new StringBuilder();
         for (int i=0; i<py.length(); i++) digits.append(MAP.charAt(py.charAt(i)-'a'));

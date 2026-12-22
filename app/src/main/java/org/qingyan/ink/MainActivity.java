@@ -429,8 +429,10 @@ public class MainActivity extends Activity {
         toggle(appearance,"Emoji 联想","emojiSuggest",true);
         toggle(appearance,"颜文字表情联想","emoticonSuggest",true);
         note(appearance,"输入常用词或在选词后自动联想 Emoji 和颜文字，可分别关闭。");
+        toggle(appearance,"英文选词后自动加空格","englishSpace",true);
         toggle(appearance,"全拼模糊音","fuzzy",false);
         toggle(appearance,"本机选词学习与联想","learn",true);
+        toggle(appearance,"用光标前四个汉字辅助选词（本机）","cursorContext",true);
         note(appearance,"重复点选的短词只记在本机。密码和无痕输入不学习。");
         appearance.addView(new View(this),1,dp(16));
         TextView wipe=action("清空选词记录",false,v->{

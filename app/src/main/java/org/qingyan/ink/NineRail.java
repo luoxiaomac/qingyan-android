@@ -142,20 +142,20 @@ final class NineRail extends LinearLayout {
         return d;
     }
 
-    private StateListDrawable itemBg(boolean accentFill) {
+    private StateListDrawable itemBg() {
         StateListDrawable s = new StateListDrawable();
         GradientDrawable down = new GradientDrawable();
         down.setColor(theme.active);
         down.setCornerRadius(unit * 5f);
         GradientDrawable up = new GradientDrawable();
-        up.setColor(accentFill ? theme.paper : 0);
+        up.setColor(0);
         up.setCornerRadius(unit * 5f);
         s.addState(new int[]{android.R.attr.state_pressed}, down);
         s.addState(new int[]{}, up);
         return s;
     }
 
-    private void addItem(String text, float sp, int color, boolean bold, boolean cardFill, OnClickListener onClick) {
+    private void addItem(String text, float sp, int color, boolean bold, OnClickListener onClick) {
         if (list.getChildCount() > 0) list.addView(divider());
         TextView v = new TextView(ime);
         v.setText(text);
@@ -166,37 +166,32 @@ final class NineRail extends LinearLayout {
         v.setSingleLine();
         v.setEllipsize(TextUtils.TruncateAt.END);
         v.setIncludeFontPadding(false);
-        v.setBackground(itemBg(cardFill));
+        v.setBackground(itemBg());
         v.setContentDescription(text);
         v.setOnClickListener(view -> {
             KeyGrid.feedback(view);
             onClick.onClick(view);
         });
-        LayoutParams lp = new LayoutParams(-1, slotHeight());
-        if (cardFill) {
-            lp.leftMargin = dp(2);
-            lp.rightMargin = dp(2);
-        }
-        list.addView(v, lp);
+        list.addView(v, new LayoutParams(-1, slotHeight()));
     }
 
     private void rebuild() {
         list.removeAllViews();
         if (sounds != null) {
             if (locked) {
-                addItem("撤音", 13, theme.muted, false, false, v -> ime.rail(null));
+                addItem("撤音", 13, theme.muted, false, v -> ime.rail(null));
             }
             for (String s : sounds) {
                 float sp = s.length() > 4 ? 12 : 14;
-                addItem(s, sp, theme.accent, true, true, v -> ime.rail(s));
+                addItem(s, sp, theme.ink, true, v -> ime.rail(s));
             }
             return;
         }
         List<String> marks = loadMarks();
         for (String m : marks) {
-            addItem(m, 17, theme.ink, false, false, v -> ime.key(m));
+            addItem(m, 17, theme.ink, false, v -> ime.key(m));
         }
-        addItem("+", 18, theme.muted, true, false, v -> {
+        addItem("+", 18, theme.muted, true, v -> {
             if (ime.toolsAllowed()) showEditor();
         });
     }

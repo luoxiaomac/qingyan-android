@@ -232,7 +232,8 @@ final class SpeechController {
 
     private void commitSpeech(SharedPreferences prefs, String text) {
         if (prefs.getBoolean("speechClean", false)) text = SpeechText.clean(text);
-        if (prefs.getBoolean("speechPunctuation", false)) text = SpeechText.punctuate(text);
+        if (prefs.getBoolean("trimSpeechEnd", true)) text = SpeechText.trimEnding(text);
+        else if (prefs.getBoolean("speechPunctuation", false)) text = SpeechText.punctuate(text);
         int start = provisional.isEmpty() ? ime.cursorPos() : voiceAnchor;
         InputConnection c = ime.getCurrentInputConnection();
         ime.resetBoundary();

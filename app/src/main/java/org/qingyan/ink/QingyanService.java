@@ -28,7 +28,10 @@ public final class QingyanService extends InputMethodService {
         neural=null;
         if(prefs.getBoolean("neural",false)) scorer.execute(()->{
             Neural next=Neural.load(this);
-            if(prefs.getBoolean("neural",false)) neural=next;
+            if(prefs.getBoolean("neural",false)) {
+                neural=next;
+                if(next!=null) ui.post(this::warmContext);
+            }
         });
     }
     void freezeRanking() { waiting=null; generation++; }
@@ -44,7 +47,7 @@ public final class QingyanService extends InputMethodService {
         ui.postDelayed(()->{
             if(ticket!=generation || network!=neural || !plainField() || scoring) return;
             boolean digits=nine;
-            String raw=pending.tail(),previous=previousTail;
+            String raw=pending.tail(),previous=localTail();
             scoring=true;
             scorer.execute(()->{
                 String[] result=pairs;
@@ -75,7 +78,10 @@ public final class QingyanService extends InputMethodService {
         if(request==null) return;
         String[] result=request.completed;
         freezeRanking();
-        if(result!=null) choices=mixed(pending.refine(result));
+        if(result!=null) {
+            if(request.corrected!=null) { repair=request.corrected; repairMargin=request.margin; }
+            choices=mixed(pending.refine(result));
+        }
     }
     private void retire(Session old) {
         ranker.execute(old::close);
@@ -86,14 +92,18 @@ public final class QingyanService extends InputMethodService {
         if(request==null || restricted || board==null) return;
         lastSearch=android.os.SystemClock.uptimeMillis();
         waiting=request;
+        String[] alternate=repair;
         ranker.execute(() -> {
             if(waiting!=request) return;
             String[] result=source.rank(request);
-            if(waiting!=request || result==null || result.length==0) return;
+            if(waiting!=request || result==null) return;
+            source.rankRepair(request,alternate);
+            if(waiting!=request || (result.length==0 && request.corrected==null)) return;
             request.completed=result;
             ui.post(() -> {
                 if(waiting!=request || source!=session || board==null) return;
                 waiting=null;
+                if(request.corrected!=null) { repair=request.corrected; repairMargin=request.margin; }
                 String[] improved=mixed(pending.refine(result));
                 consider(result,request.scores,true);
                 if(!java.util.Arrays.equals(choices,improved)) {
@@ -108,6 +118,7 @@ public final class QingyanService extends InputMethodService {
         if (staged != null) retire(staged);
         staged = next;
         if (!loaded || !hasPending()) update();
+        if(!hasPending()) warmContext();
     };
     final Composition pending = new Composition();
     final Readings readings = pending.readings;
@@ -181,6 +192,39 @@ public final class QingyanService extends InputMethodService {
     private static final java.util.regex.Pattern HAN=java.util.regex.Pattern.compile("[一-鿿]+");
     private final Personal personal=new Personal();
     private String previousPick="",previousTail="";
+    // Never block a key event on editor IPC. A snapshot can seed the next
+    // composition only while both the editor and the caret are unchanged.
+    private final java.util.concurrent.ExecutorService reader=
+            java.util.concurrent.Executors.newSingleThreadExecutor();
+    private volatile int contextTicket;
+    private String cursorTail;
+    private boolean canReadContext() {
+        if(!plainField() || cursor<=0 || hasPending() || inlineEditor!=null ||
+                !prefs.getBoolean("cursorContext",true) ||
+                (!session.hasModel() && neural==null && !(learning() && personal.hasPairs()))) return false;
+        EditorInfo info=getCurrentInputEditorInfo();
+        if(info==null || (info.inputType & InputType.TYPE_MASK_CLASS)!=InputType.TYPE_CLASS_TEXT) return false;
+        int v=info.inputType & InputType.TYPE_MASK_VARIATION;
+        return v==InputType.TYPE_TEXT_VARIATION_NORMAL || v==InputType.TYPE_TEXT_VARIATION_SHORT_MESSAGE ||
+                v==InputType.TYPE_TEXT_VARIATION_LONG_MESSAGE || v==InputType.TYPE_TEXT_VARIATION_WEB_EDIT_TEXT;
+    }
+    private void warmContext() {
+        if(!canReadContext()) return;
+        InputConnection editor=getCurrentInputConnection();
+        if(editor==null || reader.isShutdown()) return;
+        int ticket=++contextTicket, end=cursor;
+        reader.execute(()->{
+            if(ticket!=contextTicket) return;
+            String suffix;
+            try { suffix=Session.tail(editor.getTextBeforeCursor(Math.min(4,end),0)); }
+            catch(RuntimeException ignored) { return; }
+            ui.post(()->{
+                if(ticket==contextTicket && end==cursor && editor==getCurrentInputConnection() &&
+                        canReadContext()) cursorTail=suffix;
+            });
+        });
+    }
+    private String localTail() { return cursorTail==null?previousTail:cursorTail; }
     private boolean plainField() {
         return showing && !privateField && !restricted && !english && !numeric && !symbols &&
             draft==null && job==null && !speech.active() && cursor>=0 && cursor==selectionEnd;
@@ -221,6 +265,12 @@ public final class QingyanService extends InputMethodService {
         try {
             CharSequence before=c.getTextBeforeCursor(typed.length(),0);
             if(before==null || !typed.contentEquals(before)) return;
+            EditorInfo info=getCurrentInputEditorInfo();
+            int kind=info==null ? -1 : info.inputType & InputType.TYPE_MASK_VARIATION;
+            if(!privateField && prefs.getBoolean("englishSpace",true) &&
+                    (kind==InputType.TYPE_TEXT_VARIATION_NORMAL || kind==InputType.TYPE_TEXT_VARIATION_SHORT_MESSAGE ||
+                     kind==InputType.TYPE_TEXT_VARIATION_LONG_MESSAGE || kind==InputType.TYPE_TEXT_VARIATION_WEB_EDIT_TEXT))
+                word=English.completion(word,true,c.getTextAfterCursor(1,0));
             if(word.startsWith(typed)) write(word.substring(typed.length()));
             else if(c.setSelection(start,end)) {
                 if(c.commitText(word,1)) expectCursor(start+word.length());
@@ -236,7 +286,9 @@ public final class QingyanService extends InputMethodService {
         speech.dropReceipt();
         clearEnglish();
         generation++;
+        contextTicket++;
         previousPick=previousTail="";
+        cursorTail=null;
         personal.forgetUndo();
     }
     String prediction() {
@@ -263,6 +315,11 @@ public final class QingyanService extends InputMethodService {
     private android.content.SharedPreferences prefs;
     private final android.content.SharedPreferences.OnSharedPreferenceChangeListener settings=(p,k) -> {
         if("inline".equals(k)) syncInline();
+        if("cursorContext".equals(k)) {
+            boundary();
+            if(hasPending()) { pending.clearSeed(); update(); }
+            else warmContext();
+        }
         if("spaceSpeech".equals(k)) refreshTools();
         if(("toolbar".equals(k) || "toolbarV2".equals(k) || "layoutShortcutSet".equals(k)) && board!=null) { board.readToolbar(); refreshTools(); }
         if("nine".equals(k)) {
@@ -308,6 +365,7 @@ public final class QingyanService extends InputMethodService {
     @Override public void onStartInputView(EditorInfo info,boolean restarting) {
         super.onStartInputView(info,restarting);
         showing=true;
+        warmContext();
         clipState.track(showing,privateField);
         if(PackSources.hasDictionary() && board!=null && !privateField && !prefs.getBoolean("offered",false)) board.post(() -> {
             if(showing && board!=null && !privateField) starter.keyboard(this,board);
@@ -325,6 +383,7 @@ public final class QingyanService extends InputMethodService {
         if(at>=0) {
             boundary();
             expectCursor(at);
+            warmContext();
             refreshTools();
         }
     }
@@ -369,6 +428,11 @@ public final class QingyanService extends InputMethodService {
                 job==null && !draft.trim().isEmpty() && automatic()) tool("translate");
     }
     void beforeKey(String key) {
+        // An editor can replace text without changing the selection offsets.
+        // Refresh once on first contact, not per letter or during composition.
+        if(!hasPending() && !shifted && key.length()==1 &&
+                (nine ? key.charAt(0)>='2' && key.charAt(0)<='9'
+                      : key.charAt(0)>='a' && key.charAt(0)<='z')) warmContext();
         if(speech.hasReceipt()) { speech.dropReceipt(); refreshTools(); }
         if(!"delete".equals(key)) deleteDrag.forget();
         if(draft!=null && !key.equals("enter")) cancelTranslation();
@@ -547,8 +611,40 @@ public final class QingyanService extends InputMethodService {
         if (board != null) board.cancelPresses();
         if(speech.active()) stopTools();
         board = new Keyboard(this);
+        syncNavigation();
         rebuild();
         return board;
+    }
+
+    @Override public void onWindowShown() {
+        super.onWindowShown();
+        syncNavigation();
+    }
+
+    // Apply to the IME window only. Keep the status bar and fitted height intact.
+    @SuppressWarnings("deprecation")
+    private void syncNavigation() {
+        if(board==null || getWindow()==null) return;
+        android.view.Window w=getWindow().getWindow();
+        if(w==null) return;
+        int api=android.os.Build.VERSION.SDK_INT;
+        int surface=board.theme.surface;
+        boolean light=android.graphics.Color.luminance(surface)>.179;
+        w.addFlags(android.view.WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+        w.clearFlags(android.view.WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION);
+        if(api>=29) w.setNavigationBarContrastEnforced(false);
+        if(api>=28) w.setNavigationBarDividerColor(surface);
+        w.setNavigationBarColor(surface);
+        if(api>=30) {
+            android.view.WindowInsetsController controller=w.getInsetsController();
+            int mask=android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+            if(controller!=null) controller.setSystemBarsAppearance(light?mask:0,mask);
+        } else {
+            View decor=w.getDecorView();
+            int mask=View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+            int flags=decor.getSystemUiVisibility();
+            decor.setSystemUiVisibility(light?flags|mask:flags&~mask);
+        }
     }
 
     @Override public void onComputeInsets(Insets out) {
@@ -633,6 +729,7 @@ public final class QingyanService extends InputMethodService {
             board.cancelControls();
             render();
         } else rebuild();
+        if(!keepBuffer) warmContext();
     }
 
     private void expectCursor(int next) {
@@ -679,6 +776,7 @@ public final class QingyanService extends InputMethodService {
         cursor = Math.min(start,end);
         selectionEnd = Math.max(start,end);
         if (!acknowledgedDelete && pending.length() > 0 && (oldStart != start || oldEnd != end)) reset();
+        if(oldStart!=start || oldEnd!=end) warmContext();
     }
 
     @Override public void onWindowHidden() {
@@ -717,6 +815,7 @@ public final class QingyanService extends InputMethodService {
         Session old = session;
         session = Session.empty();
         retire(old);
+        reader.shutdownNow();
         scorer.shutdown();
         ranker.shutdown();
     }
@@ -787,15 +886,17 @@ public final class QingyanService extends InputMethodService {
     void edge(char key) { edge=key; keyDelta=0; }
     void edge(char key,int deltaMs) { edge=key; keyDelta=deltaMs; }
     private String[] repair;
+    private int repairMargin;
     private String[] mixed(String[] items) {
         if(restricted || english || !pending.fixed().isEmpty() || !pending.canSegment()) return items;
         String raw=pending.tail();
         if(!nine) items=Mixed.add(py->session.lookupTop(false,py),raw,items);
         if(!readings.locked()) {
-            if(repair!=null) items=RepairPolicy.merge(nine,raw,pending.hints(),items,repair);
+            if(repair!=null) items=RepairPolicy.merge(nine,raw,pending.hints(),items,repair,repairMargin);
             if(nine && !pending.moving()) items=Mixed.addNine(raw,items);
         }
-        items=!readings.locked() && learning()?personal.promote(raw,items):items;
+        if(!readings.locked() && learning())
+            items=personal.promote(raw,items,prefs.getBoolean("cursorContext",true)?localTail():"");
         if(!privateField && !readings.locked() && !pending.moving() && phrases!=null && phrases.has(raw)) {
             String phrase=phrases.optString(raw,"");
             if(!phrase.isEmpty()) items=RepairPolicy.front(items,phrase);
@@ -818,8 +919,7 @@ public final class QingyanService extends InputMethodService {
             loaded = session.size() > 0;
         }
         String[] direct=pending.update(nine,session);
-        improve();
-        repair=null;
+        repair=null; repairMargin=0;
         if(!readings.locked() && !english && !restricted && pending.canSegment() && pending.fixed().isEmpty()
                 && !pending.moving() && pending.length()>=4) {
             String raw=pending.all(),hints=pending.hints();
@@ -830,6 +930,7 @@ public final class QingyanService extends InputMethodService {
             if(repair==null && raw.length()>=7)
                 repair=Revision.tailRepair(session,nine,raw,hints,direct);
         }
+        improve();
         choices=mixed(direct);
         syncInline();
         if(waiting==null) consider(direct,session.scores(),false);
@@ -894,7 +995,7 @@ public final class QingyanService extends InputMethodService {
     }
 
     private void sendChoice(String value,boolean explicit) {
-        String keys=pending.all(),last=previousPick;
+        String keys=pending.all(),last=previousPick,prior=localTail();
         boolean eligible=plainField() && HAN.matcher(value).matches();
         // commitText replaces the composing span in one edit.
         if(inlineEditor!=null) {
@@ -905,7 +1006,9 @@ public final class QingyanService extends InputMethodService {
         boundary();
         reset();
         if(write(value) && eligible) {
-            previousTail=value.substring(Math.max(0,value.length()-4));
+            previousTail=Session.tail(value);
+            if(prefs.getBoolean("cursorContext",true))
+                cursorTail=value.length()>=4?previousTail:Session.tail(prior+value);
             if(explicit && learning() && personal.select(keys,value,last,assembled)) {
                 previousPick=value;
                 persist();
@@ -1019,6 +1122,7 @@ public final class QingyanService extends InputMethodService {
                     else if (cursor > 0) expectCursor(cursor - 1);
                     deleteSentAt = android.os.SystemClock.uptimeMillis();
                     sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL);
+                    warmContext();
                 }
                 return;
             case "newline":
@@ -1052,6 +1156,7 @@ public final class QingyanService extends InputMethodService {
                     finish(false);
                 } else finish(true);
                 english = !english;
+                if(!english) warmContext();
                 numeric = symbols = capsLocked = shifted = false;
                 rebuild();
                 return;
@@ -1088,7 +1193,8 @@ public final class QingyanService extends InputMethodService {
                     (nine ? ch >= '2' && ch <= '9' : ch >= 'a' && ch <= 'z')) {
                     if(!hasPending()) {
                         personal.forgetUndo();
-                        pending.seed(plainField() && session.hasModel()?previousTail:"");
+                        contextTicket++;
+                        pending.seed(plainField() && session.hasModel()?localTail():"");
                     }
                     if(pending.append(ch,edge,keyDelta)) update();
                     else board.limitReached();

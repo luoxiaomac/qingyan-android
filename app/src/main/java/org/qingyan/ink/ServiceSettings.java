@@ -68,7 +68,8 @@ final class ServiceSettings {
         LinearLayout settings = ui.card(body, speech ? "语音偏好" : "翻译偏好");
         if (speech) {
             ui.toggle(settings, "精简独立的语气词", "speechClean", false);
-            ui.toggle(settings, "中文停顿与句末补标点", "speechPunctuation", false);
+            ui.toggle(settings, "听写去掉末尾标点", "trimSpeechEnd", true);
+            ui.toggle(settings, "中文停顿补标点", "speechPunctuation", false);
             ui.note(settings, "默认保留原话。上屏后 3 秒内可撤回、切换标点或精简。");
         }
         TextView details = ui.action("接口与模型", false, v -> {});

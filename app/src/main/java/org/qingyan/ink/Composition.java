@@ -22,7 +22,8 @@ final class Composition {
     private String fixed = "";
     private static final class Selection {
         final int start;
-        final String text, pin, context, original;
+        final String text, pin, original;
+        String context;
         String expected, spelling;
         Selection(int start,String original,String text,String pin,String context) {
             this.context=context;
@@ -60,6 +61,10 @@ final class Composition {
         edges.insert(caret,adjacent);
         keys.insert(caret++,key);
         return true;
+    }
+    void clearSeed() {
+        context="";
+        for(Selection pick:history) pick.context="";
     }
     void seed(String previous) {
         if(length()==0) context=previous;

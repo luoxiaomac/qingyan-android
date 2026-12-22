@@ -99,6 +99,8 @@ final class Session implements AutoCloseable {
         final String raw, pinned;
         final long history;
         volatile String[] completed;
+        String[] corrected;
+        int margin;
         volatile int[] scores;
         Request(boolean digits,String raw,String pinned,long history) {
             this.digits=digits;
@@ -115,6 +117,21 @@ final class Session implements AutoCloseable {
     private int[] latestScores=new int[0];
     Request request() { return request; }
     int[] scores() { return latestScores; }
+    // The grammar history packs four 15-bit Han characters. Never bridge a
+    // punctuation mark, a Latin token or an editor boundary.
+    static String tail(CharSequence text) {
+        if(text==null) return "";
+        int end=text.length(),start=end;
+        while(start>0 && end-start<4) {
+            char c=text.charAt(start-1);
+            if(c<0x4e00 || c>0x9fff) break;
+            start--;
+        }
+        if(start==end) return "";
+        StringBuilder result=new StringBuilder(4);
+        for(int i=start;i<end;i++) result.append(text.charAt(i));
+        return result.toString();
+    }
     void context(String prefix,String edited) {
         context=0;
         if(!model) return;
@@ -126,6 +143,20 @@ final class Session implements AutoCloseable {
             }
         }
         context&=0x0fffffffffffffffL;
+    }
+    // Called on the same serial worker as rank(). The alternate spelling must
+    // remain a complete match. Never replace it with a prefix or completion.
+    void rankRepair(Request original,String[] repair) {
+        if(repair==null || repair.length<2 || repair[1].isEmpty()) return;
+        String fixed=Revision.code(original.digits,repair[1].replace("'",""));
+        if(fixed.equals(original.raw)) return;
+        Request other=new Request(original.digits,fixed,null,original.history);
+        String[] ranked=rank(other);
+        if(ranked!=null && Revision.editable(original.digits,fixed,ranked)) {
+            original.corrected=new String[]{ranked[0],ranked[1]};
+            if(original.scores!=null && original.scores.length>0)
+                original.margin=other.scores[0]-original.scores[0];
+        }
     }
     String[] rank(Request r) {
         lock.readLock().lock();

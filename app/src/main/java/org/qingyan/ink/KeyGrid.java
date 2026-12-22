@@ -31,7 +31,7 @@ final class KeyGrid extends android.widget.FrameLayout {
         final Rect bounds;
         boolean repeated, sliding, recording, clear, symbol, trackingSwipe;
         float origin, startY;
-        boolean quick, selecting, undo;
+        boolean quick, selecting, undo, chord;
         int repeats;
         char adjacent;
         int deltaMs;
@@ -69,7 +69,7 @@ final class KeyGrid extends android.widget.FrameLayout {
     private boolean passThroughActive;
     private final Rect passRect=new Rect();
     private long lastTap,lastLetter;
-    private final android.view.animation.DecelerateInterpolator rebound=new android.view.animation.DecelerateInterpolator();
+    private final android.view.animation.DecelerateInterpolator rebound=new android.view.animation.DecelerateInterpolator(1.5f);
     static void feedback(View key) {
         if(key.getContext() instanceof QingyanService)
             ((QingyanService)key.getContext()).tap(key,false);
@@ -83,9 +83,9 @@ final class KeyGrid extends android.widget.FrameLayout {
         if(!ime.motion() || !android.animation.ValueAnimator.areAnimatorsEnabled() || (!on && !release)) {
             key.setScaleX(1); key.setScaleY(1);
         } else if(on) {
-            key.setScaleX(.966f); key.setScaleY(.966f);
+            key.setScaleX(.965f); key.setScaleY(.965f);
         } else {
-            key.animate().scaleX(1).scaleY(1).setDuration(76)
+            key.animate().scaleX(1).scaleY(1).setDuration(75)
                 .setInterpolator(rebound).start();
         }
     }
@@ -110,7 +110,7 @@ final class KeyGrid extends android.widget.FrameLayout {
         Press p = down.remove(index);
         if(p==preview) {
             preview=null;
-            if(getParent() instanceof Keyboard) ((Keyboard)getParent()).bubble(null,null);
+            if(getParent() instanceof Keyboard) ((Keyboard)getParent()).dismissBubble(fire && !p.trackingSwipe && !p.symbol);
         }
         if(p==heldSpace) {
             removeCallbacks(speak);
@@ -141,7 +141,7 @@ final class KeyGrid extends android.widget.FrameLayout {
                 return;
             }
             if(p.trackingSwipe) return;
-            if(p.key.isLongClickable() && android.os.SystemClock.uptimeMillis()-p.start>=ViewConfiguration.getLongPressTimeout()
+            if(!p.chord && p.key.isLongClickable() && android.os.SystemClock.uptimeMillis()-p.start>=ViewConfiguration.getLongPressTimeout()
                     && p.key.performLongClick()) return;
             if(p.adjacent!=0 || p.deltaMs>0) ime.edge(p.adjacent,p.deltaMs);
             if(alpha && letter(p.key) && p.adjacent==0) {
@@ -291,6 +291,11 @@ final class KeyGrid extends android.widget.FrameLayout {
         for (int i = down.size()-1; i >= 0; --i) {
             Press p = down.get(i);
             String code = (String)p.key.getTag();
+            // Overlapping letter contacts form one typing chord. A slow frame
+            // between releases must not turn either letter into its long-press
+            // symbol. Explicit swipes are still handled before the timer.
+            if((alpha && letter(p.key) && letter(next.key)) ||
+                    (t9 && digit(p.key) && digit(next.key))) p.chord=next.chord=true;
             if (p == heldDelete) {
                 if (next.key == p.key) return; // Never arm two timers for the same hold.
                 finish(i, !p.selecting && !p.undo && !p.trackingSwipe);
@@ -311,10 +316,16 @@ final class KeyGrid extends android.widget.FrameLayout {
             // No microphone or network work until an unambiguous hold.
             postDelayed(speak,ime.speechDelay(next.start,lastLetter));
         }
-        if(ime.previewKeys() && next.key.getTag() instanceof String &&
-                ((String)next.key.getTag()).length()==1 && getParent() instanceof Keyboard) {
-            preview=next;
-            ((Keyboard)getParent()).bubble(next.key,next.bounds);
+        if(getParent() instanceof Keyboard) {
+            Keyboard board=(Keyboard)getParent();
+            if(!t9 && ime.previewKeys() && next.key.getTag() instanceof String &&
+                    ((String)next.key.getTag()).length()==1) {
+                preview=next;
+                board.bubble(next.key,next.tile,false);
+            } else {
+                preview=null;
+                board.dismissBubble(false);
+            }
         }
         down.add(next);
         highlight(next,true,false);
@@ -398,7 +409,11 @@ final class KeyGrid extends android.widget.FrameLayout {
                         (travel>slop && travel>Math.abs(dx)*1.4f && crossed))) {
                     p.trackingSwipe=true;
                     boolean armed=travel>=Math.max(stride,p.key.getHeight()*(p.symbol ? .32f : p.quick ? .59f : .46f)) && travel>Math.abs(dx)*1.25f;
-                    if(armed!=p.symbol) ime.tap(p.key,true);
+                    if(armed!=p.symbol) {
+                        ime.tap(p.key,true);
+                        if(p==preview && getParent() instanceof Keyboard)
+                            ((Keyboard)getParent()).bubble(p.key,p.tile,armed);
+                    }
                     p.symbol=armed;
                     if(!armed && (letter(p.key) || (t9 && digit(p.key))) &&
                             Math.abs(dx)<stride && up>=0 && up<p.key.getHeight()*(p.quick ? .59f : .46f)) p.trackingSwipe=false;

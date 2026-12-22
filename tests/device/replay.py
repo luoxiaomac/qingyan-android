@@ -21,7 +21,9 @@ def shell(*args):
 
 if shell("getprop", "ro.boot.qemu.avd_name") != "QingyanMitLab":
     raise SystemExit("Wrong test AVD")
-if not shell("wm", "size").endswith("1080x2184") or not shell("wm", "density").endswith("420"):
+suite = sys.argv[3] if len(sys.argv)>3 else "regular"
+size,dpi=("540x1092","210") if suite=="pairs" else ("1080x2184","420")
+if not shell("wm", "size").endswith(size) or not shell("wm", "density").endswith(dpi):
     raise SystemExit("Check display geometry")
 layouts = {
     "light26": ["26", "66,1562,105.4", "118,1698,105.4", "224,1834,105.4", "530,1965", "985,1834"],
@@ -44,6 +46,13 @@ services = {
     "baidu": "com.baidu.input/.ImeService",
     "sogou": "com.sohu.inputmethod.sogou/.SogouIME",
 }
+if suite=="pairs":
+    layouts={
+        "light26": ["26","34,780,52.3","60,847,52.3","112,914,52.3","265,981"],
+        "light9": ["9","145,779,119","145,846,119","145,914,119","265,981"],
+        "wx26": ["26","30,736,53.4","56,814,53.4","109,893,53.4","265,972"],
+        "wx9": ["9","157,738,113","157,815,113","157,894,113","270,971"],
+    }
 layout, tick = sys.argv[1], int(sys.argv[2])
 if layout not in layouts or not 0 <= tick <= 1000:
     raise SystemExit("Invalid layout or key delay")
@@ -52,20 +61,29 @@ if shell("settings","get","global","airplane_mode_on") != "1" or "Active default
     raise SystemExit("The test AVD must be offline")
 if shell("settings", "get", "secure", "default_input_method") != expected_ime:
     raise SystemExit("Select the intended IME and layout before starting")
-suite = sys.argv[3] if len(sys.argv)>3 else "regular"
-if suite not in ("regular","heldout","fast"):
-    raise SystemExit("Suite: regular, heldout or fast")
-fixture = "heldout.txt" if suite == "heldout" else "cases.txt"
+if suite not in ("regular","heldout","fast","pairs"):
+    raise SystemExit("Suite: regular, heldout, pairs or fast")
+fixture = suite+".txt" if suite in ("heldout","pairs") else "cases.txt"
 cases = [line.split() for line in (base/fixture).read_text().splitlines()]
 if suite == "fast":
     cases = [case for case in cases if case[0] == "编辑"]
 keys = ",".join(case[1] for case in cases)
 if layouts[layout][0] == "9":
     keys = keys.translate(str.maketrans("abcdefghijklmnopqrstuvwxyz","22233344455566677778889999"))
+if suite=="pairs":
+    coded=keys.split(",")
+    for i,(group,_,_) in enumerate(cases):
+        if group!="错序": continue
+        p=coded[i]
+        j=next(k for k in range(1,len(p)-1) if p[k]!=p[k+1])
+        coded[i]=p[:j]+p[j+1]+p[j]+p[j+2:]
+    keys=",".join(coded)
 if not re.fullmatch("[a-z2-9,_-]+", keys):
     raise SystemExit("Invalid trace")
 params = dict(zip(["mode","r1","r2","r3","space","del"], layouts[layout]))
 params.update(words=keys,ms=str(tick),pre="85",post="185",gap="100")
+if suite=="pairs":
+    params.update(slips="12",pre="200",post="700",gap="180",reset="1")
 config = [part for k,v in params.items() for part in ("-e", k, v)]
 log = shell("am", "instrument", "-w", "-r", *config, "lab.qymit.trace/.Replay")
 rows = [line.split("row=",1)[1].split("\t") for line in log.splitlines() if "row=" in line]

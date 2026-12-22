@@ -442,6 +442,63 @@ static void missingLetter(const Dictionary& words,const char* base,int size,Offe
     offer(buf,90);
 }
 
+constexpr int adjacentSlipCost=16, keypadSwapCost=19;
+
+// Cheap exact-segmentation screen shared by swaps and spatial alternatives.
+// Each pass is bounded by 24 keys, independent of the homophone count.
+struct RepairScreen {
+    const Dictionary& words;
+    int size;
+    bool digits;
+    static constexpr int absent=-1000000;
+    int operator()(const char* keys) const {
+        const Trie& trie=words.dictionary(digits?Layout::Digits:Layout::Letters);
+        int cost[25]={};
+        for(int i=1;i<=size;i++) cost[i]=absent;
+        for(int i=0;i<size;i++) {
+            if(cost[i]==absent) continue;
+            unsigned node=0;
+            for(int j=i;j<size;j++) {
+                node=trie.step(node,keys[j]);
+                if(!node) break;
+                const Node& n=trie.nodes[node];
+                if(!n.exact) continue;
+                Word w=words.entry(trie.ids[n.ids]);
+                if(!digits && i==j && (keys[i]=='n' || keys[i]=='m')) continue;
+                int v=cost[i]+w.weight-124+(digits?w.digitBias:0);
+                if(v>cost[j+1]) cost[j+1]=v;
+            }
+        }
+        return cost[size];
+    }
+};
+
+// Screen adjacent transpositions with a bounded exact-word DP. This includes
+// swaps across word boundaries. Only the strongest enters the repair decoder.
+template<class Offer>
+static void swappedPair(const Dictionary& words,const char* base,int size,
+                        bool digits,const jint* dt,Offer offer) {
+    const RepairScreen score{words,size,digits};
+    constexpr int absent=RepairScreen::absent;
+    int raw=score(base);
+    if(!digits && raw!=absent) return;
+    int best=absent,at=-1;
+    char buf[25];
+    memcpy(buf,base,size+1);
+    for(int i=1;i<size;i++) {
+        if(base[i-1]==base[i]) continue;
+        bool fast=dt[i]>0 && dt[i]<=115;
+        if(digits && !fast && raw!=absent) continue;
+        buf[i-1]=base[i]; buf[i]=base[i-1];
+        int value=score(buf)+(fast?14:0);
+        buf[i-1]=base[i-1]; buf[i]=base[i];
+        if(value>absent+14 && value>best) { at=i; best=value; }
+    }
+    if(at<0 || (raw!=absent && best<raw+35)) return;
+    buf[at]=base[at-1]; buf[at-1]=base[at];
+    offer(buf,digits ? keypadSwapCost : 85);
+}
+
 // Stateless whole-sentence spatial repair using a heap-allocated temporary Decoder.
 // Handles multi-word sentences with 1-2 neighbor edits or fast neighbor grazes.
 extern "C" JNIEXPORT jobjectArray JNICALL
@@ -463,7 +520,7 @@ Java_org_qingyan_ink_Session_repairSentence(JNIEnv* env,jclass,jlong handle,jboo
     for(int i=0;i<size;i++) {
         if(!valid(keys[i])) return nullptr;
         base[i]=char(keys[i]);
-        if(valid(nearby[i]) && nearby[i]!=keys[i] && edgeCount<6) edgePos[edgeCount++]=i;
+        if(valid(nearby[i]) && nearby[i]!=keys[i]) edgePos[edgeCount++]=i;
     }
     base[size]=0;
 
@@ -494,6 +551,26 @@ Java_org_qingyan_ink_Session_repairSentence(JNIEnv* env,jclass,jlong handle,jboo
             }
         }
     }
+    // A pair of consecutive slips may come after several harmless edge
+    // taps. Screen every adjacent pair before spending a full decode on it.
+    if(edgeCount>=2) {
+        RepairScreen score{decoder->words,size,bool(digits)};
+        int best=RepairScreen::absent, at=-1;
+        char buf[25];
+        memcpy(buf,base,size+1);
+        for(int e=1;e<edgeCount;e++) {
+            int i=edgePos[e];
+            if(edgePos[e-1]!=i-1) continue;
+            buf[i-1]=char(nearby[i-1]); buf[i]=char(nearby[i]);
+            int value=score(buf);
+            if(value>best) { at=i; best=value; }
+            buf[i-1]=base[i-1]; buf[i]=base[i];
+        }
+        if(at>=0) {
+            buf[at-1]=char(nearby[at-1]); buf[at]=char(nearby[at]);
+            pushCand(buf,adjacentSlipCost);
+        }
+    }
     // 2. Single edge-neighbor substitution
     for(int e=0;e<edgeCount && candCount<6;e++) {
         char buf[25];
@@ -514,6 +591,7 @@ Java_org_qingyan_ink_Session_repairSentence(JNIEnv* env,jclass,jlong handle,jboo
             pushCand(buf,105);
         }
     }
+    if(candCount<8) swappedPair(decoder->words,base,size,digits,dt,pushCand);
     if(!digits && size>=6 && size<24 && edgeCount==0)
         missingLetter(decoder->words,base,size,pushCand);
     if(candCount==0) return nullptr;
@@ -573,7 +651,11 @@ Java_org_qingyan_ink_Session_repairSentence(JNIEnv* env,jclass,jlong handle,jboo
         probe->suggest(res);
         if(res.count==0 || !isFullParse(res.items[0], cands[c], len)) continue;
         int adjusted=res.items[0].score - candPenalty[c];
-        bool beats=(!rawFull) || (adjusted > rawScore + 20);
+        // A full parse is possible even after two wrong keys. Admit a
+        // close spatial runner-up; only the background grammar may promote it.
+        bool closePair=size>=7 && (candPenalty[c]==adjacentSlipCost ||
+                                   (digits && candPenalty[c]==keypadSwapCost));
+        bool beats=!rawFull || adjusted>rawScore+(closePair?-24:20);
         if(beats && adjusted > bestScore) {
             bestScore=adjusted;
             best=res.items[0];

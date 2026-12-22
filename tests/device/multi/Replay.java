@@ -158,6 +158,14 @@ public final class Replay extends Instrumentation {
         if (bFirst) inject(ACTION_UP,0,ax); else inject(ACTION_UP,1,bx);
     }
 
+    private void slowChord(float[] first, float[] second) {
+        inject(ACTION_DOWN,0,first);
+        inject(ACTION_POINTER_DOWN | (1<<ACTION_POINTER_INDEX_SHIFT),0,first,second);
+        inject(ACTION_POINTER_UP,0,first,second);
+        sleep(android.view.ViewConfiguration.getLongPressTimeout()+80);
+        inject(ACTION_UP,1,second);
+    }
+
     private void check(String step, boolean ok, String detail) {
         if (ok) ++passed; else ++failed;
         Bundle status = new Bundle();
@@ -258,6 +266,9 @@ public final class Replay extends Instrumentation {
         chord('b',false);
         expect("Shift A down B down A up B up",editor.a,"Ab","","");
         fill("");
+        slowChord(key('a'),key('b'));
+        expect("delayed second thumb stays a letter",editor.a,"ab","","");
+        fill("");
         chord('a',true);
         expect("two thumbs on same key",editor.a,"aa","","");
         drift(.60f,false,"a");
@@ -334,6 +345,10 @@ public final class Replay extends Instrumentation {
         chord(six,four,true);
         tap(zero);
         expect("9 reverse release",editor.a,"你","","");
+        fill("");
+        slowChord(six,four);
+        tap(zero);
+        expect("9 delayed second thumb stays in pinyin",editor.a,"你","","");
         fill("");
         tap(six);
         chord(four,four,false);
@@ -485,14 +500,65 @@ public final class Replay extends Instrumentation {
         expect("Chinese restored after password",editor.a,"你好"," ",literal+" ");
     }
 
+    // Optional synthetic editor suite. Requires the full Wanxiang model and
+    // default context setting, no neural reranker or prior personal learning.
+    private void water(boolean nine) {
+        if(nine) {
+            tap(new float[]{290,1828});
+            tap(new float[]{290,1682});
+            tap(new float[]{530,1828});
+            tap(new float[]{290,1682});
+        } else for(char c:"shui".toCharArray()) tap(key(c));
+        sleep(280);
+        tap(space);
+    }
+    private void context() throws Exception {
+        for(boolean nine:new boolean[]{false,true}) {
+            if(nine) changeLayout();
+            String layout=nine?"9 ":"26 ";
+            fill("一杯");
+            connect(editor.a,true);
+            water(nine);
+            expect(layout+"incognito ignores prior text",editor.a,"一杯睡","","");
+            fill("一杯");
+            runOnMainSync(()->editor.a.setImeOptions(EditorInfo.IME_FLAG_NO_FULLSCREEN));
+            connect(editor.a,true);
+            sleep(220);
+            water(nine);
+            expect(layout+"ordinary editor uses prior text",editor.a,"一杯水","","");
+            fill("一杯。");
+            sleep(250);
+            water(nine);
+            expect(layout+"punctuation cuts context",editor.a,"一杯。睡","","");
+            fill("一杯茶");
+            runOnMainSync(()->editor.a.setSelection(2));
+            sleep(250);
+            water(nine);
+            expect(layout+"move into existing sentence",editor.a,"一杯水茶","","");
+            fill("");
+            sleep(180);
+            if(nine) {
+                float[] four={290,1682}, six={771,1682}, two={527,1546};
+                tap(four); tap(six); tap(four); tap(two); tap(six);
+            } else for(char c:"nihoa".toCharArray()) tap(key(c));
+            sleep(180);
+            tap(space);
+            expect(layout+"adjacent swap",editor.a,"你好","","");
+            runOnMainSync(()->editor.a.setImeOptions(EditorInfo.IME_FLAG_NO_FULLSCREEN |
+                    EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING));
+            connect(editor.a,true);
+            if(nine) changeLayout();
+        }
+    }
+
     @Override public void onStart() {
         int code = Activity.RESULT_CANCELED;
         Bundle out = new Bundle();
         try {
             geometry();
             String suite = args.getString("suite","all");
-            if (!suite.equals("actions") && !suite.equals("all") && !suite.equals("zh") && !suite.equals("en"))
-                throw new IllegalArgumentException("suite must be all, zh, en or actions");
+            if (!suite.equals("context") && !suite.equals("actions") && !suite.equals("all") && !suite.equals("zh") && !suite.equals("en"))
+                throw new IllegalArgumentException("suite must be all, zh, en, context or actions");
             robot = getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES);
             editor = (Editor)startActivitySync(new Intent(getTargetContext(),Editor.class)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TASK));
@@ -502,7 +568,9 @@ public final class Replay extends Instrumentation {
                 sleep(40);
             }
             robot.waitForIdle(120,3000);
-            if(suite.equals("actions")) {
+            if(suite.equals("context")) {
+                context();
+            } else if(suite.equals("actions")) {
                 actions();
             } else {
                 boolean english = "1".equals(args.getString("english","0"));

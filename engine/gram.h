@@ -107,7 +107,7 @@ class Gram {
             // a match that explains only its prefix. Single-character lookups
             // have no incomplete prefix.
             const bool complete=characters>1 && characters<=5 && (ends&(1u<<characters));
-            return (lift*4+2)/5+support+(complete?2:0);
+            return (lift*4+2)/5+support+(complete?7:0);
         }
     };
     template<bool digits> int join(History prior,const Word& w,bool final=false) {
@@ -149,7 +149,7 @@ class Gram {
     template<bool digits, bool final> static int score(void* data, History h, const Word& w) {
         return static_cast<Gram*>(data)->join<digits>(h,w,final);
     }
-    LanguageModel keypad{this,extend<true>,score<true,false>,score<true,true>,nullptr,52};
+    LanguageModel keypad{this,extend<true>,score<true,false>,score<true,true>,nullptr,57};
     LanguageModel adapter{this,extend<false>,score<false,false>,score<false,true>,&keypad,63};
 public:
     Gram()=default;

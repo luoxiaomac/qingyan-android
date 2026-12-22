@@ -41,6 +41,16 @@ final class SpeechText {
         }
     }
 
+    // Remove only ASR sentence endings. Preserve internal punctuation, spaces
+    // and line breaks, and never turn a punctuation-only result into a deletion.
+    static String trimEnding(String text) {
+        int end=text.length();
+        while(end>0 && Character.isWhitespace(text.charAt(end-1))) end--;
+        int cut=end;
+        while(cut>0 && "。．.！？!?，,；;：:、…".indexOf(text.charAt(cut-1))>=0) cut--;
+        if(cut==end || cut==0 || text.substring(0,cut).trim().isEmpty()) return text;
+        return text.substring(0,cut)+text.substring(end);
+    }
     static String punctuate(String text) {
         if(text.isEmpty()) return text;
         int last=text.codePointBefore(text.length());

@@ -22,10 +22,13 @@ final class Personal {
 
     private final LinkedHashMap<String, Slot> entries = new LinkedHashMap<>(128, 0.75f, true);
     private String undo;
+    private boolean pairs;
+    boolean hasPairs() { return pairs; }
 
     void load(String data) {
         undo = null;
         entries.clear();
+        pairs=false;
         if (data == null || data.isEmpty()) return;
         for (String line : data.split("\n")) {
             int sp = line.indexOf(' ');
@@ -46,6 +49,7 @@ final class Personal {
                 word = val.substring(1);
             } else continue;
             if (count < 1 || count > MAX_COUNT || !HAN.matcher(word).matches()) continue;
+            if(key.startsWith(">") && count>=2) pairs=true;
             entries.put(key, new Slot(word, count));
             if (entries.size() >= CAPACITY) break;
         }
@@ -99,7 +103,9 @@ final class Personal {
         undo = save();
         bump(keys, word, assembled ? 2 : 1);
         if (previous != null && HAN.matcher(previous).matches() && previous.length() <= 8) {
-            bump(">" + previous, word, 1);
+            String pair=">"+previous;
+            bump(pair, word, 1);
+            if(entries.get(pair).count>=2) pairs=true;
         }
         return true;
     }
@@ -137,7 +143,41 @@ final class Personal {
     }
 
     String[] promote(String key, String[] items) {
-        String word = lookup(key);
+        return promote(key,items,"");
+    }
+
+    // Reuse an explicitly learned pair only when its second word already
+    // exists with this exact spelling. Never learn the editor snapshot.
+    private String paired(String before,String key,String[] items) {
+        if(!pairs || before.isEmpty() || key.isEmpty()) return "";
+        boolean digits=key.charAt(0)>='2' && key.charAt(0)<='9';
+        for(int start=0;start<before.length();start++) {
+            String word=lookup(">"+before.substring(start));
+            if(word.isEmpty()) continue;
+            for(int i=0;i+1<items.length;i+=2) {
+                if(!items[i].equals(word)) continue;
+                String spelling=items[i+1];
+                int at=0;
+                for(int j=0;j<spelling.length();j++) {
+                    char c=spelling.charAt(j);
+                    if(c==39) continue;
+                    if(c<'a' || c>'z' || at>=key.length() ||
+                            key.charAt(at)!=(digits?"22233344455566677778889999".charAt(c-'a'):c)) {
+                        at=-1;
+                        break;
+                    }
+                    at++;
+                }
+                if(at==key.length()) return word;
+            }
+        }
+        return "";
+    }
+
+    String[] promote(String key,String[] items,String before) {
+        Slot saved=entries.get(key);
+        String word=saved!=null && saved.count>=8 ? saved.word : paired(before,key,items);
+        if(word.isEmpty() && saved!=null && saved.count>=2) word=saved.word;
         if (word.isEmpty()) return items;
         for (int i = 0; i < items.length; i += 2) {
             if (items[i].equals(word)) {

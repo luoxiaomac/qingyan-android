@@ -189,6 +189,14 @@ final class CompositionTest {
             choosePrefix(c,s,"你好");
             assert s.request().history==((((long)'你'-0x4dff)<<15)|('好'-0x4dff));
             assert c.refine(s.rank(s.request()))[0].equals("晚上");
+            s.context("你好","");
+            s.suggest(true,"29674264",null);
+            Session.Request corrected=s.request();
+            s.rankRepair(corrected,new String[]{"早上","zao'shang"});
+            assert corrected.corrected!=null && corrected.corrected[0].equals("晚上");
+            c.clearSeed();
+            c.update(true,s);
+            assert s.request().history==0;
             c.clear();
             c.update(true,s);
             assert s.request()==null;
@@ -312,6 +320,12 @@ final class CompositionTest {
             assert s.alternative("nihao'","......",true)==null;
             assert s.alternative("nihao","",true)==null;
             assert s.alternative("nihao",".....",false)==null || s.alternative("nihao",".....",false).length==2;
+            assert Session.tail("前文。今天下班").equals("今天下班");
+            assert Session.tail("我想喝水。").isEmpty();
+            assert Session.tail("你好世界再见").equals("世界再见");
+            assert Session.tail("A😀一杯").equals("一杯");
+            assert Session.tail(null).isEmpty();
+            assert s.alternative("nihoa",".....",false)[0].equals("你好");
             assert s.alternative("bihao","n....",false)[0].equals("你好");
             assert s.alternative("lihao",".....",true)[0].equals("你好");
             // Fast neighbor graze deletion (nijhao/bnihao -> nihao) & 2-edit neighbor correction (kintiab -> jintian)
@@ -322,6 +336,10 @@ final class CompositionTest {
             // Whole-sentence spatial repair: neighbor graze & multi-word edge typo
             assert s.repairSentence(false,"wonijhao","........",new int[]{0,200,150,150,45,120,120,120})[0].equals("我你好");
             assert s.repairSentence(false,"wokintianqu","..j........",new int[11])[0].equals("我今天去");
+            assert s.repairSentence(false,"wokjntianqu","esji.......",new int[11])[0].equals("我今天去");
+            assert s.repairSentence(false,"wojintainqu","...........",new int[11])[0].equals("我今天去");
+            assert s.repairSentence(true,"46426",".....",new int[]{0,55,130,130,130})[0].equals("你好");
+            assert s.repairSentence(true,"64'426","......",new int[6])==null;
             String[] missed=s.repairSentence(false,"wojintinqu","..........",new int[10]);
             assert missed!=null && missed[0].equals("我今天去");
             Readings rail=new Readings();

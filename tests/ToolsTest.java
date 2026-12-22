@@ -23,6 +23,13 @@ public final class ToolsTest {
         assert SpeechText.clean("嗯，那个，我们开始吧").equals("我们开始吧");
         assert SpeechText.clean("那个文件，嗯，发给我").equals("那个文件，发给我");
         assert SpeechText.clean("嗯哼，那个文件").equals("嗯哼，那个文件");
+        assert SpeechText.trimEnding("你好。今天，几点到？").equals("你好。今天，几点到");
+        assert SpeechText.trimEnding("版本 3.14。").equals("版本 3.14");
+        assert SpeechText.trimEnding("好！  ").equals("好  ");
+        assert SpeechText.trimEnding("Done...").equals("Done");
+        assert SpeechText.trimEnding("我说“好。”").equals("我说“好。”");
+        assert SpeechText.trimEnding("。").equals("。");
+        assert SpeechText.trimEnding("").isEmpty();
         assert SpeechText.punctuate("收到").equals("收到。");
         assert SpeechText.punctuate("回家了吗").equals("回家了吗？");
         assert SpeechText.punctuate("真的？").equals("真的？");
@@ -35,6 +42,17 @@ public final class ToolsTest {
         assert phrases.length==4 && phrases[0].equals("您好") && phrases[2].equals("你好");
         System.out.println("Offline suggestion keys "+EmojiSuggest.keywordCount());
         Mixed.load(new java.io.FileInputStream("data/en_mixed.tsv"));
+        assert RepairPolicy.strongPair(true,"46326542","........","ni'dao'jia",80);
+        assert !RepairPolicy.strongPair(true,"46326542","........","ni'dao'jia",55);
+        assert RepairPolicy.strongPair(true,"73326542","64......","ni'dao'jia",55);
+        assert !RepairPolicy.strongPair(true,"73326542","64......","ni'dao'jia",20);
+        assert !RepairPolicy.strongPair(true,"73326542","6.......","ni'dao'jia",55);
+        assert !RepairPolicy.strongPair(true,"74336542","6..2....","ni'dao'jia",80);
+        assert English.completion("Hello",true,"").equals("Hello ");
+        assert English.completion("can't",true,"").equals("can't ");
+        assert English.completion("hello",false,"").equals("hello");
+        for(String next:new String[]{null," ",",","a","."})
+            assert English.completion("hello",true,next).equals("hello");
         English en=new English(new java.io.FileInputStream("data/en_words.tsv"),
                 new java.io.FileInputStream("data/en_shortcuts.tsv"));
         for(String line:java.nio.file.Files.readAllLines(java.nio.file.Paths.get("data/en_shortcuts.tsv"))) {
@@ -52,6 +70,9 @@ public final class ToolsTest {
         assert en.suggest("dont")[0].equals("don't");
         assert en.suggest("IM")[0].equals("I'M");
         assert en.suggest("g").length==0;
+        assert en.suggest("teh")[0].equals("the");
+        assert en.suggest("Thnaks")[0].equals("Thanks");
+        assert en.suggest("THNAKS")[0].equals("THANKS");
         assert Mixed.add("tui",new String[]{"推","tui"})[0].equals("推");
         assert "6742".equals(CodeHint.find("验证码：6742，请勿转发"));
         assert "08392".equals(CodeHint.find("Your OTP is 08392"));
@@ -73,6 +94,16 @@ public final class ToolsTest {
         assert personal.promote("943943",bare)[1].equals("xie'xie");
         assert bare[0].equals("这些");
         assert personal.promote("xiexie",bare)==bare;
+        Personal pairs=new Personal();
+        pairs.load(">好的 2:谢谢\n943943 2:这些\n");
+        assert pairs.promote("943943",bare,"说好的")[0].equals("谢谢");
+        assert pairs.promote("943943",bare,"看看")[0].equals("这些");
+        assert pairs.promote("xiexie",bare,"好的")[0].equals("谢谢");
+        assert pairs.promote("zhexie",bare,"好的")[0].equals("这些");
+        assert pairs.promote("943",bare,"好的")==bare;
+        assert !pairs.save().contains("说好的");
+        assert pairs.pin("943943","这些");
+        assert pairs.promote("943943",bare,"好的")[0].equals("这些");
         assert personal.undo() && !personal.undo() && personal.save().equals(once);
         assert personal.lookup(">好的").isEmpty();
         personal.load("");
@@ -119,6 +150,10 @@ public final class ToolsTest {
         assert Mixed.addNine("9434",chinese)[4].equals("WiFi");
         assert Mixed.addNine("24",chinese)[0].equals("爱");
         String[] hello={"你好","ni'hao"};
+        assert RepairPolicy.merge(false,"nihoa",".....",new String[]{"你","ni"},hello)[0].equals("你好");
+        assert RepairPolicy.swapped("woxinagni","woxiangni");
+        assert !RepairPolicy.swapped("nihao","nihao");
+        assert !RepairPolicy.swapped("nihao","inoah");
         assert RepairPolicy.merge(false,"nohao",".i...",new String[]{"嗯哦好","n'o'hao"},hello)[0].equals("你好");
         assert RepairPolicy.merge(false,"niao","....",new String[]{"鸟","niao"},hello)[0].equals("鸟");
         assert RepairPolicy.merge(false,"nijhao","......",new String[]{"您好","nin'hao"},hello)[0].equals("你好");

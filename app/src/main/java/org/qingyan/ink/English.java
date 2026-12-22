@@ -5,6 +5,11 @@ import java.io.*;
 import java.util.*;
 
 final class English {
+    static String completion(String word,boolean enabled,CharSequence after) {
+        // Only append at the end. Never split URLs, punctuation or the next word.
+        return enabled && after!=null && after.length()==0 && !word.isEmpty()
+                && Character.isLetter(word.charAt(word.length()-1)) ? word+" " : word;
+    }
     private final String[] keys, words;
     private final int[] weights;
     private final Map<String,String> contractions=new HashMap<>();
@@ -54,6 +59,27 @@ final class English {
             count++;
         }
         int pos=Arrays.binarySearch(keys,key);
+        // Suggest a transposed word only on a miss. Never change a valid word.
+        if(pos<0 && shortcut==null && key.length()>=3 && key.length()<=24) {
+            char[] letters=key.toCharArray();
+            int winner=-1;
+            for(int i=1;i<letters.length;i++) {
+                char a=letters[i-1],b=letters[i];
+                if(a==b) continue;
+                letters[i-1]=b; letters[i]=a;
+                int at=Arrays.binarySearch(keys,new String(letters));
+                letters[i-1]=a; letters[i]=b;
+                if(at>=0 && (winner<0 || weights[at]>weights[winner])) winner=at;
+            }
+            if(winner>=0) {
+                String word=words[winner];
+                if(caps) word=word.toUpperCase(Locale.ROOT);
+                else if(upper) word=Character.toUpperCase(word.charAt(0))+word.substring(1);
+                best[0]=word;
+                scores[0]=260;
+                count++;
+            }
+        }
         for(int i=pos<0?~pos:pos;i<keys.length && keys[i].startsWith(key);i++) {
             boolean exact=keys[i].equals(key);
             if(exact && (words[i].equals(typed) || caps)) continue;
