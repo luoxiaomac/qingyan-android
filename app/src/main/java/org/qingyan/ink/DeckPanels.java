@@ -151,29 +151,38 @@ final class DeckPanels {
         title.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
         title.setPadding(kb.dp(10), 0, 0, 0);
         header.addView(title, new LayoutParams(0, -1, 1));
-        boolean trad = kb.ime.traditional();
-        TextView tradBtn = kb.text(trad ? "繁" : "简", 13, trad ? theme.accent : theme.muted);
+        TextView tradBtn = kb.text("", 13, theme.muted);
         tradBtn.setTypeface(kb.medium);
-        tradBtn.setContentDescription(trad ? "切换为简体中文" : "切换为繁体中文");
-        tradBtn.setBackground(new InsetDrawable(
-                kb.pillState(trad ? theme.accentSoft : 0, theme.active, 10, 0), kb.dp(2), kb.dp(5), kb.dp(2), kb.dp(5)));
+        Runnable syncTrad = () -> {
+            boolean trad = kb.ime.traditional();
+            tradBtn.setText(trad ? "繁" : "简");
+            tradBtn.setTextColor(trad ? theme.accent : theme.muted);
+            tradBtn.setContentDescription(trad ? "切换为简体中文" : "切换为繁体中文");
+            tradBtn.setBackground(new InsetDrawable(
+                    kb.pillState(trad ? theme.accentSoft : 0, theme.active, 10, 0), kb.dp(2), kb.dp(5), kb.dp(2), kb.dp(5)));
+        };
+        syncTrad.run();
         kb.orderedTap(tradBtn, v -> {
             KeyGrid.feedback(v);
             kb.ime.toggleTraditional();
-            kb.closePanel();
+            syncTrad.run();
         });
         header.addView(tradBtn, kb.dp(36), -1);
-        int oneHand = kb.ime.oneHandMode();
-        TextView handBtn = kb.text(oneHand == 0 ? "单手" : (oneHand == 1 ? "左手" : "右手"), 12,
-                oneHand != 0 ? theme.accent : theme.muted);
+        TextView handBtn = kb.text("", 12, theme.muted);
         handBtn.setTypeface(kb.medium);
         handBtn.setContentDescription("切换单手模式");
-        handBtn.setBackground(new InsetDrawable(
-                kb.pillState(oneHand != 0 ? theme.accentSoft : 0, theme.active, 10, 0), kb.dp(2), kb.dp(5), kb.dp(2), kb.dp(5)));
+        Runnable syncHand = () -> {
+            int oneHand = kb.ime.oneHandMode();
+            handBtn.setText(oneHand == 0 ? "单手" : (oneHand == 1 ? "左手" : "右手"));
+            handBtn.setTextColor(oneHand != 0 ? theme.accent : theme.muted);
+            handBtn.setBackground(new InsetDrawable(
+                    kb.pillState(oneHand != 0 ? theme.accentSoft : 0, theme.active, 10, 0), kb.dp(2), kb.dp(5), kb.dp(2), kb.dp(5)));
+        };
+        syncHand.run();
         kb.orderedTap(handBtn, v -> {
             KeyGrid.feedback(v);
             kb.ime.cycleOneHand();
-            kb.closePanel();
+            syncHand.run();
         });
         header.addView(handBtn, kb.dp(44), -1);
         int mask = kb.shortcutMask();
@@ -238,8 +247,9 @@ final class DeckPanels {
                     kb.pillState(current ? theme.accentSoft : theme.paper, theme.active, 16,
                             current ? theme.accent : (theme.dark ? theme.highlight : theme.divider)),
                     kb.dp(4)));
+            int onAccent = android.graphics.Color.luminance(theme.accent) > 0.45f ? 0xff10221d : 0xffffffff;
             TextView badge = i == 2 ? kb.toolIcon(KeyArt.MIC, "语音键盘", theme.accent)
-                    : kb.text(badges[i], compact ? 16 : 20, current ? 0xffffffff : theme.accent);
+                    : kb.text(badges[i], compact ? 16 : 20, current ? onAccent : theme.accent);
             badge.setTypeface(kb.medium);
             badge.setBackground(kb.box(current ? theme.accent : theme.accentSoft, compact ? 11 : 14));
             LayoutParams blp = new LayoutParams(kb.dp(compact ? 38 : 44), kb.dp(compact ? 22 : 28));
@@ -266,6 +276,40 @@ final class DeckPanels {
         tile(kb, bottom, "外观与皮肤", false, () -> kb.settings(MainActivity.LOOK));
     }
 
+    private static void repeatTile(Keyboard kb, LinearLayout row, String label, Runnable action) {
+        TextView v = tile(kb, row, label, false, () -> {});
+        Runnable tick = new Runnable() {
+            @Override public void run() {
+                if (!v.isPressed() || !v.isShown()) return;
+                action.run();
+                v.postDelayed(this, 70);
+            }
+        };
+        v.setOnTouchListener((view, e) -> {
+            int a = e.getActionMasked();
+            if (a == android.view.MotionEvent.ACTION_DOWN) {
+                view.setPressed(true);
+                KeyGrid.feedback(view);
+                action.run();
+                view.postDelayed(tick, 340);
+                return true;
+            }
+            if (a == android.view.MotionEvent.ACTION_MOVE) {
+                if (e.getX() < 0 || e.getX() >= view.getWidth() || e.getY() < 0 || e.getY() >= view.getHeight()) {
+                    view.setPressed(false);
+                    view.removeCallbacks(tick);
+                }
+                return true;
+            }
+            if (a == android.view.MotionEvent.ACTION_UP || a == android.view.MotionEvent.ACTION_CANCEL) {
+                view.setPressed(false);
+                view.removeCallbacks(tick);
+                return true;
+            }
+            return false;
+        });
+    }
+
     private static void editPanel(Keyboard kb, LinearLayout deck, int height) {
         QingyanService ime = kb.ime;
         LinearLayout r = row(kb, deck, height);
@@ -273,13 +317,13 @@ final class DeckPanels {
         tile(kb, r, "复制", false, () -> ime.edit(android.R.id.copy));
         tile(kb, r, "粘贴", false, () -> ime.edit(android.R.id.paste));
         r = row(kb, deck, height);
-        tile(kb, r, "←", false, () -> ime.moveCursor(-1));
-        tile(kb, r, "↑", false, () -> ime.vertical(true));
-        tile(kb, r, "→", false, () -> ime.moveCursor(1));
+        repeatTile(kb, r, "←", () -> ime.moveCursor(-1));
+        repeatTile(kb, r, "↑", () -> ime.vertical(true));
+        repeatTile(kb, r, "→", () -> ime.moveCursor(1));
         r = row(kb, deck, height);
         tile(kb, r, "空格", false, () -> ime.insert(" "));
-        tile(kb, r, "↓", false, () -> ime.vertical(false));
-        tile(kb, r, "删除", false, () -> ime.key("delete"));
+        repeatTile(kb, r, "↓", () -> ime.vertical(false));
+        repeatTile(kb, r, "删除", () -> ime.key("delete"));
     }
 
     private static void clipboardPanel(Keyboard kb, LinearLayout list) {
@@ -325,8 +369,15 @@ final class DeckPanels {
                 }).setLayoutParams(new LayoutParams(kb.dp(40), -1));
             }
             if (items.length > 0) tile(kb, row(kb, list, rowH), "清空历史", false, () -> {
-                ime.clips.clear();
-                kb.openPanel(1);
+                android.app.AlertDialog d = new android.app.AlertDialog.Builder(ime)
+                        .setTitle("清空剪贴板历史？")
+                        .setMessage("包含已置顶的记录，清空后无法恢复。")
+                        .setNegativeButton("取消", null)
+                        .setPositiveButton("清空", (dlg, w) -> {
+                            ime.clips.clear();
+                            kb.openPanel(1);
+                        }).create();
+                Starter.show(d, kb);
             });
         }
         tile(kb, row(kb, list, rowH), "粘贴当前剪贴板", false, () -> {

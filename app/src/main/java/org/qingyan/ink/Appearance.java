@@ -161,8 +161,10 @@ final class Appearance {
         return c.has(key)?android.graphics.Color.parseColor(c.optString(key)):fallback;
     }
     private Appearance tint(org.json.JSONObject c) {
+        int newAccent=color(c,"accent",accent);
+        int newSoft=(newAccent & 0x00ffffff) | ((accentSoft >>> 24) << 24);
         return new Appearance(dark,neumorphic,color(c,"ink",ink),color(c,"muted",muted),
-                color(c,"accent",accent),accentSoft,color(c,"paper",paper),color(c,"control",control),
+                newAccent,newSoft,color(c,"paper",paper),color(c,"control",control),
                 color(c,"active",active),color(c,"surface",surface),color(c,"bar",bar),divider,
                 color(c,"rim",rim),color(c,"highlight",highlight),color(c,"confirm",confirm),
                 color(c,"confirmDown",confirmDown),color(c,"orbTop",orbTop),color(c,"orbBottom",orbBottom));

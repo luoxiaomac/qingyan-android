@@ -47,8 +47,15 @@ public class MainActivity extends Activity {
     }
     private Cloud.Job aiJob;
     void openAiCustomize() {
+        openAiCustomize("");
+    }
+    private void openAiCustomize(String prefill) {
         android.content.SharedPreferences p=Cloud.prefs(this);
         if(!p.contains("secret") || p.getString("base","").isEmpty()) {
+            if(section==TRANSLATE) {
+                Toast.makeText(this,"请先在下方填写并保存大模型 API Key",Toast.LENGTH_SHORT).show();
+                return;
+            }
             showDialog(new AlertDialog.Builder(this).setTitle("请先配置大模型")
                 .setMessage("AI 一句话定制复用「AI 与翻译」的大模型接口与密钥，配置一次即可使用。")
                 .setNegativeButton("取消",null)
@@ -98,6 +105,10 @@ public class MainActivity extends Activity {
         input.setGravity(Gravity.TOP | Gravity.START);
         input.setBackground(DialogStyle.round(pal.field,dp(16),pal.border,Math.max(1,dp(1))));
         input.setPadding(dp(14),dp(12),dp(14),dp(12));
+        if(prefill!=null && !prefill.isEmpty()) {
+            input.setText(prefill);
+            input.setSelection(prefill.length());
+        }
         card.addView(input,-1,dp(82));
 
         TextView chipHead=label("灵感速选",12,pal.muted,true);
@@ -129,7 +140,7 @@ public class MainActivity extends Activity {
             card.addView(row,rlp);
         }
 
-        TextView go=label("✨ 生成并自动应用",15,0xffffffff,true);
+        TextView go=label("✨ 生成并自动应用",15,pal.onAccent(),true);
         go.setGravity(Gravity.CENTER);
         int pressedAccent=(pal.accent & 0x00ffffff) | 0xcc000000;
         go.setBackground(DialogStyle.pill(pal.accent,pressedAccent,dp(15),0,0));
@@ -143,7 +154,10 @@ public class MainActivity extends Activity {
         goLp.topMargin=dp(16);
         card.addView(go,goLp);
 
-        outer.addView(card,-1,-2);
+        ScrollView wrap=new ScrollView(this);
+        wrap.setVerticalScrollBarEnabled(false);
+        wrap.addView(card,-1,-2);
+        outer.addView(wrap,-1,-2);
         AlertDialog dialog=DialogStyle.custom(this,outer);
         holder[0]=dialog;
         showDialog(dialog);
@@ -222,7 +236,9 @@ public class MainActivity extends Activity {
                     if(confirmDialog==loading) { loading.dismiss(); confirmDialog=null; }
                     String msg=e instanceof Cloud.Status ? e.getMessage() : "AI 返回的配置格式无效，请重试或换一种描述。";
                     showDialog(new AlertDialog.Builder(this).setTitle("生成未完成")
-                        .setMessage(msg).setPositiveButton("知道了",null).create());
+                        .setMessage(msg)
+                        .setNegativeButton("关闭",null)
+                        .setPositiveButton("修改重试",(d,w)->openAiCustomize(request)).create());
                 });
             }
         },"ink-ai-profile").start();
@@ -455,6 +471,31 @@ public class MainActivity extends Activity {
             public void onItemSelected(AdapterView<?> p,View v,int i,long id) { apply.accept(i); }
         });
     }
+    private LinearLayout pickerRow(LinearLayout parent,String title,String[] values,int initial,java.util.function.IntConsumer onPick) {
+        int[] cur={Math.max(0,Math.min(values.length-1,initial))};
+        LinearLayout row=new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(dp(48));
+        row.setPadding(dp(2),dp(6),dp(2),dp(6));
+        TextView left=label(title,15,textColor,false);
+        row.addView(left,new LinearLayout.LayoutParams(0,-2,1));
+        TextView val=label(values[cur[0]]+"  ▾",13,accentColor,true);
+        val.setBackground(DialogStyle.pill(tintColor,lineColor,dp(11),0,0));
+        val.setPadding(dp(11),dp(7),dp(11),dp(7));
+        row.addView(val,-2,-2);
+        row.setOnClickListener(v->{
+            String[] menuItems=new String[values.length];
+            for(int i=0;i<values.length;i++) menuItems[i]=i==cur[0] ? values[i]+"  ✓" : values[i];
+            showDialog(DialogStyle.menu(this,title,menuItems,i->{
+                cur[0]=i;
+                val.setText(values[i]+"  ▾");
+                onPick.accept(i);
+            }));
+        });
+        parent.addView(row,-1,-2);
+        return row;
+    }
+
     private void addThemeStrip(LinearLayout appearance, android.content.SharedPreferences p) {
         boolean systemDark=(getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
                 == android.content.res.Configuration.UI_MODE_NIGHT_YES;
@@ -574,29 +615,29 @@ public class MainActivity extends Activity {
             appearance=card(body,"布局与手感");
             boolean isNine=p.contains("nine")?p.getBoolean("nine",false)
                     :getSharedPreferences("layout",MODE_PRIVATE).getBoolean("nine",false);
-            Spinner layoutPick=preference(appearance,"拼音布局",new String[]{"全拼 · 26 键","九键 · T9"},isNine?1:0);
-            select(layoutPick,i->{
+            pickerRow(appearance,"拼音布局",new String[]{"全拼 · 26 键","九键 · T9"},isNine?1:0,i->{
                 boolean want=i==1;
                 p.edit().putBoolean("nine",want).apply();
                 getSharedPreferences("layout",MODE_PRIVATE).edit().putBoolean("nine",want).apply();
             });
-            Spinner vibration=options(appearance,KeyPulse.LABELS,KeyPulse.level(p));
-            select(vibration,i -> p.edit().putInt("pulse",i).putBoolean("pulseV2",true).apply());
+            String[] pulseShort={"关闭","1 档 很轻","2 档 轻柔","3 档 适中","4 档 清脆","5 档 硬件清脆","6 档 原生扎实"};
+            pickerRow(appearance,"按键震动",pulseShort,KeyPulse.level(p),
+                    i -> p.edit().putInt("pulse",i).putBoolean("pulseV2",true).apply());
             if(android.os.Build.VERSION.SDK_INT>=35)
                 note(appearance,"需同时开启系统键盘震动。");
-            Spinner sound=options(appearance,KeySound.LABELS,Math.max(0,Math.min(KeySound.LABELS.length-1,p.getInt("keySound",0))));
-            select(sound,i -> p.edit().putInt("keySound",i).apply());
-            Spinner oneHand=options(appearance,new String[]{"单手模式 · 关闭","单手模式 · 贴左","单手模式 · 贴右"},
-                    Math.max(0,Math.min(2,p.getInt("oneHand",0))));
-            select(oneHand,i -> p.edit().putInt("oneHand",i).apply());
-            Spinner candSize=options(appearance,Keyboard.CANDIDATE_LABELS,Keyboard.candidateTier(p));
-            select(candSize,i -> p.edit().putInt("candidateSize",i).apply());
+            String[] soundShort={"关闭","茶轴","麻将音","水滴"};
+            pickerRow(appearance,"按键音效",soundShort,Math.max(0,Math.min(soundShort.length-1,p.getInt("keySound",0))),
+                    i -> p.edit().putInt("keySound",i).apply());
+            pickerRow(appearance,"单手模式",new String[]{"关闭","贴左","贴右"},Math.max(0,Math.min(2,p.getInt("oneHand",0))),
+                    i -> p.edit().putInt("oneHand",i).apply());
+            String[] candShort={"偏小","适中","偏大（默认）","特大"};
+            pickerRow(appearance,"候选字号",candShort,Keyboard.candidateTier(p),
+                    i -> p.edit().putInt("candidateSize",i).apply());
             toggle(appearance,"按键微弹动画","motion",true);
             toggle(appearance,"按键气泡","bubble",true);
             toggle(appearance,"输入框内预览","inline",false);
-            Spinner swipe=options(appearance,new String[]{"上标手势 · 上滑","上标手势 · 下滑","上标手势 · 关闭"},
-                    p.getInt("symbolSwipe",0));
-            select(swipe,i->p.edit().putInt("symbolSwipe",i).apply());
+            pickerRow(appearance,"上标手势",new String[]{"上滑","下滑","关闭"},p.getInt("symbolSwipe",0),
+                    i->p.edit().putInt("symbolSwipe",i).apply());
             TextView size=label("",13,subtleColor,false);
             size.setPadding(0,dp(10),0,0);
             appearance.addView(size);
@@ -622,10 +663,8 @@ public class MainActivity extends Activity {
 
             LinearLayout voiceCard=card(body,"长按空格听写");
             Switch hold=option(voiceCard,"长按空格听写",p.getBoolean("spaceSpeech",true));
-            Spinner speed=options(voiceCard,new String[]{"触发 · 快速 120ms","触发 · 标准 220ms","触发 · 稳妥 400ms"},
-                    p.getInt("holdMode",1));
-            select(speed,i->p.edit().putInt("holdMode",i).apply());
-            View speedWrap=(View)speed.getParent();
+            LinearLayout speedWrap=pickerRow(voiceCard,"长按触发",new String[]{"快速 · 120ms","标准 · 220ms","稳妥 · 400ms"},
+                    p.getInt("holdMode",1),i->p.edit().putInt("holdMode",i).apply());
             LinearLayout warm=new LinearLayout(this);
             warm.setOrientation(LinearLayout.VERTICAL);
             voiceCard.addView(warm,-1,-2);
@@ -647,12 +686,9 @@ public class MainActivity extends Activity {
             profiles.addView(pair,pairLp);
             pair.addView(action("导入配置",false,v->profileFile(IMPORT_PROFILE)),new LinearLayout.LayoutParams(0,-1,1));
             pair.addView(new View(this),dp(10),1);
-            pair.addView(action("导出配置",false,v->showDialog(new AlertDialog.Builder(this)
-                    .setTitle("包含自定义文字？")
-                    .setMessage("分享他人建议仅导出外观与预设。")
-                    .setPositiveButton("仅预设", (d,w)->profileFile(EXPORT_PROFILE))
-                    .setNeutralButton("含短语与提示词",(d,w)->profileFile(EXPORT_PROFILE_TEXT))
-                    .setNegativeButton("取消",null).create())),new LinearLayout.LayoutParams(0,-1,1));
+            pair.addView(action("导出配置",false,v->showDialog(DialogStyle.menu(this,"导出配置",
+                    new String[]{"仅导出外观与预设（推荐分享）","包含自定义短语与提示词"},
+                    idx->profileFile(idx==0 ? EXPORT_PROFILE : EXPORT_PROFILE_TEXT)))),new LinearLayout.LayoutParams(0,-1,1));
             return;
         }
         toggle(appearance,"验证码提示","codes",true);
@@ -734,7 +770,7 @@ public class MainActivity extends Activity {
         TextView v = label(text, 15, solid ? 0xffffffff : accentColor, true);
         v.setGravity(Gravity.CENTER);
         StateListDrawable bg = new StateListDrawable();
-        bg.addState(new int[]{android.R.attr.state_pressed}, shape(solid ? 0xff0b5344 : tintColor, 14));
+        bg.addState(new int[]{android.R.attr.state_pressed}, shape(solid ? 0xff0b5344 : lineColor, 14));
         bg.addState(new int[]{}, solid ? shape(0xff0f735d, 14) : shape(tintColor, 14));
         v.setBackground(bg);
         v.setOnClickListener(onClick);
@@ -769,7 +805,7 @@ public class MainActivity extends Activity {
         text.setPadding(dp(12),dp(10),0,dp(10));
         row.addView(text,new LinearLayout.LayoutParams(0,-2,1));
         TextView value=label("",13,subtleColor,false);
-        value.setMaxWidth(dp(95));
+        value.setMaxWidth(dp(150));
         value.setSingleLine(true);
         value.setEllipsize(android.text.TextUtils.TruncateAt.END);
         summaries[index]=value;

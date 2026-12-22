@@ -52,6 +52,7 @@ final class DialogStyle {
         }
 
         int px(int v) { return Math.round(v * dp); }
+        int onAccent() { return Color.luminance(accent) > 0.45f ? 0xff10221d : Color.WHITE; }
     }
 
     static GradientDrawable round(int fill, float radiusPx, int strokeColor, int strokePx) {
@@ -99,6 +100,11 @@ final class DialogStyle {
             neu.setPadding(padH, padV, padH, padV);
         }
 
+        TextView msg = dialog.findViewById(android.R.id.message);
+        if (msg != null) {
+            msg.setTextColor(pal.muted);
+            msg.setLineSpacing(pal.px(3), 1f);
+        }
         ListView list = dialog.getListView();
         if (list != null) {
             list.setDivider(new ColorDrawable(pal.border));
@@ -113,7 +119,7 @@ final class DialogStyle {
         b.setTypeface(MEDIUM);
         b.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
         if (primary) {
-            b.setTextColor(Color.WHITE);
+            b.setTextColor(pal.onAccent());
             int pressed = (pal.accent & 0x00ffffff) | 0xcc000000;
             b.setBackground(pill(pal.accent, pressed, pal.px(12), 0, 0));
         } else {

@@ -30,7 +30,7 @@ final class VoicePanel extends LinearLayout {
         t.setText(s); t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP,size);
         t.setTextColor(color); t.setGravity(Gravity.CENTER);
         t.setSingleLine(); t.setIncludeFontPadding(false);
-        t.setEllipsize(TextUtils.TruncateAt.START);
+        t.setEllipsize(TextUtils.TruncateAt.END);
         return t;
     }
     private GradientDrawable pill(int fill,int radius,int stroke) {
@@ -127,8 +127,14 @@ final class VoicePanel extends LinearLayout {
         LinearLayout right=column(height);
         delete=side(right,"删除",22,KeyArt.ERASE,()->ime.editSpeech(null));
         delete.setOnTouchListener((v,e)->{
-            if(e.getActionMasked()==ACTION_DOWN){ v.setPressed(true); KeyGrid.feedback(v); ime.editSpeech(null); postDelayed(repeat,390); }
-            else if(e.getActionMasked()!=ACTION_MOVE) { v.setPressed(false); removeCallbacks(repeat); }
+            int a=e.getActionMasked();
+            if(a==ACTION_DOWN){ v.setPressed(true); KeyGrid.feedback(v); ime.editSpeech(null); postDelayed(repeat,390); }
+            else if(a==ACTION_MOVE) {
+                if(e.getX()<0 || e.getX()>=v.getWidth() || e.getY()<0 || e.getY()>=v.getHeight()) {
+                    v.setPressed(false);
+                    removeCallbacks(repeat);
+                }
+            } else { v.setPressed(false); removeCallbacks(repeat); }
             return true;
         });
         enter=side(right,"换行",22,KeyArt.RETURN,()->ime.editSpeech("\n"));

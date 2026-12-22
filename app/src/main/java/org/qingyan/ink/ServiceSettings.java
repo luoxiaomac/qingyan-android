@@ -108,18 +108,26 @@ final class ServiceSettings {
             LinearLayout.LayoutParams wordParams = new LinearLayout.LayoutParams(-1, ui.dp(68));
             wordParams.setMargins(0, ui.dp(6), 0, ui.dp(12));
             settings.addView(words, wordParams);
-            settings.addView(ui.action("语音翻译语言", false, v -> {
+            TextView voiceLangBtn = ui.action("", false, v -> {});
+            Runnable syncVoiceLangs = () -> {
+                int cnt = Integer.bitCount(languages[0] & ((1 << (Cloud.LANG.length - 1)) - 1));
+                voiceLangBtn.setText(cnt > 0 ? "语音翻译语言 · 已选 " + cnt + " 种" : "语音翻译语言");
+            };
+            syncVoiceLangs.run();
+            voiceLangBtn.setOnClickListener(v -> {
                 String[] names = Arrays.copyOf(Cloud.LANG, Cloud.LANG.length - 1);
                 int[] mask = {languages[0]};
                 boolean[] checked = new boolean[names.length];
                 for (int i = 0; i < checked.length; i++) checked[i] = (mask[0] & (1 << i)) != 0;
-                ui.showDialog(new AlertDialog.Builder(ui).setTitle("语音翻译 · 需配置文A")
+                ui.showDialog(new AlertDialog.Builder(ui).setTitle("语音翻译 · 需配置 AI 与翻译")
                         .setMultiChoiceItems(names, checked, (d, i, on) -> mask[0] = on ? mask[0] | (1 << i) : mask[0] & ~(1 << i))
-                        .setPositiveButton("完成", (d, i) -> languages[0] = mask[0])
+                        .setPositiveButton("完成", (d, i) -> { languages[0] = mask[0]; syncVoiceLangs.run(); })
                         .setNegativeButton("取消", null).create());
-            }), -1, ui.dp(48));
+            });
+            settings.addView(voiceLangBtn, -1, ui.dp(48));
 
             second.setText("整句复识");
+            second.setTextSize(15);
             second.setTextColor(ui.textColor);
             second.setChecked(p.getBoolean("secondPass", true));
             settings.addView(second, -1, ui.dp(48));
@@ -167,6 +175,7 @@ final class ServiceSettings {
             expand.accept(customModel);
             auto.setText("停顿后自动翻译上屏");
             auto.setTextSize(15);
+            auto.setTextColor(ui.textColor);
             auto.setChecked(p.getBoolean("autoTranslate", true));
             settings.addView(auto, -1, ui.dp(48));
             TextView privacy = ui.label("文A 中停顿 1.2 秒后，草稿会发给翻译服务。", 13, ui.subtleColor, false);
@@ -195,6 +204,7 @@ final class ServiceSettings {
             });
         }
         LinearLayout buttons = new LinearLayout(ui);
+        buttons.setBackgroundColor(ui.cardColor);
         buttons.setPadding(body.getPaddingLeft(), ui.dp(10), body.getPaddingRight(), ui.dp(12));
         TextView save = ui.action("保存并启用", true, v -> {});
         TextView clear = ui.action("清除密钥", false, v ->

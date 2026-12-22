@@ -100,8 +100,13 @@ final class VoiceOverlay extends View {
         animating = false;
         removeCallbacks(tick);
         animate().cancel();
-        setVisibility(GONE);
         transcript = "";
+        if (ValueAnimator.areAnimatorsEnabled() && getVisibility() == VISIBLE) {
+            animate().alpha(0f).scaleX(0.97f).scaleY(0.97f).setDuration(110)
+                    .withEndAction(() -> { if (!active) setVisibility(GONE); }).start();
+        } else {
+            setVisibility(GONE);
+        }
     }
 
     void updateLevel(int level) {
@@ -238,7 +243,8 @@ final class VoiceOverlay extends View {
             textPaint.setTextSize(unit * 14f);
             textPaint.setTextAlign(Paint.Align.CENTER);
             textPaint.setColor(theme.ink);
-            String shown = transcript.length() > 18 ? "…" + transcript.substring(transcript.length() - 18) : transcript;
+            String shown = android.text.TextUtils.ellipsize(transcript, new android.text.TextPaint(textPaint),
+                    Math.max(unit * 120f, w - unit * 36f), android.text.TextUtils.TruncateAt.START).toString();
             float ty = Math.max(unit * 22f, cy - orbR - unit * 16f);
             c.drawText(shown, cx, ty, textPaint);
         }

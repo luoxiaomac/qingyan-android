@@ -367,11 +367,22 @@ final class Keyboard extends LinearLayout {
     private void setRowsVisible(boolean show) {
         oneHandWrap.setVisibility(show ? VISIBLE : GONE);
     }
+    void setSpaceHint(String label) {
+        if(spaceKey==null) return;
+        String target = label != null ? label : normalSpace;
+        if(target != null && !target.contentEquals(spaceKey.getText())) spaceKey.setText(target);
+    }
     void applyOneHand(int mode) {
         int active = portrait ? mode : 0;
         if (active == oneHandActive) return;
         oneHandActive = active;
         oneHandWrap.removeAllViews();
+        int screenW = getResources().getDisplayMetrics().widthPixels;
+        int inset = active == 0 ? 0 : Math.round(screenW * 0.18f);
+        int leftInset = active == 2 ? inset : 0;
+        int rightInset = active == 1 ? inset : 0;
+        idle.setPadding(dp(4) + leftInset, 0, dp(3) + rightInset, 0);
+        composition.setPadding(leftInset, 0, rightInset, 0);
         if (active == 0) {
             sideGutter.setVisibility(GONE);
             oneHandWrap.addView(rows, new LayoutParams(-1, -1));
@@ -739,12 +750,14 @@ final class Keyboard extends LinearLayout {
             else editCharacters();
         });
         preview.addView(edit,dp(46),-1);
-        TextView clear = toolIcon(KeyArt.ERASE,"清除拼音",muted);
+        TextView clear = toolIcon(KeyArt.CLOSE,"清除拼音",muted);
         clear.setContentDescription("清除拼音");
         action(clear,"cancel");
         preview.addView(clear,dp(40),-1);
         composition.addView(preview,-1,dp(wide ? 21 : 26));
         scroll.setHorizontalScrollBarEnabled(false);
+        scroll.setHorizontalFadingEdgeEnabled(true);
+        scroll.setFadingEdgeLength(dp(18));
         strip = line();
         strip.setPadding(dp(4),0,dp(4),0);
         for (int i=0; i<candidates.length; ++i) {
@@ -1366,11 +1379,13 @@ final class Keyboard extends LinearLayout {
                 int iconColor=color;
                 if(icon==KeyArt.CAPS) {
                     fill.setColor(accent);
-                    c.drawRoundRect(x-18*unit,y-16*unit,x+18*unit,y+16*unit,8*unit,8*unit,fill);
+                    float bw=Math.min(18*unit,w*.5f-inset-2*unit);
+                    float bh=Math.min(16*unit,(base-top)*.5f-2*unit);
+                    c.drawRoundRect(x-bw,y-bh,x+bw,y+bh,8*unit,8*unit,fill);
                     iconColor=surface;
                     if(ime.capsLocked) {
                         fill.setColor(iconColor);
-                        c.drawRect(x-8*unit,y+10*unit,x+8*unit,y+12*unit,fill);
+                        c.drawRect(x-8*unit,y+Math.min(10*unit,bh-3*unit),x+8*unit,y+Math.min(12*unit,bh-1*unit),fill);
                         y-=2*unit;
                     }
                 }
@@ -1474,7 +1489,7 @@ final class Keyboard extends LinearLayout {
             super(Keyboard.this.ime);
             setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
             setBackground(borderedBox(paper,theme.neumorphic?9:7,rim));
-            setElevation(unit);
+            setElevation(dp(6));
             label.setTextAlign(Paint.Align.CENTER);
             label.setTypeface(medium);
             label.setColor(ink);
@@ -1484,13 +1499,18 @@ final class Keyboard extends LinearLayout {
             animate().cancel();
             setAlpha(1);
             value=symbol && key.hint!=null ? key.hint : key.getText();
+            label.setColor(symbol && key.hint!=null ? accent : ink);
             int dx=Math.round(unit*(theme.neumorphic?2.4f:2f));
             int dy=Math.round(unit*(theme.neumorphic?3.2f:3f));
             int bottom=oneHandWrap.getTop()+tile.bottom-dy;
             int height=tile.height()-2*dy;
             int cap=Math.min(bottom-height,Math.max(dp(30),Math.min(dp(48),Math.round(height*.78f))));
             if(cap<=0 || height<=0) { hideNow(); return; }
-            int left=oneHandWrap.getLeft()+rows.getLeft()+tile.left+dx, width=tile.width()-2*dx;
+            int extra=dp(4);
+            int rawLeft=oneHandWrap.getLeft()+rows.getLeft()+tile.left+dx-extra;
+            int width=tile.width()-2*dx+2*extra;
+            int maxW=Keyboard.this.getWidth();
+            int left=maxW>0 ? Math.max(dp(2),Math.min(maxW-width-dp(2),rawLeft)) : rawLeft;
             label.setTextSize(Math.min(26*unit,Math.min(width*.84f,cap*.78f)));
             float measured=label.measureText(value);
             if(measured>width*.9f) label.setTextSize(label.getTextSize()*width*.9f/measured);

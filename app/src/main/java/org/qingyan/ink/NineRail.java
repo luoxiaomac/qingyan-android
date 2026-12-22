@@ -52,6 +52,8 @@ final class NineRail extends LinearLayout {
 
         scroll = new ScrollView(ime);
         scroll.setVerticalScrollBarEnabled(false);
+        scroll.setVerticalFadingEdgeEnabled(true);
+        scroll.setFadingEdgeLength(Math.round(unit * 14f));
         scroll.setOverScrollMode(OVER_SCROLL_IF_CONTENT_SCROLLS);
         GradientDrawable card = new GradientDrawable();
         card.setColor(theme.control);
@@ -207,17 +209,30 @@ final class NineRail extends LinearLayout {
     private void showEditor() {
         dismissEditor();
         if (!isAttachedToWindow() || !ime.toolsAllowed()) return;
-        List<String> current = loadMarks();
         LinearLayout panel = new LinearLayout(ime);
         panel.setOrientation(VERTICAL);
         panel.setPadding(dp(12), dp(12), dp(12), dp(10));
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(theme.paper);
-        bg.setCornerRadius(dp(14));
+        bg.setCornerRadius(dp(16));
         bg.setStroke(Math.max(1, dp(1)), theme.divider);
         panel.setBackground(bg);
         panel.setElevation(dp(10));
+        populateEditor(panel);
+        int width = Math.min(dp(276), getResources().getDisplayMetrics().widthPixels - dp(24));
+        editor = new PopupWindow(panel, width, LayoutParams.WRAP_CONTENT, true);
+        editor.setOutsideTouchable(true);
+        editor.setElevation(dp(10));
+        try {
+            editor.showAtLocation(this, Gravity.BOTTOM | Gravity.START, dp(8), dp(64));
+        } catch (RuntimeException ignored) {
+            editor = null;
+        }
+    }
 
+    private void populateEditor(LinearLayout panel) {
+        panel.removeAllViews();
+        List<String> current = loadMarks();
         TextView head = new TextView(ime);
         head.setText("自定义左侧标点（点下方移除，点候选添加）");
         head.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12);
@@ -225,13 +240,12 @@ final class NineRail extends LinearLayout {
         head.setPadding(dp(2), 0, dp(2), dp(8));
         panel.addView(head);
 
-        // Current marks row(s)
         addGrid(panel, current, true, mark -> {
             if (current.size() <= 1) return;
             current.remove(mark);
             saveMarks(current);
             rebuild();
-            showEditor();
+            populateEditor(panel);
         });
 
         List<String> available = new ArrayList<>();
@@ -249,7 +263,7 @@ final class NineRail extends LinearLayout {
                 saveMarks(current);
                 rebuild();
                 scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN));
-                showEditor();
+                populateEditor(panel);
             });
         }
 
@@ -274,16 +288,6 @@ final class NineRail extends LinearLayout {
         footer.addView(reset, lp);
         footer.addView(done, new LayoutParams(0, dp(36), 1));
         panel.addView(footer);
-
-        int width = Math.min(dp(276), getResources().getDisplayMetrics().widthPixels - dp(24));
-        editor = new PopupWindow(panel, width, LayoutParams.WRAP_CONTENT, true);
-        editor.setOutsideTouchable(true);
-        editor.setElevation(dp(10));
-        try {
-            editor.showAtLocation(this, Gravity.BOTTOM | Gravity.START, dp(8), dp(64));
-        } catch (RuntimeException ignored) {
-            editor = null;
-        }
     }
 
     private TextView footerBtn(String label, int color, int fill) {

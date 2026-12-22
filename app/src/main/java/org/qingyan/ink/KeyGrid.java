@@ -128,6 +128,10 @@ final class KeyGrid extends android.widget.FrameLayout {
         if(p==heldSpace) {
             disarmSpace();
             heldSpace=null;
+            if(p.sliding) {
+                Keyboard b=board();
+                if(b!=null) b.setSpaceHint(null);
+            }
         }
         if (p == heldDelete) {
             removeCallbacks(repeat);
@@ -451,12 +455,20 @@ final class KeyGrid extends android.widget.FrameLayout {
                 }
             }
             if(pos>=0 && down.size()==1 && e.getPointerCount()==1 &&
-                    "space".equals(p.key.getTag()) && e.getY(pos)>=p.bounds.top &&
-                    e.getY(pos)<p.bounds.bottom && (Build.VERSION.SDK_INT<33 ||
+                    "space".equals(p.key.getTag()) && (p.sliding || (e.getY(pos)>=p.bounds.top &&
+                    e.getY(pos)<p.bounds.bottom)) && (Build.VERSION.SDK_INT<33 ||
                     (e.getFlags()&MotionEvent.FLAG_CANCELED)==0)) {
+                if(p.sliding && Math.abs(e.getY(pos)-p.startY)>48*getResources().getDisplayMetrics().density) {
+                    finish(i,false);
+                    continue;
+                }
                 int steps=(int)((e.getX(pos)-p.origin)/stride);
                 if(steps!=0) {
-                    if(!p.sliding) ime.tap(p.key,true);
+                    if(!p.sliding) {
+                        ime.tap(p.key,true);
+                        Keyboard b=board();
+                        if(b!=null) b.setSpaceHint("‹ 移动光标 ›");
+                    }
                     disarmSpace();
                     p.sliding=true;
                     p.origin+=steps*stride;
