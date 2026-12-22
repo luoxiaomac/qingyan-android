@@ -120,7 +120,7 @@ final class Keyboard extends LinearLayout {
         if(!ime.toolsAllowed()) return;
         closePanel();
         cancelPresses();
-        rows.setVisibility(GONE);
+        setRowsVisible(false);
         idle.setVisibility(GONE);
         int height=voiceHeight();
         voicePanel=new VoicePanel(ime,height,theme,()->settings(MainActivity.SPEAK),()->{
@@ -233,7 +233,7 @@ final class Keyboard extends LinearLayout {
             else {
                 voicePanel.state(recording && !ime.waitingVoice(),sending || ime.waitingVoice());
                 idle.setVisibility(GONE);
-                rows.setVisibility(GONE);
+                setRowsVisible(false);
                 return;
             }
         }
@@ -345,7 +345,32 @@ final class Keyboard extends LinearLayout {
     private final int ink, muted, accent, paper, control, active, surface;
     private final int subMuted;
     private final LinearLayout idle, composition, strip, panel;
+    private final LinearLayout oneHandWrap, sideGutter;
     private final KeyGrid rows;
+    private final boolean portrait;
+    private void setRowsVisible(boolean show) {
+        oneHandWrap.setVisibility(show ? VISIBLE : GONE);
+    }
+    void applyOneHand(int mode) {
+        int active = portrait ? mode : 0;
+        oneHandWrap.removeAllViews();
+        if (active == 0) {
+            sideGutter.setVisibility(GONE);
+            oneHandWrap.addView(rows, new LayoutParams(-1, -1));
+        } else {
+            sideGutter.setVisibility(VISIBLE);
+            LayoutParams gridLp = new LayoutParams(0, -1, 0.82f);
+            LayoutParams gutLp = new LayoutParams(0, -1, 0.18f);
+            if (active == 2) {
+                oneHandWrap.addView(sideGutter, gutLp);
+                oneHandWrap.addView(rows, gridLp);
+            } else {
+                oneHandWrap.addView(rows, gridLp);
+                oneHandWrap.addView(sideGutter, gutLp);
+            }
+        }
+        oneHandWrap.requestLayout();
+    }
     private LinearLayout page;
     final int gridHeight;
     final int previewHeight;
@@ -566,6 +591,7 @@ final class Keyboard extends LinearLayout {
         setMotionEventSplittingEnabled(true);
         Configuration config = getResources().getConfiguration();
         boolean wide = config.orientation == Configuration.ORIENTATION_LANDSCAPE;
+        portrait = !wide;
         narrow = config.screenWidthDp < 360;
         int height = config.screenHeightDp;
         // Reference portrait measurements at 420 dpi: 543 px of keys at
@@ -788,7 +814,26 @@ final class Keyboard extends LinearLayout {
         composition.addView(words,new LayoutParams(-1,0,1));
         addView(composition,-1,dp(barHeight)+dp(wide ? 21 : 26));
         rows = new KeyGrid(ime);
-        addView(rows,-1,gridHeight);
+        oneHandWrap = new LinearLayout(ime);
+        oneHandWrap.setOrientation(HORIZONTAL);
+        sideGutter = new LinearLayout(ime);
+        sideGutter.setOrientation(VERTICAL);
+        sideGutter.setGravity(Gravity.CENTER);
+        sideGutter.setPadding(dp(4), dp(8), dp(4), dp(8));
+        TextView flipHand = text("⇄", 20, muted);
+        flipHand.setContentDescription("切换左右单手");
+        flipHand.setBackground(pillState(control, active, 12, divider));
+        orderedTap(flipHand, v -> { KeyGrid.feedback(v); ime.flipOneHand(); });
+        TextView fullHand = text("⤢", 20, accent);
+        fullHand.setContentDescription("退出单手模式");
+        fullHand.setBackground(pillState(control, active, 12, divider));
+        orderedTap(fullHand, v -> { KeyGrid.feedback(v); ime.setOneHand(0); });
+        LayoutParams gBtn = new LayoutParams(-1, dp(48));
+        gBtn.setMargins(dp(2), dp(8), dp(2), dp(8));
+        sideGutter.addView(flipHand, gBtn);
+        sideGutter.addView(fullHand, new LayoutParams(gBtn));
+        addView(oneHandWrap, -1, gridHeight);
+        applyOneHand(ime.oneHandMode());
         panel=new LinearLayout(ime);
         panel.setOrientation(VERTICAL);
         panel.setVisibility(GONE);
@@ -800,7 +845,7 @@ final class Keyboard extends LinearLayout {
         // the word, reading or action already beneath the user's finger.
         int action=e.getActionMasked();
         if(action==MotionEvent.ACTION_DOWN || action==MotionEvent.ACTION_POINTER_DOWN) {
-            if(editing || picking || e.getY(e.getActionIndex())<rows.getTop()) ime.freezeRanking();
+            if(editing || picking || e.getY(e.getActionIndex())<oneHandWrap.getTop()) ime.freezeRanking();
         }
         return super.dispatchTouchEvent(e);
     }
@@ -821,7 +866,7 @@ final class Keyboard extends LinearLayout {
         option("→",false,()->ime.moveCursor(1));
         option("删除",false,()->ime.key("delete"));
         cancelPresses();
-        rows.setVisibility(GONE);
+        setRowsVisible(false);
         panel.removeAllViews();
         panel.setPadding(dp(4),dp(3),dp(4),0);
         ScrollView scroller=new ScrollView(ime);
@@ -918,7 +963,7 @@ final class Keyboard extends LinearLayout {
             strip.addView(tip,-2,-1);
         }
         cancelPresses();
-        rows.setVisibility(GONE);
+        setRowsVisible(false);
         panel.removeAllViews();
         panel.setPadding(dp(4),dp(3),dp(4),0);
         int height=gridHeight;
@@ -951,7 +996,7 @@ final class Keyboard extends LinearLayout {
         if(getWidth()>0) {
             panel.measure(MeasureSpec.makeMeasureSpec(getWidth(),MeasureSpec.EXACTLY),
                           MeasureSpec.makeMeasureSpec(height,MeasureSpec.EXACTLY));
-            panel.layout(0,rows.getTop(),getWidth(),rows.getTop()+height);
+            panel.layout(0,oneHandWrap.getTop(),getWidth(),oneHandWrap.getTop()+height);
         }
         placeOptions();
     }
@@ -1049,7 +1094,7 @@ final class Keyboard extends LinearLayout {
             expanded=false;
             panel.setVisibility(GONE);
             panel.removeAllViews();
-            rows.setVisibility(VISIBLE);
+            setRowsVisible(true);
             browsing=false;
             filter=null;
         }
@@ -1425,11 +1470,11 @@ final class Keyboard extends LinearLayout {
             value=symbol && key.hint!=null ? key.hint : key.getText();
             int dx=Math.round(unit*(theme.neumorphic?2.4f:2f));
             int dy=Math.round(unit*(theme.neumorphic?3.2f:3f));
-            int bottom=rows.getTop()+tile.bottom-dy;
+            int bottom=oneHandWrap.getTop()+tile.bottom-dy;
             int height=tile.height()-2*dy;
             int cap=Math.min(bottom-height,Math.max(dp(30),Math.min(dp(48),Math.round(height*.78f))));
             if(cap<=0 || height<=0) { hideNow(); return; }
-            int left=rows.getLeft()+tile.left+dx, width=tile.width()-2*dx;
+            int left=oneHandWrap.getLeft()+rows.getLeft()+tile.left+dx, width=tile.width()-2*dx;
             label.setTextSize(Math.min(26*unit,Math.min(width*.84f,cap*.78f)));
             float measured=label.measureText(value);
             if(measured>width*.9f) label.setTextSize(label.getTextSize()*width*.9f/measured);
@@ -1476,19 +1521,19 @@ final class Keyboard extends LinearLayout {
             removeView(voicePanel);
             voicePanel=null;
             quickTools(null);
-            rows.setVisibility(VISIBLE);
+            setRowsVisible(true);
             idle.setVisibility(VISIBLE);
         }
         if(deck==null) return;
         removeView(deck);
         deck=null;
-        rows.setVisibility(VISIBLE);
+        setRowsVisible(true);
     }
     void openPanel(int mode) {
         if(mode==3 ? !ime.layoutAllowed() : !ime.toolsAllowed()) return;
         closePanel();
         cancelPresses();
-        rows.setVisibility(GONE);
+        setRowsVisible(false);
         deck=DeckPanels.build(this,mode);
         addView(deck,-1,gridHeight);
     }

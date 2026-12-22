@@ -488,6 +488,11 @@ public class MainActivity extends Activity {
             select(vibration,i -> p.edit().putInt("pulse",i).putBoolean("pulseV2",true).apply());
             if(android.os.Build.VERSION.SDK_INT>=35)
                 note(appearance,"需同时开启系统键盘震动。");
+            Spinner sound=options(appearance,KeySound.LABELS,Math.max(0,Math.min(KeySound.LABELS.length-1,p.getInt("keySound",0))));
+            select(sound,i -> p.edit().putInt("keySound",i).apply());
+            Spinner oneHand=options(appearance,new String[]{"单手模式 · 关闭","单手模式 · 贴左","单手模式 · 贴右"},
+                    Math.max(0,Math.min(2,p.getInt("oneHand",0))));
+            select(oneHand,i -> p.edit().putInt("oneHand",i).apply());
             toggle(appearance,"九键回弹","motion",true);
             toggle(appearance,"按键气泡","bubble",true);
             toggle(appearance,"输入框内预览","inline",false);
@@ -554,10 +559,13 @@ public class MainActivity extends Activity {
         }
         toggle(appearance,"验证码提示","codes",true);
         toggle(appearance,"识别链接 / 手机号 / 单号","smartClip",false);
+        toggle(appearance,"复制消息 · AI 一键回复","aiReply",false);
         toggle(appearance,"剪贴板历史（最近 12 条）","clips",false);
-        note(appearance,"仅在本机内存处理，退出清空，不上传。");
+        note(appearance,"AI 回复需配置大模型；剪贴板仅在本机内存处理。");
         appearance=card(body,"拼音与联想");
         toggle(appearance,"输出繁体中文","traditional",false);
+        toggle(appearance,"中英/数字自动空格（盘古之白）","panguSpace",true);
+        toggle(appearance,"成对符号自动补全与双删","autoPair",true);
         toggle(appearance,"动态热区纠偏","dynamicHitbox",true);
         toggle(appearance,"算式与日期候选","smartCalc",true);
         note(appearance,"输入 rq / sj / xq 或 12*3= 即出结果。");

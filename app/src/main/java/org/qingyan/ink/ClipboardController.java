@@ -18,7 +18,8 @@ final class ClipboardController {
     private boolean tracking;
     private String otp;
     private Clips.Hint smart;
-    private long codeStamp, smartStamp, lastClip = -1, usedCode = -1, usedSmart = -1, checkedClip = -1;
+    private String replySource;
+    private long codeStamp, smartStamp, replyStamp, lastClip = -1, usedCode = -1, usedSmart = -1, usedReply = -1, checkedClip = -1;
     private boolean allowRead;
 
     private final Runnable expire = this::onExpire;
@@ -33,6 +34,7 @@ final class ClipboardController {
     private void onExpire() {
         smart = null;
         otp = null;
+        replySource = null;
         onChange.run();
     }
 
@@ -49,6 +51,28 @@ final class ClipboardController {
 
     String[] smartLabels() {
         return otp == null && smart != null ? smart.labels : null;
+    }
+
+    String replySource() {
+        return otp == null && smart == null ? replySource : null;
+    }
+
+    String consumeReply() {
+        if (replySource == null) return null;
+        String src = replySource;
+        usedReply = replyStamp;
+        checkedClip = replyStamp;
+        ui.removeCallbacks(expire);
+        replySource = null;
+        return src;
+    }
+
+    void dismissReply() {
+        if (replySource == null) return;
+        usedReply = replyStamp;
+        checkedClip = replyStamp;
+        ui.removeCallbacks(expire);
+        replySource = null;
     }
 
     String consumeOtp() {
@@ -88,9 +112,11 @@ final class ClipboardController {
 
     void track(boolean showing, boolean privateField) {
         if (manager == null || prefs == null) return;
+        boolean wantReply = prefs.getBoolean("aiReply", false) && prefs.contains("secret");
         boolean allow = showing && !privateField && (historyEnabled()
                 || prefs.getBoolean("codes", true)
-                || prefs.getBoolean("smartClip", false));
+                || prefs.getBoolean("smartClip", false)
+                || wantReply);
         allowRead = allow;
         if (tracking && !allow) manager.removePrimaryClipChangedListener(copied);
         if (!tracking && allow) manager.addPrimaryClipChangedListener(copied);
@@ -107,8 +133,10 @@ final class ClipboardController {
         ui.removeCallbacks(expire);
         String prevOtp = otp;
         Clips.Hint prevSmart = smart;
+        String prevReply = replySource;
         otp = null;
         smart = null;
+        replySource = null;
         try {
             ClipDescription description = manager.getPrimaryClipDescription();
             if (description != null && !sensitive(description)) {
@@ -116,6 +144,7 @@ final class ClipboardController {
                 boolean save = historyEnabled() && stamp != lastClip;
                 long age = System.currentTimeMillis() - stamp;
                 boolean fresh = age >= 0 && age < 60000;
+                boolean wantReply = prefs.getBoolean("aiReply", false) && prefs.contains("secret");
                 if (!save && fresh) {
                     if (prevOtp != null && stamp == codeStamp && prefs.getBoolean("codes", true) && stamp != usedCode) {
                         otp = prevOtp;
@@ -129,10 +158,17 @@ final class ClipboardController {
                         onChange.run();
                         return;
                     }
+                    if (prevReply != null && stamp == replyStamp && wantReply && stamp != usedReply) {
+                        replySource = prevReply;
+                        ui.postDelayed(expire, 60000 - age);
+                        onChange.run();
+                        return;
+                    }
                 }
                 boolean detect = prefs.getBoolean("codes", true) && stamp != usedCode && stamp != checkedClip;
                 boolean extract = prefs.getBoolean("smartClip", false) && stamp != usedSmart && stamp != checkedClip;
-                if (save || ((extract || detect) && fresh)) {
+                boolean reply = wantReply && stamp != usedReply && stamp != checkedClip;
+                if (save || ((extract || detect || reply) && fresh)) {
                     ClipData data = manager.getPrimaryClip();
                     if (data != null && data.getItemCount() == 1 && !sensitive(data.getDescription())
                             && data.getDescription().getTimestamp() == stamp) {
@@ -143,10 +179,19 @@ final class ClipboardController {
                             smart = Clips.hint(value);
                             smartStamp = stamp;
                         }
-                        if (otp != null || smart != null) {
+                        if (reply && fresh && otp == null && smart == null && value != null) {
+                            String s = value.toString().trim();
+                            if (s.length() >= 4 && s.length() <= 300
+                                    && !s.startsWith("http://") && !s.startsWith("https://")
+                                    && !s.matches("[0-9\\s+-]+")) {
+                                replySource = s;
+                                replyStamp = stamp;
+                            }
+                        }
+                        if (otp != null || smart != null || replySource != null) {
                             codeStamp = stamp;
                             ui.postDelayed(expire, 60000 - age);
-                        } else if ((detect || extract) && age >= 0) {
+                        } else if ((detect || extract || reply) && age >= 0) {
                             checkedClip = stamp;
                         }
                     }
@@ -165,6 +210,7 @@ final class ClipboardController {
         allowRead = false;
         otp = null;
         smart = null;
+        replySource = null;
         clips.clear();
     }
 

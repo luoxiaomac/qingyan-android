@@ -53,6 +53,10 @@ final class DeckPanels {
             layoutSwitcher(kb, deck, header, bodyHeight);
             return deck;
         }
+        if (mode == 5) {
+            aiReplyPanel(kb, deck, header, bodyHeight);
+            return deck;
+        }
         if (mode == 3) {
             quickMenu(kb, deck, header);
             return deck;
@@ -158,6 +162,19 @@ final class DeckPanels {
             kb.closePanel();
         });
         header.addView(tradBtn, kb.dp(36), -1);
+        int oneHand = kb.ime.oneHandMode();
+        TextView handBtn = kb.text(oneHand == 0 ? "单手" : (oneHand == 1 ? "左手" : "右手"), 12,
+                oneHand != 0 ? theme.accent : theme.muted);
+        handBtn.setTypeface(kb.medium);
+        handBtn.setContentDescription("切换单手模式");
+        handBtn.setBackground(new InsetDrawable(
+                kb.pillState(oneHand != 0 ? theme.accentSoft : 0, theme.active, 10, 0), kb.dp(2), kb.dp(5), kb.dp(2), kb.dp(5)));
+        kb.orderedTap(handBtn, v -> {
+            KeyGrid.feedback(v);
+            kb.ime.cycleOneHand();
+            kb.closePanel();
+        });
+        header.addView(handBtn, kb.dp(44), -1);
         int mask = kb.shortcutMask();
         if ((mask & Shortcut.TRANSLATE.bit()) == 0) {
             TextView translation = kb.text("文A", 13, theme.accent);
@@ -299,6 +316,80 @@ final class DeckPanels {
             ime.edit(android.R.id.paste);
             kb.closePanel();
         });
+    }
+
+    private static void aiReplyPanel(Keyboard kb, LinearLayout deck, LinearLayout header, int bodyHeight) {
+        Appearance theme = kb.theme;
+        TextView title = kb.text("AI 回复", 15, theme.ink);
+        title.setTypeface(kb.medium);
+        title.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        title.setPadding(kb.dp(10), 0, 0, 0);
+        header.addView(title, new LayoutParams(0, -1, 1));
+        TextView retry = kb.text("换一批", 13, theme.accent);
+        retry.setTypeface(kb.medium);
+        header.addView(retry, kb.dp(58), -1);
+        TextView done = kb.text("返回", 14, theme.muted);
+        kb.orderedTap(done, v -> kb.closePanel());
+        header.addView(done, kb.dp(54), -1);
+
+        ScrollView scroll = new ScrollView(kb.ime);
+        scroll.setVerticalScrollBarEnabled(false);
+        LinearLayout list = new LinearLayout(kb.ime);
+        list.setOrientation(LinearLayout.VERTICAL);
+        list.setPadding(kb.dp(6), kb.dp(4), kb.dp(6), kb.dp(6));
+        scroll.addView(list, -1, -2);
+        deck.addView(scroll, -1, Math.max(kb.dp(80), bodyHeight));
+
+        String[] tags = {"简短", "幽默", "礼貌"};
+        Runnable fetch = () -> {
+            list.removeAllViews();
+            TextView loading = kb.text("正在生成 3 条回复…", 14, theme.muted);
+            list.addView(loading, -1, Math.max(kb.dp(72), bodyHeight - kb.dp(12)));
+            kb.ime.requestAiReplies((replies, err) -> {
+                if (!deck.isAttachedToWindow()) return;
+                list.removeAllViews();
+                if (replies == null || replies.length == 0) {
+                    TextView fail = kb.text(err != null && !err.isEmpty() ? err : "生成失败，点右上角重试", 13, theme.muted);
+                    fail.setSingleLine(false);
+                    fail.setPadding(kb.dp(12), kb.dp(16), kb.dp(12), kb.dp(16));
+                    list.addView(fail, -1, -2);
+                    return;
+                }
+                for (int i = 0; i < replies.length; i++) {
+                    String text = replies[i];
+                    String tag = i < tags.length ? tags[i] : "回复";
+                    LinearLayout card = new LinearLayout(kb.ime);
+                    card.setOrientation(LinearLayout.HORIZONTAL);
+                    card.setGravity(Gravity.CENTER_VERTICAL);
+                    card.setPadding(kb.dp(10), kb.dp(9), kb.dp(10), kb.dp(9));
+                    card.setBackground(kb.pillState(theme.paper, theme.active, 12,
+                            theme.dark ? theme.highlight : theme.divider));
+                    TextView badge = kb.text(tag, 11, theme.accent);
+                    badge.setTypeface(kb.medium);
+                    badge.setBackground(kb.box(theme.accentSoft, 8));
+                    badge.setPadding(kb.dp(6), kb.dp(3), kb.dp(6), kb.dp(3));
+                    LayoutParams blp = new LayoutParams(-2, -2);
+                    blp.rightMargin = kb.dp(8);
+                    card.addView(badge, blp);
+                    TextView body = kb.text(text, 14, theme.ink);
+                    body.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+                    body.setSingleLine(false);
+                    body.setMaxLines(3);
+                    body.setEllipsize(TextUtils.TruncateAt.END);
+                    card.addView(body, new LayoutParams(0, -2, 1));
+                    kb.orderedTap(card, v -> {
+                        KeyGrid.feedback(v);
+                        kb.closePanel();
+                        kb.ime.commitDirect(text);
+                    });
+                    LayoutParams clp = new LayoutParams(-1, -2);
+                    if (i > 0) clp.topMargin = kb.dp(6);
+                    list.addView(card, clp);
+                }
+            });
+        };
+        kb.orderedTap(retry, v -> { KeyGrid.feedback(v); fetch.run(); });
+        fetch.run();
     }
 
     private static void emojiPanel(Keyboard kb, LinearLayout list) {

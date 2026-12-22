@@ -157,8 +157,32 @@ public final class QingyanService extends InputMethodService {
         render();
     }
     private KeyPulse pulse;
-    void tap(View key,boolean tick) { pulse.play(key,KeyPulse.level(prefs),tick,false); }
-    void keyDown(View key,boolean rapid) { pulse.play(key,KeyPulse.level(prefs),false,rapid); }
+    private KeySound keySound;
+    void tap(View key,boolean tick) {
+        pulse.play(key,KeyPulse.level(prefs),tick,false);
+        if(!tick && keySound!=null) keySound.play(prefs.getInt("keySound",0));
+    }
+    void keyDown(View key,boolean rapid) {
+        pulse.play(key,KeyPulse.level(prefs),false,rapid);
+        if(keySound!=null) keySound.play(prefs.getInt("keySound",0));
+    }
+    int oneHandMode() {
+        int v=prefs.getInt("oneHand",0);
+        return v>=0 && v<=2 ? v : 0;
+    }
+    void setOneHand(int mode) {
+        int m=mode>=0 && mode<=2 ? mode : 0;
+        prefs.edit().putInt("oneHand",m).apply();
+        if(board!=null) board.applyOneHand(m);
+    }
+    void cycleOneHand() {
+        int cur=oneHandMode();
+        setOneHand(cur==0 ? 2 : (cur==2 ? 1 : 0));
+    }
+    void flipOneHand() {
+        int cur=oneHandMode();
+        setOneHand(cur==1 ? 2 : 1);
+    }
     boolean motion() { return prefs.getBoolean("motion",true); }
     boolean previewKeys() { return !privateField && prefs.getBoolean("bubble",true); }
     boolean canSpeak() {
@@ -282,11 +306,13 @@ public final class QingyanService extends InputMethodService {
         }
     }
 
+    private char pairedOpen, pairedClose;
     private void boundary() {
         speech.dropReceipt();
         clearCalc();
         clearSelectionTools();
         clearEnglish();
+        pairedOpen=pairedClose=0;
         generation++;
         contextTicket++;
         previousPick=previousTail="";
@@ -353,11 +379,12 @@ public final class QingyanService extends InputMethodService {
             ui.removeCallbacks(refreshAppearance);
             ui.post(refreshAppearance);
         }
-        if("codes".equals(k) || "clips".equals(k) || "smartClip".equals(k)) {
+        if("codes".equals(k) || "clips".equals(k) || "smartClip".equals(k) || "aiReply".equals(k)) {
             clipState.onSettingsChanged();
             if(!historyEnabled() && board!=null) board.closePanel();
             clipState.track(showing,privateField);
         }
+        if("oneHand".equals(k) && board!=null) board.applyOneHand(oneHandMode());
         if("secret".equals(k) || "voiceSecret".equals(k)) {
             if(this.draft!=null) pending.clear();
             stopTools();
@@ -566,10 +593,33 @@ public final class QingyanService extends InputMethodService {
             refreshTools();
         }
     }
+    private static final String[] REPLY_CHIP={"AI 回复"};
+    private String pendingReplySource;
+    private Cloud.Job replyJob;
+    void requestAiReplies(java.util.function.BiConsumer<String[],String> cb) {
+        if(replyJob!=null) replyJob.cancel();
+        String src=pendingReplySource;
+        if(src==null || src.isEmpty() || !prefs.contains("secret")) {
+            cb.accept(null,"请先在「文A 翻译」配置大模型");
+            return;
+        }
+        Cloud.Job task=new Cloud.Job();
+        replyJob=task;
+        new Thread(()->{
+            try {
+                String[] list=task.suggestReplies(prefs,src);
+                ui.post(()->{ if(replyJob==task) { replyJob=null; cb.accept(list,null); } });
+            } catch(Exception e) {
+                String msg=e instanceof Cloud.Status ? e.getMessage() : "网络或接口异常，请重试";
+                ui.post(()->{ if(replyJob==task) { replyJob=null; cb.accept(null,msg); } });
+            }
+        },"ink-ai-reply").start();
+    }
     void dismissQuick() {
         if(speech.hasReceipt()) speech.dropReceipt();
         else if(calcLabels!=null) clearCalc();
         else if(selLabels!=null) clearSelectionTools();
+        else if(clipState.replySource()!=null) clipState.dismissReply();
         else clipState.dismissSmart();
         refreshTools();
     }
@@ -579,10 +629,19 @@ public final class QingyanService extends InputMethodService {
         if(receiptLabels!=null) return receiptLabels;
         if(calcLabels!=null) return calcLabels;
         if(selLabels!=null && !hasPending()) return selLabels;
-        return clipState.smartLabels();
+        String[] smart=clipState.smartLabels();
+        if(smart!=null) return smart;
+        if(clipState.replySource()!=null) return REPLY_CHIP;
+        return null;
     }
     void quickAction(String[] labels,int index) {
         if(labels==null || labels!=quickLabels() || index<0 || index>=labels.length) return;
+        if(labels==REPLY_CHIP) {
+            pendingReplySource=clipState.consumeReply();
+            refreshTools();
+            if(pendingReplySource!=null && board!=null) board.openPanel(5);
+            return;
+        }
         if(calcLabels!=null && labels==calcLabels) {
             String ans=calcResult;
             clearCalc();
@@ -657,6 +716,7 @@ public final class QingyanService extends InputMethodService {
         prefs=Cloud.prefs(this);
         clipState.attach(getSystemService(android.content.ClipboardManager.class),prefs);
         pulse=new KeyPulse(this);
+        keySound=new KeySound(this);
         reloadNeural();
         if(prefs.getBoolean("learn",true)) {
             personal.load(prefs.getString("personal",""));
@@ -869,6 +929,8 @@ public final class QingyanService extends InputMethodService {
         hideTools();
         if (board != null) board.cancelPresses();
         board = null;
+        if(replyJob!=null) { replyJob.cancel(); replyJob=null; }
+        if(keySound!=null) { keySound.release(); keySound=null; }
         speech.shutdown();
         ui.removeCallbacks(refreshAppearance);
         prefs.unregisterOnSharedPreferenceChangeListener(settings);
@@ -1050,6 +1112,25 @@ public final class QingyanService extends InputMethodService {
     private void commit(String text) {
         boundary();
         clearCalc();
+        if(text!=null && text.length()==1 && draft==null && !privateField && !restricted
+                && prefs.getBoolean("autoPair",true)) {
+            char close=TextPolish.closingFor(text);
+            if(close!=0) {
+                InputConnection c=getCurrentInputConnection();
+                if(c!=null) {
+                    c.beginBatchEdit();
+                    boolean ok=c.commitText(text,1) && c.commitText(String.valueOf(close),0);
+                    c.endBatchEdit();
+                    if(ok) {
+                        if(cursor>=0 && !speech.hasProvisional()) expectCursor(cursor+1);
+                        pairedOpen=text.charAt(0);
+                        pairedClose=close;
+                        refreshTools();
+                        return;
+                    }
+                }
+            }
+        }
         write(text);
         if(text!=null && text.endsWith("=") && toolsAllowed() && prefs.getBoolean("smartCalc",true)) {
             InputConnection c=getCurrentInputConnection();
@@ -1068,6 +1149,11 @@ public final class QingyanService extends InputMethodService {
         }
         InputConnection c = getCurrentInputConnection();
         if (c != null && !text.isEmpty()) {
+            if(!privateField && !restricted && prefs.getBoolean("panguSpace",true) && text.length()>=1
+                    && (TextPolish.isCjk(text.charAt(0)) || TextPolish.isLatinOrDigit(text.charAt(0)))) {
+                CharSequence before=c.getTextBeforeCursor(1,0);
+                text=TextPolish.pangu(before,text);
+            }
             if (cursor >= 0 && !speech.hasProvisional()) expectCursor(cursor + text.length());
             if (!c.commitText(text, 1)) {
                 acknowledgements.clear();
@@ -1197,6 +1283,18 @@ public final class QingyanService extends InputMethodService {
                         if(!draft.isEmpty()) draft=draft.substring(0,draft.offsetByCodePoints(draft.length(),-1));
                         draftChanged();
                         return;
+                    }
+                    if(pairedOpen!=0 && cursor==selectionEnd && !privateField && prefs.getBoolean("autoPair",true)) {
+                        CharSequence pb=c.getTextBeforeCursor(1,0), pa=c.getTextAfterCursor(1,0);
+                        if(pb!=null && pb.length()==1 && pa!=null && pa.length()==1
+                                && pb.charAt(0)==pairedOpen && pa.charAt(0)==pairedClose) {
+                            boundary();
+                            if(cursor>0) expectCursor(cursor-1);
+                            c.deleteSurroundingText(1,1);
+                            refreshTools();
+                            warmContext();
+                            return;
+                        }
                     }
                     if(learning() && personal.undo()) persist();
                     String typed=prefix;
