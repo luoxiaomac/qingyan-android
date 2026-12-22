@@ -95,7 +95,8 @@ public class MainActivity extends Activity {
         new Thread(()->{
             try {
                 String json=job.generateProfile(p,request);
-                Profile profile=Profile.read(new java.io.ByteArrayInputStream(json.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+                String[] aiName={""};
+                Profile profile=Profile.fromAi(json,aiName);
                 runOnUiThread(()->{
                     if(isFinishing() || isDestroyed()) return;
                     if(confirmDialog==loading) { loading.dismiss(); confirmDialog=null; }
@@ -103,7 +104,8 @@ public class MainActivity extends Activity {
                         profile.apply(p);
                         String toast="已应用 AI 定制";
                         if(profile.hasColors()) {
-                            String themeName=request.replaceAll("(配色|主题|皮肤|风格|一下|帮我|给我|一套|一个|的)","").trim();
+                            String themeName=!aiName[0].isEmpty() ? aiName[0]
+                                    : request.replaceAll("(配色|主题|皮肤|风格|一下|帮我|给我|一套|一个|的)","").trim();
                             if(themeName.isEmpty()) themeName=request;
                             Appearance.addCustomTheme(p,themeName,profile.themeBase(),profile.colors());
                             toast="已添加并应用主题「"+Appearance.themeName(p)+"」";
@@ -122,7 +124,9 @@ public class MainActivity extends Activity {
                 runOnUiThread(()->{
                     if(isFinishing() || isDestroyed()) return;
                     if(confirmDialog==loading) { loading.dismiss(); confirmDialog=null; }
-                    Toast.makeText(this,e instanceof Cloud.Status ? e.getMessage() : "生成失败，请换一种描述重试",Toast.LENGTH_SHORT).show();
+                    String msg=e instanceof Cloud.Status ? e.getMessage() : "AI 返回的配置格式无效，请重试或换一种描述。";
+                    showDialog(new AlertDialog.Builder(this).setTitle("生成未完成")
+                        .setMessage(msg).setPositiveButton("知道了",null).create());
                 });
             }
         },"ink-ai-profile").start();

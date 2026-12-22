@@ -118,6 +118,81 @@ final class Profile {
     JSONObject colors() { return data.optJSONObject("colors"); }
     boolean hasStyle() { return data.has("custom") || data.has("style"); }
     boolean hasPhrases() { return data.has("phrases"); }
+
+    private static String normalizeHex(String raw) {
+        if(raw==null) return null;
+        String s=raw.trim();
+        if(s.matches("#[a-fA-F0-9]{3}")) {
+            return "#"+s.charAt(1)+s.charAt(1)+s.charAt(2)+s.charAt(2)+s.charAt(3)+s.charAt(3);
+        }
+        return s.matches("#(?:[a-fA-F0-9]{6}|[a-fA-F0-9]{8})") ? s : null;
+    }
+
+    /** Sanitizes LLM JSON output (filling version, dropping unknown keys, normalizing #RGB) then validates via read(). */
+    static Profile fromAi(String raw,String[] nameOut) throws Exception {
+        JSONObject src=new JSONObject(raw);
+        if(nameOut!=null && nameOut.length>0 && src.opt("name") instanceof String) {
+            nameOut[0]=src.optString("name","").trim();
+        }
+        JSONObject clean=new JSONObject();
+        clean.put("version",1);
+        if(src.has("theme") && src.opt("theme") instanceof Number) {
+            int t=src.optInt("theme",1);
+            if(t>=0 && t<Appearance.THEMES.length) clean.put("theme",t);
+        }
+        if(src.has("height") && src.opt("height") instanceof Number) {
+            int h=src.optInt("height",100);
+            if(h>=85 && h<=125) clean.put("height",h);
+        }
+        if(src.has("symbolSwipe") && src.opt("symbolSwipe") instanceof Number) {
+            int sw=src.optInt("symbolSwipe",0);
+            if(sw>=0 && sw<=2) clean.put("symbolSwipe",sw);
+        }
+        if(src.opt("custom") instanceof String && !src.optString("custom","").trim().isEmpty()) {
+            clean.put("style",5);
+            clean.put("custom",src.optString("custom","").trim());
+        } else if(src.has("style") && src.opt("style") instanceof Number) {
+            int st=src.optInt("style",0);
+            if(st>=0 && st<Cloud.STYLE.length && st!=5) clean.put("style",st);
+        }
+        JSONObject rawColors=src.optJSONObject("colors");
+        if(rawColors!=null) {
+            JSONObject c=new JSONObject();
+            Set<String> allowed=new HashSet<>(Arrays.asList(PALETTE));
+            for(Iterator<String> it=rawColors.keys();it.hasNext();) {
+                String k=it.next();
+                if(!allowed.contains(k)) continue;
+                String hex=normalizeHex(rawColors.optString(k,null));
+                if(hex!=null) c.put(k,hex);
+            }
+            if(c.length()>0) {
+                clean.put("colors",c);
+                if(!clean.has("theme")) clean.put("theme",1);
+            }
+        }
+        JSONObject rawPhrases=src.optJSONObject("phrases");
+        if(rawPhrases!=null && rawPhrases.length()>0) {
+            JSONObject ph=new JSONObject();
+            for(Iterator<String> it=rawPhrases.keys();it.hasNext() && ph.length()<128;) {
+                String k=it.next();
+                String v=rawPhrases.optString(k,"").trim();
+                if(k.matches("[a-z]{2,32}|[2-9]{2,32}") && v.matches("[^\\p{Cc}\\p{Cf}]{1,64}")) ph.put(k,v);
+            }
+            if(ph.length()>0) clean.put("phrases",ph);
+        }
+        JSONArray rawMarks=src.optJSONArray("ninePunctuation");
+        if(rawMarks!=null && rawMarks.length()>=1) {
+            JSONArray a=new JSONArray();
+            Set<String> seen=new HashSet<>();
+            for(int i=0;i<rawMarks.length() && a.length()<9;i++) {
+                String s=rawMarks.optString(i,"");
+                if(s.matches("[\\p{P}\\p{S}]{1,2}") && seen.add(s)) a.put(s);
+            }
+            if(a.length()>=1) clean.put("ninePunctuation",a);
+        }
+        byte[] bytes=clean.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        return read(new ByteArrayInputStream(bytes));
+    }
     void apply(SharedPreferences p) throws Exception {
         SharedPreferences.Editor e=p.edit();
         for(String key:new String[]{"theme","height","symbolSwipe","style"}) if(data.has(key)) e.putInt(key,data.getInt(key));

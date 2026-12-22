@@ -57,7 +57,7 @@ final class Appearance {
         list.add(0,new CustomTheme(label,base,colors==null?new org.json.JSONObject():colors));
         saveCustomThemes(p,list);
         int id=THEMES.length;
-        p.edit().putInt("theme",id).putString("palette",(colors==null?new org.json.JSONObject():colors).toString()).apply();
+        p.edit().putInt("theme",id).putString("palette",(colors==null?new org.json.JSONObject():colors).toString()).commit();
         return id;
     }
 
@@ -71,7 +71,7 @@ final class Appearance {
         SharedPreferences.Editor e=p.edit();
         if(cur==target) e.putInt("theme",0).remove("palette");
         else if(cur>target) e.putInt("theme",cur-1);
-        e.apply();
+        e.commit();
     }
 
     private static void saveCustomThemes(SharedPreferences p,java.util.List<CustomTheme> list) {
@@ -81,7 +81,7 @@ final class Appearance {
                 arr.put(new org.json.JSONObject().put("name",t.name).put("base",t.base).put("colors",t.colors));
             }
         } catch(Exception ignored) {}
-        p.edit().putString("customThemes",arr.toString()).apply();
+        p.edit().putString("customThemes",arr.toString()).commit();
     }
 
     static int theme(SharedPreferences p) {

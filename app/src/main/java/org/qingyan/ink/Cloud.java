@@ -151,14 +151,12 @@ final class Cloud {
             return chat(p,prompt,text,0.3);
         }
         String generateProfile(SharedPreferences p,String request) throws Exception {
-            String prompt="你是轻言输入法的配置生成器。根据用户的一句话需求，只输出一个严格合法的 JSON 对象，不要包含 Markdown 代码块、注释或任何多余说明。\n"
+            String prompt="你是轻言输入法的配置生成器。根据用户的描述，只输出一个严格合法的 JSON 对象，不要 Markdown 代码块、注释或多余说明。\n"
                 +"JSON 规则：\n"
-                +"1. 必须包含 \"version\": 1，且至少再包含 1 个有效字段。\n"
-                +"2. 只允许使用这些字段：version, theme, colors, style, custom, phrases, ninePunctuation, height。\n"
-                +"3. 若用户要配色/皮肤：设置 theme（深色皮肤用 2 或 6，浅色皮肤用 1 或 5）和 colors 对象。colors 键仅限 ink(主字色), muted(次字色), accent(强调色), paper(按键底), control(功能键底), active(按下色), surface(键盘底), bar(候选栏底), rim(按键阴影), highlight(高光), confirm(回车键底), confirmDown(回车按下), orbTop(语音球顶), orbBottom(语音球底)，值必须为 #RRGGBB 或 #AARRGGBB，确保字色与按键底有高对比度。\n"
-                +"4. 若用户要翻译人设/风格：必须同时设置 \"style\": 5 和 \"custom\"（简洁的翻译风格指令字符串）。\n"
-                +"5. 若用户要快捷短语：设置 phrases 对象，键为 2-32 位小写字母拼音，值为对应短语。\n"
-                +"6. 仅生成用户请求的字段，不要编造多余字段。";
+                +"1. 必须包含 \"version\": 1。\n"
+                +"2. 若用户要配色/皮肤/主题：必须给出简短主题名 \"name\"（2-6字）、\"theme\"（深色用 2 或 6，浅色用 1 或 5）和完整的 \"colors\" 对象（至少包含 surface, bar, paper, control, active, ink, muted, accent, confirm, confirmDown, orbTop, orbBottom；值为 #RRGGBB，保证字色与按键底高对比度）。\n"
+                +"3. 若用户要翻译人设/风格：必须同时设置 \"style\": 5 和 \"custom\"（翻译风格指令）。\n"
+                +"4. 若用户要快捷短语：设置 \"phrases\" 对象（键为 2-32 位小写拼音，值为短语）。";
             String raw=chat(p,prompt,request,0.55).trim();
             int first=raw.indexOf('{'), last=raw.lastIndexOf('}');
             if(first<0 || last<=first) throw new IOException();
