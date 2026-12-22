@@ -1,0 +1,120 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
+package org.qingyan.ink;
+
+import android.content.SharedPreferences;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import org.json.JSONTokener;
+import java.io.*;
+import java.util.*;
+
+final class Profile {
+    private static final int LIMIT=65536;
+    private static final Set<String> FIELDS=new HashSet<>(Arrays.asList(
+            "version","theme","height","symbolSwipe","ninePunctuation","style","custom","colors","phrases"));
+    static final String[] PALETTE={"ink","muted","accent","paper","control","active","surface",
+            "bar","rim","highlight","confirm","confirmDown","orbTop","orbBottom"};
+    private final JSONObject data;
+    private Profile(JSONObject data) { this.data=data; }
+
+    static String export(SharedPreferences p,boolean includeText) throws Exception {
+        // Never iterate over the cloud preferences or the learning store.
+        JSONObject out=new JSONObject().put("version",1).put("theme",Appearance.theme(p))
+                .put("height",p.getInt("height",100)).put("symbolSwipe",p.getInt("symbolSwipe",0))
+                .put("colors",new JSONObject(p.getString("palette","{}")));
+        JSONArray marks=new JSONArray();
+        for(String mark:p.getString("ninePunctuation","，\n。\n？\n！\n…\n、").split("\n")) marks.put(mark);
+        out.put("ninePunctuation",marks);
+        int style=p.getInt("style",0);
+        if(style!=5 || includeText) out.put("style",style);
+        if(includeText) {
+            if(style==5) out.put("custom",p.getString("custom",""));
+            out.put("phrases",new JSONObject(p.getString("phrases","{}")));
+        }
+        String json=out.toString(2);
+        if(json.getBytes("UTF-8").length>LIMIT) throw new IOException();
+        return json;
+    }
+    static Profile read(InputStream input) throws Exception {
+        ByteArrayOutputStream bytes=new ByteArrayOutputStream();
+        byte[] block=new byte[4096];
+        for(int n;(n=input.read(block))!=-1;) {
+            if(bytes.size()+n>LIMIT) throw new IOException();
+            bytes.write(block,0,n);
+        }
+        String text=bytes.toString("UTF-8");
+        // The only collections allowed are the root and one level of fields.
+        boolean quoted=false;
+        int depth=0;
+        for(int i=0;i<text.length();i++) {
+            char c=text.charAt(i);
+            if(quoted && c=='\\') { i++; continue; }
+            if(c=='"') quoted=!quoted;
+            if(quoted) continue;
+            if(c=='/' || c=='\'' || c=='#') throw new IOException();
+            if(c=='{' || c=='[') { if(++depth>2) throw new IOException(); }
+            if(c=='}' || c==']') depth--;
+        }
+        JSONTokener parser=new JSONTokener(text);
+        JSONObject d=new JSONObject(parser);
+        if(parser.nextClean()!=0 || !Integer.valueOf(1).equals(d.get("version")) || d.length()<2) throw new IOException();
+        for(Iterator<String> i=d.keys();i.hasNext();) if(!FIELDS.contains(i.next())) throw new IOException();
+        range(d,"theme",0,Appearance.THEMES.length-1);
+        range(d,"height",85,125);
+        range(d,"symbolSwipe",0,2);
+        range(d,"style",0,Cloud.STYLE.length-1);
+        if(d.has("custom")!= (d.optInt("style")==5)) throw new IOException();
+        if(d.has("custom")) {
+            if(!(d.get("custom") instanceof String)) throw new IOException();
+            String customText=d.getString("custom");
+            if(customText.length()>2048 || customText.matches("(?s).*[\\p{Cf}\\p{Cc}&&[^\\n]].*")) throw new IOException();
+        }
+        if(d.has("ninePunctuation")) {
+            JSONArray a=d.getJSONArray("ninePunctuation");
+            if(a.length()<1 || a.length()>9) throw new IOException();
+            Set<String> seen=new HashSet<>();
+            for(int i=0;i<a.length();i++) {
+                String s=a.getString(i);
+                if(!(a.get(i) instanceof String) || !s.matches("[\\p{P}\\p{S}]{1,2}") || !seen.add(s)) throw new IOException();
+            }
+        }
+        if(d.has("phrases")) {
+            JSONObject phrases=d.getJSONObject("phrases");
+            if(phrases.length()>128) throw new IOException();
+            for(Iterator<String> i=phrases.keys();i.hasNext();) {
+                String key=i.next();
+                if(!key.matches("[a-z]{2,32}|[2-9]{2,32}") || !(phrases.get(key) instanceof String)
+                        || !phrases.getString(key).matches("[^\\p{Cc}\\p{Cf}]{1,64}") || phrases.getString(key).trim().isEmpty())
+                    throw new IOException();
+            }
+        }
+        if(d.has("colors")) {
+            JSONObject colors=d.getJSONObject("colors");
+            for(Iterator<String> i=colors.keys();i.hasNext();) {
+                String key=i.next();
+                if(!Arrays.asList(PALETTE).contains(key) || !colors.getString(key).matches("#(?:[a-fA-F0-9]{6}|[a-fA-F0-9]{8})"))
+                    throw new IOException();
+            }
+        }
+        return new Profile(d);
+    }
+    private static void range(JSONObject d,String key,int min,int max) throws Exception {
+        if(d.has(key) && (!(d.get(key) instanceof Integer) || d.getInt(key)<min || d.getInt(key)>max)) throw new IOException();
+    }
+    String preview() throws Exception { return data.toString(2); }
+    void apply(SharedPreferences p) throws Exception {
+        SharedPreferences.Editor e=p.edit();
+        for(String key:new String[]{"theme","height","symbolSwipe","style"}) if(data.has(key)) e.putInt(key,data.getInt(key));
+        if(data.has("custom")) e.putString("custom",data.getString("custom"));
+        if(data.has("ninePunctuation")) {
+            JSONArray marks=data.getJSONArray("ninePunctuation");
+            StringBuilder s=new StringBuilder();
+            for(int i=0;i<marks.length();i++) { if(i>0) s.append('\n'); s.append(marks.getString(i)); }
+            e.putString("ninePunctuation",s.toString());
+        }
+        if(data.has("phrases")) e.putString("phrases",data.getJSONObject("phrases").toString());
+        if(data.has("colors")) e.putString("palette",data.getJSONObject("colors").toString());
+        else if(data.has("theme")) e.remove("palette");
+        e.apply();
+    }
+}

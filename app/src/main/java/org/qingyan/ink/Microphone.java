@@ -46,6 +46,7 @@ public final class Microphone extends Activity {
 
     static final class RouteError extends IOException {}
     static final class Clip {
+        SpeechText.Pauses pauses;
         volatile boolean released, cancelled;
         boolean fromSpace,ready,cancelHint;
         volatile LiveSpeech live;
@@ -81,7 +82,9 @@ public final class Microphone extends Activity {
                 byte[] block=new byte[640];
                 int tick=0;
                 while(!cancelled && !released) {
-                    int n=record.read(block,0,block.length);
+                    // Report readiness after 10 ms of real PCM. Two half reads keep
+                    // the following 40 ms streaming frames aligned.
+                    int n=record.read(block,0,tick<2?block.length/2:block.length);
                     AudioDeviceInfo route=record.getRoutedDevice();
                     // Android can report no route during startup. Keep those initial samples.
                     if(route!=null && route.getType()==AudioDeviceInfo.TYPE_BLUETOOTH_SCO)

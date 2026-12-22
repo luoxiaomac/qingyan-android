@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
 package lab.qymit.trace;
 
 import android.app.Activity;

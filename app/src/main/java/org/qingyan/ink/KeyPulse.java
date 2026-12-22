@@ -1,57 +1,122 @@
 // SPDX-License-Identifier: LicenseRef-MITNC-1.0
 package org.qingyan.ink;
 
+import android.content.SharedPreferences;
 import android.os.Build;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.view.HapticFeedbackConstants;
 import android.view.View;
 
-// Cache the effect, never the global feedback preference. On Android 15 the
+// Cache per-tier effects, never the global feedback preference. On Android 15 the
 // platform keyboard action owns the separate keyboard vibration setting.
 final class KeyPulse {
-    private final Vibrator motor;
-    private VibrationEffect heavy, crisp;
-    KeyPulse(QingyanService ime) {
-        motor=ime.getSystemService(Vibrator.class);
-        if(motor==null || !motor.hasVibrator()) return;
-        try {
-            if(Build.VERSION.SDK_INT>=31 && motor.areAllPrimitivesSupported(VibrationEffect.Composition.PRIMITIVE_THUD))
-                heavy=VibrationEffect.startComposition().addPrimitive(VibrationEffect.Composition.PRIMITIVE_THUD,1,0).compose();
-            else if(Build.VERSION.SDK_INT>=29)
-                heavy=VibrationEffect.createPredefined(VibrationEffect.EFFECT_HEAVY_CLICK);
-            else heavy=VibrationEffect.createOneShot(14,VibrationEffect.DEFAULT_AMPLITUDE);
-        } catch(RuntimeException ignored) { heavy=null; }
-        // A short full-strength click stays distinct during a burst of letters.
-        if(Build.VERSION.SDK_INT>=29) try {
-            crisp=VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK);
-        } catch(RuntimeException ignored) { crisp=null; }
+    static final int DEFAULT_LEVEL = 6;
+    static final String[] LABELS = {
+        "震动 · 关闭",
+        "震动 · 1 档 很轻 (35%)",
+        "震动 · 2 档 轻柔 (50%)",
+        "震动 · 3 档 适中 (65%)",
+        "震动 · 4 档 清脆 (80%)",
+        "震动 · 5 档 扎实 (90%)",
+        "震动 · 6 档 满格 (100%)"
+    };
+    private static final float[] SCALES = {0f, 0.35f, 0.50f, 0.65f, 0.80f, 0.90f, 1.00f};
+    private static final long[] FALLBACK_MS = {0L, 8L, 9L, 10L, 11L, 13L, 15L};
+
+    static int level(SharedPreferences prefs) {
+        if (!prefs.contains("pulseV2")) {
+            int legacy = prefs.getInt("pulse", -1);
+            if (legacy == 0) return 0;
+            return DEFAULT_LEVEL;
+        }
+        int v = prefs.getInt("pulse", DEFAULT_LEVEL);
+        return v >= 0 && v < LABELS.length ? v : DEFAULT_LEVEL;
     }
+
+    private final Vibrator motor;
+    private final VibrationEffect[] primary = new VibrationEffect[SCALES.length];
+    private final VibrationEffect[] rapidFx = new VibrationEffect[SCALES.length];
+    private final VibrationEffect[] tickFx = new VibrationEffect[SCALES.length];
+    private boolean usable;
+
+    KeyPulse(QingyanService ime) {
+        motor = ime.getSystemService(Vibrator.class);
+        if (motor == null || !motor.hasVibrator()) return;
+        usable = true;
+        boolean hasThud = false, hasClick = false, hasLowTick = false, hasTick = false;
+        if (Build.VERSION.SDK_INT >= 31) {
+            try {
+                hasThud = motor.areAllPrimitivesSupported(VibrationEffect.Composition.PRIMITIVE_THUD);
+                hasClick = motor.areAllPrimitivesSupported(VibrationEffect.Composition.PRIMITIVE_CLICK);
+                hasLowTick = motor.areAllPrimitivesSupported(VibrationEffect.Composition.PRIMITIVE_LOW_TICK);
+                hasTick = motor.areAllPrimitivesSupported(VibrationEffect.Composition.PRIMITIVE_TICK);
+            } catch (RuntimeException ignored) {}
+        }
+        boolean ampControl = Build.VERSION.SDK_INT >= 26 && motor.hasAmplitudeControl();
+        for (int i = 1; i < SCALES.length; i++) {
+            float scale = SCALES[i];
+            int amp = ampControl ? Math.max(25, Math.min(255, Math.round(scale * 255f)))
+                    : VibrationEffect.DEFAULT_AMPLITUDE;
+            try {
+                if (Build.VERSION.SDK_INT >= 31 && (hasThud || hasClick)) {
+                    int prim = (i >= 5 && hasThud) ? VibrationEffect.Composition.PRIMITIVE_THUD
+                            : (hasClick ? VibrationEffect.Composition.PRIMITIVE_CLICK : VibrationEffect.Composition.PRIMITIVE_THUD);
+                    primary[i] = VibrationEffect.startComposition().addPrimitive(prim, scale, 0).compose();
+                    int rapidPrim = hasClick ? VibrationEffect.Composition.PRIMITIVE_CLICK : prim;
+                    rapidFx[i] = VibrationEffect.startComposition().addPrimitive(rapidPrim, scale, 0).compose();
+                    int tickPrim = hasLowTick ? VibrationEffect.Composition.PRIMITIVE_LOW_TICK
+                            : (hasTick ? VibrationEffect.Composition.PRIMITIVE_TICK : rapidPrim);
+                    tickFx[i] = VibrationEffect.startComposition()
+                            .addPrimitive(tickPrim, Math.max(0.18f, scale * 0.78f), 0).compose();
+                } else if (ampControl) {
+                    primary[i] = VibrationEffect.createOneShot(FALLBACK_MS[i], amp);
+                    rapidFx[i] = VibrationEffect.createOneShot(Math.max(6L, FALLBACK_MS[i] - 3L), amp);
+                    tickFx[i] = VibrationEffect.createOneShot(7L, Math.max(20, Math.round(amp * 0.75f)));
+                } else if (Build.VERSION.SDK_INT >= 29) {
+                    primary[i] = VibrationEffect.createPredefined(
+                            i >= 5 ? VibrationEffect.EFFECT_HEAVY_CLICK : VibrationEffect.EFFECT_CLICK);
+                    rapidFx[i] = VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK);
+                    tickFx[i] = VibrationEffect.createPredefined(VibrationEffect.EFFECT_TICK);
+                } else {
+                    primary[i] = VibrationEffect.createOneShot(FALLBACK_MS[i], VibrationEffect.DEFAULT_AMPLITUDE);
+                    rapidFx[i] = primary[i];
+                    tickFx[i] = VibrationEffect.createOneShot(7L, VibrationEffect.DEFAULT_AMPLITUDE);
+                }
+            } catch (RuntimeException ignored) {
+                primary[i] = rapidFx[i] = tickFx[i] = null;
+            }
+        }
+    }
+
     // Android 15's keyboard setting may be unavailable on vendor builds.
     // A missing value must leave the decision to KEYBOARD_PRESS.
     private boolean customAllowed(View v) {
-        if(Build.VERSION.SDK_INT<35) return true;
+        if (Build.VERSION.SDK_INT < 35) return true;
         try {
             return android.provider.Settings.System.getInt(v.getContext().getContentResolver(),
-                    "keyboard_vibration_enabled",-1)==1;
-        } catch(RuntimeException ignored) { return false; }
+                    "keyboard_vibration_enabled", -1) == 1;
+        } catch (RuntimeException ignored) { return false; }
     }
-    void play(View v,int mode,boolean tick,boolean rapid) {
-        if(mode==0 || !v.isHapticFeedbackEnabled() || !v.isShown()) return;
-        if(mode==2 && !tick && heavy!=null && customAllowed(v)) {
+
+    void play(View v, int mode, boolean tick, boolean rapid) {
+        if (mode <= 0 || !v.isHapticFeedbackEnabled() || !v.isShown()) return;
+        int tier = Math.min(mode, SCALES.length - 1);
+        VibrationEffect effect = tick ? tickFx[tier] : (rapid ? rapidFx[tier] : primary[tier]);
+        if (usable && effect != null && customAllowed(v)) {
             try {
-                if(android.provider.Settings.System.getInt(v.getContext().getContentResolver(),
-                        android.provider.Settings.System.HAPTIC_FEEDBACK_ENABLED,1)==0) return;
-                VibrationEffect effect=rapid && crisp!=null ? crisp:heavy;
-                if(Build.VERSION.SDK_INT>=33)
-                    motor.vibrate(effect,android.os.VibrationAttributes.createForUsage(android.os.VibrationAttributes.USAGE_TOUCH));
-                else motor.vibrate(effect,new android.media.AudioAttributes.Builder()
+                if (android.provider.Settings.System.getInt(v.getContext().getContentResolver(),
+                        android.provider.Settings.System.HAPTIC_FEEDBACK_ENABLED, 1) == 0) return;
+                if (Build.VERSION.SDK_INT >= 33)
+                    motor.vibrate(effect, android.os.VibrationAttributes.createForUsage(
+                            android.os.VibrationAttributes.USAGE_TOUCH));
+                else motor.vibrate(effect, new android.media.AudioAttributes.Builder()
                         .setUsage(android.media.AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
                         .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
                 return;
-            } catch(RuntimeException ignored) { heavy=null; }
+            } catch (RuntimeException ignored) { usable = false; }
         }
-        v.performHapticFeedback(Build.VERSION.SDK_INT>=35 || tick ?
+        v.performHapticFeedback(Build.VERSION.SDK_INT >= 35 || tick ?
                 HapticFeedbackConstants.KEYBOARD_PRESS : HapticFeedbackConstants.VIRTUAL_KEY);
     }
 }

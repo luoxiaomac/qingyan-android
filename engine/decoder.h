@@ -12,6 +12,7 @@ struct Candidate {
     char text[3*kLimit+1];
     char spelling[2*kLimit+1];
     int consumed;
+    int score;
 };
 struct Results { int count; Candidate items[kChoices]; };
 

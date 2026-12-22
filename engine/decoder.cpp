@@ -396,6 +396,7 @@ bool Decoder::sync(Layout l, const char *s, const char *reading, History seed) {
 
 void Decoder::emit(Path path, Results& out) const {
     if (out.count == kChoices) return;
+    int origScore = path.score;
     unsigned sequence[kLimit];
     int size = 0;
     while (true) {
@@ -416,6 +417,7 @@ void Decoder::emit(Path path, Results& out) const {
         p += letters;
     }
     item.consumed=length;
+    item.score=origScore;
     item.text[t] = 0;
     item.spelling[p] = 0;
     for (int i = 0; i < out.count; ++i) {
@@ -439,7 +441,7 @@ void Decoder::suggest(Results& out) const {
             const Word& w=words.entry(id);
             if(!matches(0,w)) continue;
             if(w.count>1) {
-                emit({0,id,0,0},out);
+                emit({ranking::exact(w,layout),id,0,0},out);
                 // Reserve one slot for a frequent continuation of the exact
                 // text AND reading. Never promote unrelated T9 collisions.
                 if(!locked && !strchr(keys,39)) {
@@ -455,7 +457,7 @@ void Decoder::suggest(Results& out) const {
                         best=longer.weight;
                         choice=next;
                     }
-                    if(best>w.weight) emit({0,choice,0,0},out);
+                    if(best>w.weight) emit({ranking::exact(words.entry(choice),layout),choice,0,0},out);
                 }
             }
             break;

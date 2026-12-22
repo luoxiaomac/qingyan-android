@@ -314,6 +314,27 @@ final class CompositionTest {
             assert s.alternative("nihao",".....",false)==null || s.alternative("nihao",".....",false).length==2;
             assert s.alternative("bihao","n....",false)[0].equals("你好");
             assert s.alternative("lihao",".....",true)[0].equals("你好");
+            // Fast neighbor graze deletion (nijhao/bnihao -> nihao) & 2-edit neighbor correction (kintiab -> jintian)
+            assert s.alternative("nijhao","......",false)[0].equals("你好");
+            assert s.alternative("bnihao","......",false)[0].equals("你好");
+            assert s.alternative("kintian","j......",false)[0].equals("今天");
+            assert s.alternative("kintiab","j.....n",false)[0].equals("今天");
+            // Whole-sentence spatial repair: neighbor graze & multi-word edge typo
+            assert s.repairSentence(false,"wonijhao","........",new int[]{0,200,150,150,45,120,120,120})[0].equals("我你好");
+            assert s.repairSentence(false,"wokintianqu","..j........",new int[11])[0].equals("我今天去");
+            String[] missed=s.repairSentence(false,"wojintinqu","..........",new int[10]);
+            assert missed!=null && missed[0].equals("我今天去");
+            Readings rail=new Readings();
+            rail.update(true,"64426",s);
+            assert Readings.positions("64426","ni'hao")[1].equals("hao");
+            assert Readings.positions("64426","ni'huo")==null;
+            assert Readings.positions("64'426","ni'hao")==null;
+            assert Readings.positions("64426","ni'42")==null;
+            String[] order=rail.rail();
+            assert order!=null && order.length>0 && order[0].equals("ni");
+            rail.present(new String[]{"拟好","ni'hao"});
+            assert rail.rail()==order;
+            assert new java.util.HashSet<>(Arrays.asList(order)).equals(new java.util.HashSet<>(Arrays.asList(s.nextSyllables())));
             String[] tail={"我米好","wo'mi'hao"};
             assert Revision.tailRepair(s,true,"9654426","..6....".replace('.',(char)0),tail)[0].equals("我你好");
             assert Revision.tailRepair(s,false,"wobihao","..n....".replace('.',(char)0),new String[]{"我比好","wo'bi'hao"})[0].equals("我你好");

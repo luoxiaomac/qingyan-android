@@ -111,7 +111,7 @@ final class VoicePanel extends LinearLayout {
         orb.setOnTouchListener(this::touch);
         LinearLayout pad=new LinearLayout(ime); pad.setGravity(Gravity.CENTER);
         middle.addView(pad,new LayoutParams(-1,0,1));
-        int diameter=Math.min(height-bar-dp(6),dp(92));
+        int diameter=Math.min(height-bar-dp(6),dp(118));
         pad.addView(orb,diameter,diameter);
 
         LinearLayout right=column(height);
@@ -204,6 +204,7 @@ final class VoicePanel extends LinearLayout {
         delete.setPressed(false);
         punctuation.setPressed(false);
         refresh();
+        orb.syncAnimation();
     }
     void level(int volume){orb.level=volume; orb.invalidate();}
     private void refresh(){
@@ -229,27 +230,68 @@ final class VoicePanel extends LinearLayout {
         int level;
         final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
         private Shader orbShader, armedShader;
-        private float lastRadius;
+        private float lastRadius, smoothEnergy;
+        private boolean looping;
+        private long startMs=android.os.SystemClock.uptimeMillis();
+        private final Runnable frame=new Runnable() {
+            @Override public void run() {
+                if(!looping || !isShown()) { looping=false; return; }
+                float target=active && !busy ? Math.max(0.15f,Math.min(1f,level/10000f)) : 0f;
+                smoothEnergy+=(target-smoothEnergy)*0.18f;
+                invalidate();
+                postOnAnimation(this);
+            }
+        };
         Orb(){
             super(ime);
             setElevation(dp(4));
             setOutlineProvider(new ViewOutlineProvider(){
                 public void getOutline(View v,Outline o){
-                    int pad=dp(6);
+                    int pad=dp(16);
                     o.setOval(pad,pad,v.getWidth()-pad,v.getHeight()-pad);
                 }
             });
         }
+        void syncAnimation() {
+            if(active && !busy && android.animation.ValueAnimator.areAnimatorsEnabled()) {
+                if(!looping) {
+                    looping=true;
+                    startMs=android.os.SystemClock.uptimeMillis();
+                    postOnAnimation(frame);
+                }
+            } else {
+                looping=false;
+                removeCallbacks(frame);
+                invalidate();
+            }
+        }
+        @Override protected void onDetachedFromWindow() {
+            looping=false;
+            removeCallbacks(frame);
+            super.onDetachedFromWindow();
+        }
         @Override protected void onDraw(Canvas canvas) {
             float full=Math.min(getWidth(),getHeight())/2f;
-            float r=full-dp(6);
+            float r=full-dp(16);
             if(r<=0) return;
             canvas.translate(getWidth()/2f,getHeight()/2f);
             if(active && !busy) {
-                float energy=Math.min(1f,level/11000f);
-                paint.setStyle(Paint.Style.FILL);
-                paint.setShader(null);
+                float energy=Math.max(smoothEnergy,Math.min(1f,level/10000f));
+                float elapsed=(android.os.SystemClock.uptimeMillis()-startMs)/1000f;
+                float speed=0.85f+energy*0.55f;
                 int haloBase=armed ? 0xffd14343 : theme.accent;
+                paint.setShader(null);
+                paint.setStyle(Paint.Style.STROKE);
+                for(int i=0;i<3;i++) {
+                    float t=(elapsed*speed+i/3f)%1f;
+                    float progress=armed ? (1f-t) : t;
+                    float rr=r+progress*dp(15);
+                    int alpha=Math.round((1f-progress)*(85+40*energy));
+                    paint.setColor((haloBase & 0x00ffffff) | (alpha<<24));
+                    paint.setStrokeWidth(dp(2)*(1.1f-0.6f*progress));
+                    canvas.drawCircle(0,0,rr,paint);
+                }
+                paint.setStyle(Paint.Style.FILL);
                 paint.setColor((haloBase & 0x00ffffff) | (Math.round((26+42*energy))<<24));
                 canvas.drawCircle(0,0,r+dp(2)+dp(4)*energy,paint);
             }
@@ -265,15 +307,16 @@ final class VoicePanel extends LinearLayout {
             // Subtle glass specular top rim
             paint.setStyle(Paint.Style.STROKE);
             paint.setStrokeWidth(Math.max(1f,dp(1)));
-            paint.setColor(0x30ffffff);
+            paint.setColor(0x36ffffff);
             canvas.drawCircle(0,0,r-paint.getStrokeWidth()*.5f,paint);
 
-            paint.setColor(Color.WHITE); paint.setStrokeCap(Paint.Cap.ROUND); paint.setStrokeWidth(r*.08f);
+            paint.setColor(Color.WHITE); paint.setStrokeCap(Paint.Cap.ROUND); paint.setStrokeWidth(r*.09f);
             if(active || busy) {
                 paint.setStyle(Paint.Style.STROKE);
+                float e=Math.max(smoothEnergy,Math.min(1f,level/10000f));
                 for(int i=-2;i<=2;i++) {
-                    float h=r*(.10f+(busy?0.04f:Math.min(.36f,level/11000f)*(3-Math.abs(i))/3));
-                    canvas.drawLine(i*r*.19f,-h,i*r*.19f,h,paint);
+                    float h=r*(.10f+(busy?0.04f:Math.min(.38f,e)*(3-Math.abs(i))/3));
+                    canvas.drawLine(i*r*.20f,-h,i*r*.20f,h,paint);
                 }
             } else {
                 paint.setStyle(Paint.Style.FILL);

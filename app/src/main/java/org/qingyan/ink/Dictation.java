@@ -7,6 +7,7 @@ final class Dictation {
     private int boundary;
     private boolean edited;
 
+    boolean edited() { return edited; }
     String revise(String hypothesis) {
         raw=hypothesis;
         if(!edited) return raw;

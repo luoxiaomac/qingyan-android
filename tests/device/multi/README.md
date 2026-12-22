@@ -10,7 +10,7 @@ adb -s "$ANDROID_SERIAL" shell am instrument -w -r lab.qymit.multi/.Replay
 
 每次构建使用独立的临时签名。若更换测试包，请先在该模拟器上移除旧的 lab.qymit.multi 测试应用。
 
-每条 `row` 都给出 PASS 或 FAIL。完整回放应同时出现 `run=PASS passed=40 failed=0` 和 `INSTRUMENTATION_CODE: -1`。启动失败或注入异常会给出 error。只依据命令退出状态无法判断测试成败。
+每条 `row` 都给出 PASS 或 FAIL。完整回放应同时出现 `run=PASS passed=46 failed=0` 和 `INSTRUMENTATION_CODE: -1`。启动失败或注入异常会给出 error。只依据命令退出状态无法判断测试成败。
 
 - 英文部分检查双指的抬起顺序、一次大写、同键双指、取消双指和手指漂移。删除测试分别在 85 毫秒取消、480 毫秒取消、900 毫秒松手。结束时立即读取正文，随后继续监听 850 毫秒，检查是否还在误删。日志中的时间从按下开始计。
 - 九键部分检查首键按到一半时重连、反向抬指、同键双指、删空拼音即停、单码修改、重输后提交原始数字和双指取消。
@@ -22,7 +22,8 @@ adb -s "$ANDROID_SERIAL" shell am instrument -w -r lab.qymit.multi/.Replay
 
 | 名称 | 用途 |
 | --- | --- |
-| suite | 默认 all。en 仅测英文操作，zh 仅测中文和编辑器切换 |
+| suite | 默认 all。en 仅测英文操作，zh 仅测中文和编辑器切换，actions 单测回车键切换 |
+| gestures | 传 1 时在专用模拟器中临时将合成文本框切到普通模式，追加 6 项滑删、撤销、取消及组合输入边界测试。完整回放共 52 项。 |
 | nine、english | 初始为九键或英文时相应传 1。九键起始会先切回全拼，测试结束再切回九键 |
 | rows | 三行字母中心纵坐标，例如 1562,1698,1834 |
 | r1、r2、r3 | 分别覆盖一行，传入首键中心横坐标、纵坐标、相邻键间距，例如 66,1562,105.4 |

@@ -317,6 +317,8 @@ bool Dictionary::openImage(int fd,int64_t first,int64_t size,const char* private
     size_t length=size+skip;
     void* base=mmap(nullptr,length,PROT_READ,MAP_PRIVATE,fd,first-skip);
     if(base==MAP_FAILED) return false;
+    // Warm up header and hot root trie pages asynchronously during background load.
+    madvise(base, length < 4*1024*1024 ? length : 4*1024*1024, MADV_WILLNEED);
     auto* memory=malloc(sizeof(Image));
     Image* next=memory ? new(memory) Image{} : nullptr;
     IndexCache cache;

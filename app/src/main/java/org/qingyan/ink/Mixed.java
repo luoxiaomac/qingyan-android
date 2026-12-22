@@ -2,67 +2,142 @@
 package org.qingyan.ink;
 
 import java.util.HashMap;
+import java.util.Map;
 
-
-// Small offline codebook. Never feed Latin letters back into the Han decoder.
+// Offline Chinese-English mixed codebook + arbitrary Han prefix/suffix composition.
+// Never feeds Latin letters back into the Han decoder.
 final class Mixed {
     private static final class Book {
-        final HashMap<String,String> terms=new HashMap<>();
-        final java.util.HashSet<String> ambiguous=new java.util.HashSet<>();
+        final HashMap<String, String> digits = new HashMap<>();
+        final HashMap<String, String> terms = new HashMap<>();
+        final java.util.HashSet<String> ambiguous = new java.util.HashSet<>();
     }
-    private static volatile Book active=new Book();
+
+    private static volatile Book active = new Book();
+
     static void load(java.io.InputStream source) throws java.io.IOException {
-        Book book=new Book();
-        English.rows(source,3,row->{
-            book.terms.put(row[0],row[1]);
-            if(row[2].equals("1")) book.ambiguous.add(row[0]);
+        Book book = new Book();
+        English.rows(source, 3, row -> {
+            book.terms.put(row[0], row[1]);
+            String key=row[0];
+            if(key.length()>=4 || " ai ok ui id pr os api usb pdf ppt app git gpt ".contains(" "+key+" ")) {
+                StringBuilder digits=new StringBuilder();
+                for(int i=0;i<key.length();i++) {
+                    int letter=key.charAt(i)-'a';
+                    if(letter<0 || letter>=26) return;
+                    digits.append("22233344455566677778889999".charAt(letter));
+                }
+                book.digits.putIfAbsent(digits.toString(),row[1]);
+            }
+            if (row[2].equals("1")) book.ambiguous.add(row[0]);
         });
-        active=book;
+        active = book;
     }
-    private static final HashMap<String,String> parts=new HashMap<>();
+
+    static boolean exactTerm(String raw) { return active.terms.containsKey(raw); }
+
+    static String[] addNine(String digits,String[] pairs) {
+        String term=active.digits.get(digits);
+        if(term==null) return pairs;
+        for(int i=0;i<pairs.length;i+=2) if(term.equals(pairs[i])) return pairs;
+        int at=Math.min(4,pairs.length);
+        String[] out=java.util.Arrays.copyOf(pairs,Math.min(32,pairs.length+2));
+        System.arraycopy(pairs,at,out,at+2,out.length-at-2);
+        out[at]=term; out[at+1]="";
+        return out;
+    }
+
+    private static final HashMap<String, String> parts = new HashMap<>();
     static {
-        for(String pair:("de的 le了 ma吗 ba吧 ne呢 hao好 shi是 zai在 you有 wo我 ni你 yong用 kai开 "+
-                "mima密码 zhanghao账号 lianjie链接 xiazai下载 gengxin更新 banben版本 wenjian文件 dizhi地址 "+
-                "denglu登录 ruanjian软件 kaifa开发 jiekou接口 wangluo网络 xinhao信号 shouji手机 "+
-                "dakai打开 guanbi关闭 anzhuang安装 ceshi测试 fasheng发生 moxing模型 shuru输入 "+
-                "shenme什么 shishenme是什么 duoshao多少 shiduoshao是多少 keyi可以 zhege这个 "+
-                "fage发个 mingzi名字 shoudao收到 huifu回复 youdian有点 zaima在吗 meiwenti没问题 "+
-                "bangwo帮我 fanyi翻译 shipin视频 tupian图片 jiaocheng教程 zhanghu账户 gongju工具 wendang文档").split(" ")) {
-            int i=0;
-            while(i<pair.length() && pair.charAt(i)<128) i++;
-            if(i<pair.length()) parts.put(pair.substring(0,i),pair.substring(i));
+        for (String pair : ("de的 le了 ma吗 ba吧 ne呢 hao好 shi是 zai在 you有 wo我 ni你 yong用 kai开 " +
+                "mima密码 zhanghao账号 lianjie链接 xiazai下载 gengxin更新 banben版本 wenjian文件 dizhi地址 " +
+                "denglu登录 ruanjian软件 kaifa开发 jiekou接口 wangluo网络 xinhao信号 shouji手机 " +
+                "dakai打开 guanbi关闭 anzhuang安装 ceshi测试 fasheng发生 moxing模型 shuru输入 " +
+                "shenme什么 shishenme是什么 duoshao多少 shiduoshao是多少 keyi可以 zhege这个 " +
+                "fage发个 mingzi名字 shoudao收到 huifu回复 youdian有点 zaima在吗 meiwenti没问题 " +
+                "bangwo帮我 fanyi翻译 shipin视频 tupian图片 jiaocheng教程 zhanghu账户 gongju工具 wendang文档 " +
+                "kanxia看下 xie写 gei给 geini给你 lianshang连上 xiuge修个 zhuangge装个 kaile开了 " +
+                "zhuang装 gai改 xiu修 kan看 fa发 chuan传 shezhi设置 peizhi配置 bushu部署").split(" ")) {
+            int i = 0;
+            while (i < pair.length() && pair.charAt(i) < 128) i++;
+            if (i < pair.length()) parts.put(pair.substring(0, i), pair.substring(i));
         }
     }
-    static String[] add(String raw,String[] pairs) {
-        if(raw.length()<2 || raw.length()>36) return pairs;
-        Book book=active;
-        HashMap<String,String> terms=book.terms;
-        String word=terms.get(raw);
-        boolean ambiguous=word!=null && (book.ambiguous.contains(raw) ||
-                (pairs.length>1 && raw.equals(pairs[1].replace("'",""))));
-        if(word==null) {
-            for(int i=0;i+2<=raw.length() && word==null;i++) {
-                String before=i==0?"":parts.get(raw.substring(0,i));
-                if(before==null) continue;
-                for(int j=Math.min(i+13,raw.length());j>=i+2;j--) {
-                    String term=terms.get(raw.substring(i,j));
-                    if(term==null) continue;
-                    String after=j==raw.length()?"":parts.get(raw.substring(j));
-                    if(after!=null) {
-                        word=before+term+after;
-                        ambiguous=book.ambiguous.contains(raw.substring(i,j));
+
+    private static String resolveHan(java.util.function.Function<String, String> lookup, String py) {
+        if (py.isEmpty()) return "";
+        String fast = parts.get(py);
+        if (fast != null) return fast;
+        if (lookup == null || py.length() < 2 || py.length() > 14) return null;
+        return lookup.apply(py);
+    }
+
+    static String[] add(String raw, String[] pairs) {
+        return add(null, raw, pairs);
+    }
+
+    static String[] add(java.util.function.Function<String, String> lookup, String raw, String[] pairs) {
+        if (raw.length() < 2 || raw.length() > 36) return pairs;
+        Book book = active;
+        HashMap<String, String> terms = book.terms;
+        String word = terms.get(raw);
+        boolean fullHan = pairs.length > 1 && raw.equals(pairs[1].replace("'", ""));
+        boolean ambiguous = word != null && (book.ambiguous.contains(raw) || fullHan);
+
+        // 1. Chinese prefix + English term + Chinese suffix (using fast parts + Session Trie lookup)
+        if (word == null) {
+            for (int i = 0; i + 2 <= raw.length() && word == null; i++) {
+                String before = null;
+                for (int j = Math.min(i + 15, raw.length()); j >= i + 2; j--) {
+                    String sub = raw.substring(i, j);
+                    String term = terms.get(sub);
+                    if (term == null) continue;
+                    // Avoid splitting short ambiguous English tokens inside pure Chinese words
+                    // unless both sides are known fast parts.
+                    if (sub.length() <= 2 && book.ambiguous.contains(sub) &&
+                            ((i > 0 && !parts.containsKey(raw.substring(0, i))) ||
+                             (j < raw.length() && !parts.containsKey(raw.substring(j))))) continue;
+                    if(before==null) before=resolveHan(lookup,raw.substring(0,i));
+                    if(before==null) break;
+                    String after = resolveHan(lookup, raw.substring(j));
+                    if (after != null) {
+                        word = before + term + after;
+                        ambiguous = book.ambiguous.contains(sub) || fullHan;
                         break;
                     }
                 }
             }
         }
-        if(word==null) return pairs;
-        int at=ambiguous && pairs.length>0 ? 2:0;
-        String[] out=new String[Math.min(32,pairs.length+2)];
-        System.arraycopy(pairs,0,out,0,at);
-        out[at]=word;
-        out[at+1]="";
-        System.arraycopy(pairs,at,out,at+2,out.length-at-2);
+
+        // 2. Prefix completion for English tech/daily terms when raw doesn't parse as full Chinese pinyin
+        if (word == null && raw.length() >= 4) {
+            boolean fullPinyin = pairs.length > 1 && !pairs[1].isEmpty()
+                    && pairs[1].replace("'", "").length() >= raw.length();
+            if (!fullPinyin) {
+                String bestKey = null, bestDisplay = null;
+                for (Map.Entry<String, String> e : terms.entrySet()) {
+                    String k = e.getKey();
+                    if (k.length() > raw.length() && k.startsWith(raw)) {
+                        if (bestKey == null || k.length() < bestKey.length()) {
+                            bestKey = k;
+                            bestDisplay = e.getValue();
+                        }
+                    }
+                }
+                if (bestDisplay != null) {
+                    word = bestDisplay;
+                    ambiguous = pairs.length > 0;
+                }
+            }
+        }
+
+        if (word == null) return pairs;
+        int at = ambiguous && pairs.length > 0 ? 2 : 0;
+        String[] out = new String[Math.min(32, pairs.length + 2)];
+        System.arraycopy(pairs, 0, out, 0, at);
+        out[at] = word;
+        out[at + 1] = "";
+        System.arraycopy(pairs, at, out, at + 2, out.length - at - 2);
         return out;
     }
 }

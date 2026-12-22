@@ -18,6 +18,7 @@ final class Neural {
     private final short[] ids=new short[65536];
     static { System.loadLibrary("ink"); }
     private static native float difference(ByteBuffer data,int[] tokens,boolean follow);
+    private static native int best(ByteBuffer data,int[] prefix,int[] tokens,int[] decScores,int count,int seqLen,float lambda);
     private Neural(byte[] bytes) throws Exception {
         JSONArray vocab=new JSONArray(new JSONObject(new String(bytes,8,74368,StandardCharsets.UTF_8))
                 .getJSONObject("__metadata__").getString("vocab"));
@@ -66,10 +67,66 @@ final class Neural {
         } catch(Exception e) { return false; }
     }
 
-    // Only the first eligible rival gets a turn. Never synthesize candidates
-    // or promote an incomplete spelling, even when a short prefix scores well.
-    String[] rerank(String[] pairs,String previous,String raw,boolean nine) {
+    // Full-sentence N-best rerank fused with QYD decoder scores. Never synthesize
+    // candidates or promote an incomplete spelling, even when a short prefix scores well.
+    String[] rerank(String[] pairs,int[] decScores,String previous,String raw,boolean nine,boolean hasGram) {
         if(pairs.length<4 || !Revision.editable(nine,raw,pairs)) return pairs;
+        if(decScores!=null && decScores.length>=pairs.length/2) {
+            String first=pairs[0];
+            int length=first.length();
+            if(length>=1 && length<=48) {
+                int margin=hasGram ? (nine ? 55 : 45) : 60;
+                int baseScore=decScores[0];
+                int capacity=nine?8:6;
+                int[] origIdx=new int[capacity];
+                int[] candScores=new int[capacity];
+                int[] flat=new int[capacity*length];
+                int count=0;
+                int limit=Math.min(capacity*2,pairs.length);
+                for(int i=0;i+1<limit && count<capacity;i+=2) {
+                    int idx=i/2;
+                    if(idx>0 && baseScore-decScores[idx]>margin) continue;
+                    String cand=pairs[i];
+                    if(cand.length()!=length) continue;
+                    if(idx>0 && !pairs[i+1].equals(pairs[1]) &&
+                            !Revision.editable(nine,raw,new String[]{cand,pairs[i+1]})) continue;
+                    boolean ok=true;
+                    for(int j=0;j<length;j++) {
+                        int tok=ids[cand.charAt(j)];
+                        if(tok==0) { ok=false; break; }
+                        flat[count*length+j]=tok;
+                    }
+                    if(!ok) continue;
+                    origIdx[count]=i;
+                    candScores[count]=decScores[idx];
+                    count++;
+                }
+                if(count>=2 && origIdx[0]==0) {
+                    int preLen=Math.min(4,previous.length());
+                    int[] pre=new int[preLen];
+                    boolean preOk=true;
+                    for(int j=0;j<preLen;j++) {
+                        int tok=ids[previous.charAt(previous.length()-preLen+j)];
+                        if(tok==0) { preOk=false; break; }
+                        pre[j]=tok;
+                    }
+                    int winner=best(weights,preOk?pre:null,flat,candScores,count,length,nine && hasGram ? 1.0f : 0.70f);
+                    if(winner>0 && winner<count) {
+                        int winPos=origIdx[winner];
+                        String[] improved=pairs.clone();
+                        System.arraycopy(pairs,0,improved,2,winPos);
+                        improved[0]=pairs[winPos];
+                        improved[1]=pairs[winPos+1];
+                        return improved;
+                    }
+                }
+                return pairs;
+            }
+        }
+        return rerankPair(pairs,previous,raw,nine);
+    }
+
+    private String[] rerankPair(String[] pairs,String previous,String raw,boolean nine) {
         String first=pairs[0];
         int length=first.length();
         for(int i=2;i+1<Math.min(10,pairs.length);i+=2) {

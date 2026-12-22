@@ -9,13 +9,13 @@
 | 目标 | 入口 | 容易漏掉的事 |
 | --- | --- | --- |
 | 翻译语气与语言 | Cloud.java 的 TONE、LANG、translate，MainActivity.java 的设置，QingyanService.java 的草稿流程 | 保持已有语言下标与用户选项一致。原文按数据处理，保留名字、语气、换行和链接，输出只有译文。 |
-| 外观、键位和工具栏 | Appearance.java、Keyboard.java、KeyArt.java | 检查浅色、深色、横屏、系统底栏和窄屏。图标变小也要保留足够的触控范围。 |
-| 滑动、震动与空格听写 | KeyGrid.java、KeyPulse.java、SpaceHold.java、VoicePanel.java | 选词优先，横滑移光标，长按才开麦，首帧就绪再给提示。测试多指、取消和切换输入框。 |
-| 语音链路 | Microphone.java、SpeechFrames.java、LiveSpeech.java、TencentSentence.java | 保留首帧，取消和切换输入框后丢弃迟到的结果。真实录音与云端测试须由用户授权。 |
-| 中文词和读音 | data/chat.tsv、readings.tsv、keypad.tsv，tools/builtin.py | 一个词的多种读音可共存。别用整句硬编码修一条测试。词库更新先保留原始频次，改读音时指定旧音。 |
-| 英文补全与混输 | data/en_*.tsv、English.java、Mixed.java | 词表按小写键排序，检查中文简拼冲突。补全要点选，空格不代替用户改词。 |
-| 拼音切分与候选 | engine/decoder.cpp、keypad.h、ranking.h、gram.h，app/src/main/cpp/session.cpp | 分开测全拼、九键。比较开关语法模型前后的首选、前五和尾延迟。 |
-| 包导入与构建 | DictionaryStore.java、PackDownload.java、tools/build.py、tools/snapshot.py | 验证、索引和下载放后台。新增源码或资源后检查源码归档白名单。 |
+| 外观、键位、标点栏与配置分享 | Appearance.java、Keyboard.java、KeyArt.java、NineRail.java、Profile.java | 检查浅色、深色、拟态、横屏、系统底栏和窄屏。图标变小也要保留足够的触控范围。导出配置严禁包含密钥或隐私数据。 |
+| 滑动、震动、热区与空格听写 | KeyGrid.java、KeyPulse.java、SpaceHold.java、DeleteDrag.java、TouchCalibrator.java、VoicePanel.java、VoiceOverlay.java | 选词优先，横滑移光标，左滑删词先预选再删，长按才开麦，首帧就绪再给提示。测试多指、取消和切换输入框。 |
+| 语音链路与后处理 | Microphone.java、SpeechFrames.java、LiveSpeech.java、TencentSentence.java、Dictation.java、SpeechText.java | 保留首帧，取消和切换输入框后丢弃迟到的结果。真实录音与云端测试须由用户授权。 |
+| 中文词、读音、学习与表情 | data/chat.tsv、readings.tsv、keypad.tsv，Personal.java、EmojiSuggest.java、RepairPolicy.java，tools/builtin.py | 一个词的多种读音可共存。别用整句硬编码修一条测试。词库更新先保留原始频次，改读音时指定旧音。 |
+| 英文补全与混输 | data/en_*.tsv、English.java、Mixed.java | 词表按小写键排序，检查中文简拼与完整读音冲突。补全要点选，空格不代替用户改词。 |
+| 拼音切分、重排与候选 | engine/decoder.cpp、keypad.h、ranking.h、gram.h、neural.h，app/src/main/cpp/session.cpp，Neural.java | 分开测全拼、九键。比较开关语法模型与 4M 重排前后的首选、前五和尾延迟。 |
+| 包导入与构建 | DictionaryStore.java、PackDownload.java、PackSources.java、tools/build.py、tools/snapshot.py | 验证、索引和下载放后台。新增源码或资源后检查源码归档白名单。 |
 
 ## 可以直接交给 Agent 的任务
 
@@ -30,3 +30,25 @@
 - 改引擎先跑 `python3 tools/build.py sanitize`。通用检查为 `python3 tools/build.py test`、`python3 tests/composition.py`、`python3 tools/build.py apk` 和 `(cd build && shasum -a 256 -c SHA256SUMS)`。环境版本见 [构建说明](GUIDE.md#构建与验证)。
 - 新增项目源码使用 `SPDX-License-Identifier: LicenseRef-MITNC-1.0`。独立数据按其原许可保留声明和来源。发布包里不要混入私有模型、真实用户数据或本地签名文件。
 - 交付时写明改动、实测环境、尚未验证的项目。没有明确授权时不提交、不推送、不安装到用户手机。
+
+## 可分享配置
+
+在「键盘与手感 → 分享与定制」导出 JSON。优先只修改需要的字段，保存为 UTF-8，最多 64 KiB。导入需用户看过预览并确认。示例使用虚构短语。
+
+```json
+{
+  "version": 1,
+  "theme": 5,
+  "height": 100,
+  "symbolSwipe": 0,
+  "colors": {"accent": "#0D8174", "orbTop": "#E9FFF9"},
+  "ninePunctuation": ["，", "。", "！", "？"],
+  "phrases": {"wmdh": "我们待会儿见"},
+  "style": 5,
+  "custom": "保持原意，像朋友聊天一样简短自然。"
+}
+```
+
+- version 必填。主题编号 0–6 对应 Appearance.THEMES，键高 85–125，滑动方式 0–2。颜色键见 Profile.PALETTE，值为 #RRGGBB 或 #AARRGGBB。导入 theme 时不带 colors 或手动换主题会重置自定义颜色。
+- 九键标点 1–9 项，互不重复，每项一至两个标点或符号。短语最多 128 条，编码是 2–32 个小写英文字母或 2–9 组成的 2–32 位数字，内容最多 64 字。提供 colors、phrases 或 ninePunctuation 会替换对应的整组设置。
+- 风格编号见 Cloud.STYLE，仅 5 需要同时给出 custom，最多 2048 字。默认导出不含自定义短语或自定义提示词。请勿索取用户的私密配置或把真实数据写进示例。

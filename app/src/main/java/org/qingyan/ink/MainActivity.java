@@ -35,6 +35,49 @@ public class MainActivity extends Activity {
         if(confirmDialog!=null) { confirmDialog.dismiss(); confirmDialog=null; }
         super.onDestroy();
     }
+    private void profileFile(int request) {
+        boolean export=request!=IMPORT_PROFILE;
+        Intent intent=new Intent(export?Intent.ACTION_CREATE_DOCUMENT:Intent.ACTION_OPEN_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE).setType(export?"application/json":"*/*");
+        if(export) intent.putExtra(Intent.EXTRA_TITLE,"qingyan.json");
+        try { startActivityForResult(intent,request); }
+        catch(android.content.ActivityNotFoundException ignored) {
+            Toast.makeText(this,"当前设备未安装文件选择器",Toast.LENGTH_SHORT).show();
+        }
+    }
+    private void profileResult(int request,Uri uri) {
+        if(uri==null || !"content".equals(uri.getScheme())) return;
+        boolean export=request==EXPORT_PROFILE || request==EXPORT_PROFILE_TEXT;
+        boolean include=request==EXPORT_PROFILE_TEXT;
+        new Thread(()->{
+            try {
+                if(export) {
+                    byte[] data=Profile.export(Cloud.prefs(this),include).getBytes("UTF-8");
+                    try(java.io.OutputStream out=getContentResolver().openOutputStream(uri,"wt")) { out.write(data); }
+                    runOnUiThread(()->Toast.makeText(this,"已导出配置",0).show());
+                } else {
+                    Profile profile;
+                    try(java.io.InputStream in=getContentResolver().openInputStream(uri)) { profile=Profile.read(in); }
+                    String preview=profile.preview();
+                    runOnUiThread(()->{
+                        if(isFinishing() || isDestroyed()) return;
+                        if(confirmDialog!=null) confirmDialog.dismiss();
+                        confirmDialog=new AlertDialog.Builder(this).setTitle("应用以下配置？")
+                            .setMessage("仅更改列出的设置。短语和配色按整组替换，请确认自定义提示词可信。\n\n"+preview)
+                            .setNegativeButton("取消",null).setPositiveButton("应用",(d,w)->{
+                                try { profile.apply(Cloud.prefs(this)); recreate(); }
+                                catch(Exception ignored) { Toast.makeText(this,"配置未应用",0).show(); }
+                            }).create();
+                        confirmDialog.setOnDismissListener(d->{ if(confirmDialog==d) confirmDialog=null; });
+                        confirmDialog.show();
+                    });
+                }
+            } catch(Exception ignored) {
+                runOnUiThread(()->Toast.makeText(this,export?"无法保存配置":"请检查配置格式与大小（最多 64 KB）",0).show());
+            }
+        },"ink-profile").start();
+    }
+    private static final int IMPORT_PROFILE=16,EXPORT_PROFILE=17,EXPORT_PROFILE_TEXT=18;
     private static final int PICK_PACK = 4, PICK_NEURAL=15;
     private TextView neuralAction;
     private void changeNeural(Uri uri) {
@@ -181,6 +224,10 @@ public class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request,result,data);
+        if(request==IMPORT_PROFILE || request==EXPORT_PROFILE || request==EXPORT_PROFILE_TEXT) {
+            if(result==RESULT_OK && data!=null) profileResult(request,data.getData());
+            return;
+        }
         if(section!=PACKS) return;
         if(request==PICK_NEURAL && result==RESULT_OK && data!=null && data.getData()!=null &&
                 "content".equals(data.getData().getScheme())) { changeNeural(data.getData()); return; }
@@ -274,12 +321,12 @@ public class MainActivity extends Activity {
     private LinearLayout card(LinearLayout body,String title) {
         LinearLayout section=new LinearLayout(this);
         section.setOrientation(LinearLayout.VERTICAL);
-        section.setBackground(shape(cardColor,20));
+        section.setBackground(bordered(cardColor,20,lineColor,1));
         section.setPadding(dp(18),dp(18),dp(18),dp(18));
         TextView head=label(title,17,textColor,true);
         head.setPadding(0,0,0,dp(6));
         section.addView(head);
-        body.addView(new View(this),1,dp(16));
+        body.addView(new View(this),1,dp(14));
         body.addView(section);
         return section;
     }
@@ -293,7 +340,6 @@ public class MainActivity extends Activity {
         boolean systemDark=(getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
                 == android.content.res.Configuration.UI_MODE_NIGHT_YES;
         int[] selected={Appearance.theme(p)};
-        LinearLayout row=new LinearLayout(this);
         TextView system=action("跟随系统",false,v->{});
         View[] cards=new View[Appearance.THEMES.length];
         cards[0]=system;
@@ -301,52 +347,64 @@ public class MainActivity extends Activity {
             for(int i=0;i<cards.length;i++) {
                 boolean active=i==selected[0];
                 cards[i].setSelected(active);
-                cards[i].setBackground(bordered(active?tintColor:fieldColor,13,
+                cards[i].setBackground(bordered(active?tintColor:fieldColor,15,
                         active?accentColor:lineColor,active?2:1));
             }
             system.setText(selected[0]==0?"跟随系统   ✓":"跟随系统");
         };
-        for(int i=0;i<cards.length;i++) {
+        LinearLayout row=null;
+        for(int i=1;i<cards.length;i++) {
             final int id=i;
-            if(i>0) {
-                Appearance colors=Appearance.preview(i,systemDark);
-                LinearLayout item=new LinearLayout(this);
-                item.setOrientation(LinearLayout.VERTICAL);
-                item.setGravity(Gravity.CENTER);
-                item.setPadding(dp(5),dp(9),dp(5),dp(7));
-                LinearLayout swatch=new LinearLayout(this);
-                swatch.setOrientation(LinearLayout.VERTICAL);
-                swatch.setBackground(shape(colors.surface,7));
-                swatch.setPadding(dp(3),dp(4),dp(3),dp(4));
-                for(int y=0;y<2;y++) {
-                    LinearLayout keys=new LinearLayout(this);
-                    for(int x=0;x<(y==0?4:3);x++) {
-                        View key=new View(this);
-                        key.setBackground(shape(y==0 || x==1?colors.paper:x==0?colors.control:colors.confirm,2));
-                        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-1,y==1 && x==1?2:1);
-                        lp.setMargins(dp(1),dp(1),dp(1),dp(1));
-                        keys.addView(key,lp);
-                    }
-                    swatch.addView(keys,-1,dp(13));
-                }
-                item.addView(swatch,-1,-2);
-                TextView caption=label(Appearance.THEMES[i],12,textColor,true);
-                caption.setGravity(Gravity.CENTER);
-                caption.setPadding(0,dp(6),0,0);
-                item.addView(caption,-1,-2);
-                cards[i]=item;
-                LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-1,1);
-                if(i>1) lp.leftMargin=dp(5);
-                row.addView(item,lp);
+            if((i-1)%3==0) {
+                row=new LinearLayout(this);
+                LinearLayout.LayoutParams rlp=new LinearLayout.LayoutParams(-1,-2);
+                if(i>1) rlp.topMargin=dp(8);
+                appearance.addView(row,rlp);
             }
-            cards[i].setOnClickListener(v->{
+            Appearance colors=Appearance.preview(i,systemDark);
+            LinearLayout item=new LinearLayout(this);
+            item.setOrientation(LinearLayout.VERTICAL);
+            item.setGravity(Gravity.CENTER);
+            item.setPadding(dp(7),dp(9),dp(7),dp(8));
+            LinearLayout swatch=new LinearLayout(this);
+            swatch.setOrientation(LinearLayout.VERTICAL);
+            swatch.setBackground(bordered(colors.surface,9,colors.neumorphic?colors.rim:colors.divider,1));
+            swatch.setPadding(dp(4),dp(5),dp(4),dp(5));
+            for(int y=0;y<2;y++) {
+                LinearLayout keys=new LinearLayout(this);
+                for(int x=0;x<(y==0?4:3);x++) {
+                    View key=new View(this);
+                    int fill=y==0 || x==1?colors.paper:x==0?colors.control:colors.confirm;
+                    key.setBackground(colors.neumorphic
+                            ? bordered(fill,4,colors.rim,1)
+                            : shape(fill,3));
+                    LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-1,y==1 && x==1?2.2f:1);
+                    lp.setMargins(dp(1),dp(1),dp(1),dp(1));
+                    keys.addView(key,lp);
+                }
+                swatch.addView(keys,-1,dp(14));
+            }
+            item.addView(swatch,-1,-2);
+            TextView caption=label(Appearance.THEMES[i],12,textColor,true);
+            caption.setGravity(Gravity.CENTER);
+            caption.setPadding(0,dp(6),0,0);
+            item.addView(caption,-1,-2);
+            cards[i]=item;
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-1,1);
+            if((i-1)%3>0) lp.leftMargin=dp(7);
+            row.addView(item,lp);
+            item.setOnClickListener(v->{
                 selected[0]=id;
-                p.edit().putInt("theme",id).apply();
+                p.edit().putInt("theme",id).remove("palette").apply();
                 refresh.run();
             });
         }
-        appearance.addView(row,-1,-2);
-        appearance.addView(new View(this),1,dp(8));
+        system.setOnClickListener(v->{
+            selected[0]=0;
+            p.edit().putInt("theme",0).remove("palette").apply();
+            refresh.run();
+        });
+        appearance.addView(new View(this),1,dp(10));
         appearance.addView(system,-1,dp(44));
         refresh.run();
     }
@@ -360,13 +418,24 @@ public class MainActivity extends Activity {
             LinearLayout.LayoutParams btnLp=new LinearLayout.LayoutParams(-1,dp(46));
             btnLp.topMargin=dp(8);
             appearance.addView(action("自定义工具栏",false,v->Appearance.customize(this).show()),btnLp);
-            appearance=card(body,"触感与高度");
-            Spinner vibration=options(appearance,new String[]{"震动 · 关闭","震动 · 系统","震动 · 厚重"},p.getInt("pulse",2));
-            select(vibration,i -> p.edit().putInt("pulse",i).apply());
+            appearance=card(body,"键盘布局与触感");
+            boolean isNine=p.contains("nine")?p.getBoolean("nine",false)
+                    :getSharedPreferences("layout",MODE_PRIVATE).getBoolean("nine",false);
+            Spinner layoutPick=preference(appearance,"拼音键盘",new String[]{"全拼 · 26 键","九键 · T9"},isNine?1:0);
+            select(layoutPick,i->{
+                boolean want=i==1;
+                p.edit().putBoolean("nine",want).apply();
+                getSharedPreferences("layout",MODE_PRIVATE).edit().putBoolean("nine",want).apply();
+            });
+            Spinner vibration=options(appearance,KeyPulse.LABELS,KeyPulse.level(p));
+            select(vibration,i -> p.edit().putInt("pulse",i).putBoolean("pulseV2",true).apply());
             if(android.os.Build.VERSION.SDK_INT>=35)
                 appearance.addView(label("震动需同时在系统中开启。",13,subtleColor,false));
             toggle(appearance,"九键回弹动画","motion",true);
             toggle(appearance,"按键预览气泡","bubble",true);
+            Spinner swipe=options(appearance,new String[]{"上滑输入上标","下滑输入上标","关闭滑动上标"},
+                    p.getInt("symbolSwipe",0));
+            select(swipe,i->p.edit().putInt("symbolSwipe",i).apply());
             TextView size=label("",14,subtleColor,false);
             size.setPadding(0,dp(10),0,0);
             appearance.addView(size);
@@ -401,19 +470,38 @@ public class MainActivity extends Activity {
                 speedWrap.setVisibility(on?View.VISIBLE:View.GONE);
             });
             note(appearance,"连打时会稍等一下，震动后再说话。");
+            LinearLayout profiles=card(body,"分享与定制");
+            note(profiles,"用 JSON 调整配色、键高、九键标点和翻译风格。密钥、热词、剪贴板和学习记录不导出。");
+            LinearLayout pair=new LinearLayout(this);
+            LinearLayout.LayoutParams pairLp=new LinearLayout.LayoutParams(-1,dp(48));
+            pairLp.topMargin=dp(10);
+            profiles.addView(pair,pairLp);
+            pair.addView(action("导入配置",false,v->profileFile(IMPORT_PROFILE)),new LinearLayout.LayoutParams(0,-1,1));
+            pair.addView(new View(this),dp(10),1);
+            pair.addView(action("导出配置",false,v->new AlertDialog.Builder(this)
+                    .setTitle("包含自己写的文字吗？")
+                    .setMessage("分享给他人时建议仅导出外观和预设风格。自定义短语与提示词可能含有个人信息。")
+                    .setPositiveButton("仅预设", (d,w)->profileFile(EXPORT_PROFILE))
+                    .setNeutralButton("包含短语与提示词",(d,w)->profileFile(EXPORT_PROFILE_TEXT))
+                    .setNegativeButton("取消",null).show()),new LinearLayout.LayoutParams(0,-1,1));
             return;
         }
         toggle(appearance,"验证码提示","codes",true);
+        toggle(appearance,"提取链接、手机号和快递单号","smartClip",false);
+        note(appearance,"仅在本机识别一分钟内复制的内容，可单独粘贴或粘贴全文。");
         toggle(appearance,"剪贴板历史","clips",false);
         note(appearance,"键盘打开时保留最近 12 条，关闭即清空。跳过已识别的验证码和敏感内容。");
         appearance=card(body,"拼音与联想");
+        toggle(appearance,"Emoji 联想","emojiSuggest",true);
+        toggle(appearance,"颜文字表情联想","emoticonSuggest",true);
+        note(appearance,"输入常用词或在选词后自动联想 Emoji 和颜文字，可分别关闭。");
         toggle(appearance,"全拼模糊音","fuzzy",false);
         toggle(appearance,"本机选词学习与联想","learn",true);
         note(appearance,"重复点选的短词只记在本机。密码和无痕输入不学习。");
         appearance.addView(new View(this),1,dp(16));
         TextView wipe=action("清空选词记录",false,v->{
             new AlertDialog.Builder(this).setTitle("清空选词记录？").setMessage("清空后无法恢复。")
-                .setNegativeButton("取消",null).setPositiveButton("清空",(dialog,n)->p.edit().remove("personal").apply()).show();
+                .setNegativeButton("取消",null).setPositiveButton("清空",(dialog,n)->p.edit().remove("personal").remove("touchBias").apply()).show();
         });
         wipe.setTextColor((night?0xffffa69d:0xffaa5049));
         wipe.setBackground(shape((night?0xff422e2c:0xfffcf1ef),14));
@@ -485,6 +573,11 @@ public class MainActivity extends Activity {
             (e==token ? card:more).addView(e,fp);
         }
         LinearLayout settings=card(body,speech?"语音偏好":"翻译偏好");
+        if(speech) {
+            toggle(settings,"精简独立的语气词","speechClean",false);
+            toggle(settings,"中文停顿与句末补标点","speechPunctuation",false);
+            note(settings,"默认保留原话。上屏后 3 秒内可撤回、切换标点或精简。");
+        }
         TextView details=action("接口与模型",false,v->{});
         card.addView(new View(this),1,dp(8));
         card.addView(details,-1,dp(46));
@@ -579,6 +672,7 @@ public class MainActivity extends Activity {
             auto.setOnCheckedChangeListener((v,on)->{describe.run();});
             custom.setSingleLine(false);
             custom.setMaxLines(4);
+            custom.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(2048)});
             custom.setText(p.getString("custom",""));
             custom.setVisibility(style.getSelectedItemPosition()==5?View.VISIBLE:View.GONE);
             settings.addView(custom,settings.indexOfChild(auto),new LinearLayout.LayoutParams(-1,dp(92)));

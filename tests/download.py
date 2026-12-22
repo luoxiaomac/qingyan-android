@@ -17,8 +17,11 @@ with tempfile.TemporaryDirectory() as folder:
                     "app/src/main/java/org/qingyan/ink/ErrorText.java",
                     "app/src/main/java/org/qingyan/ink/Personal.java",
                     "tests/ToolsTest.java","app/src/main/java/org/qingyan/ink/Dictation.java","tests/SocketTest.java","app/src/main/java/org/qingyan/ink/SpeechSocket.java","app/src/main/java/org/qingyan/ink/CodeHint.java",
+                    "app/src/main/java/org/qingyan/ink/RepairPolicy.java",
                     "app/src/main/java/org/qingyan/ink/Mixed.java","app/src/main/java/org/qingyan/ink/English.java",
                     "app/src/main/java/org/qingyan/ink/SpaceHold.java",
+                    "app/src/main/java/org/qingyan/ink/EmojiSuggest.java",
+                    "app/src/main/java/org/qingyan/ink/SpeechText.java",
                     "app/src/main/java/org/qingyan/ink/Clips.java",
                     "app/src/main/java/org/qingyan/ink/PackDownload.java"], cwd=root, check=True)
     subprocess.run(["java", "-ea", "-cp", folder, "org.qingyan.ink.DownloadTest", key,

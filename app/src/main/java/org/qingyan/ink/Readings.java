@@ -9,6 +9,29 @@ final class Readings {
     private final ArrayList<String> alternatives = new ArrayList<>(15);
     private String pinned, digits;
     private Session active;
+    private String[] rail;
+    // Derive the visible order once from the synchronous result. Background
+    // model refinement must not move a syllable just as a thumb lands on it.
+    String[] rail() {
+        if(rail!=null) return rail;
+        if(active==null || digits==null) return null;
+        String[] choices=active.nextSyllables();
+        if(choices==null || choices.length<2) return rail=choices;
+        String prefix=pinned==null?"":pinned+"'";
+        int next=0;
+        for(String reading:alternatives) {
+            if(!reading.startsWith(prefix)) continue;
+            int at=prefix.length(),end=reading.indexOf(39,at);
+            String sound=reading.substring(at,end<0?reading.length():end);
+            for(int i=next;i<choices.length;i++) if(sound.equals(choices[i])) {
+                System.arraycopy(choices,next,choices,next+1,i-next);
+                choices[next++]=sound;
+                break;
+            }
+            if(next>=2) break;
+        }
+        return rail=choices;
+    }
 
     private static boolean matches(String reading, String digits, boolean exact) {
         int p = 0;
@@ -20,6 +43,12 @@ final class Readings {
         return !exact || p == digits.length();
     }
 
+    static String[] positions(String raw,String reading) {
+        if(raw.indexOf(39)>=0 || reading.indexOf(39)<0 ||
+                !reading.matches("[a-z]+('[a-z]+)+") || !matches(reading,raw,true)) return null;
+        return reading.split("'");
+    }
+
     private String previous() {
         int cut = pinned.lastIndexOf(39);
         return cut < 0 ? null : pinned.substring(0, cut);
@@ -27,6 +56,7 @@ final class Readings {
 
     String[] update(boolean nine, String raw, Session session) {
         alternatives.clear();
+        rail=null;
         active = session;
         if (!nine || raw.isEmpty()) {
             pinned = digits = null;

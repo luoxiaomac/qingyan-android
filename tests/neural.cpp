@@ -38,5 +38,19 @@ int main(int argc,char** argv) {
     }
     int bad[]={2,4,5,6,8192};
     assert(net.pairDelta(bad,4)==0 && net.pairDelta(bad,5)==0 && net.pairDelta(bad,10)==0);
+    // Full-sentence N-best rerank safety & consistency checks.
+    int candTokens[]={4,55,248,  4,55,1376};
+    int equalScores[]={100,100};
+    int bestA=net.rerank(nullptr,0,candTokens,equalScores,2,3,0.7f);
+    assert(bestA==0); // delta(2,4,55,248,1376) == -4.3895 < 0, so first candidate wins.
+    int swappedTokens[]={4,55,1376,  4,55,248};
+    int bestB=net.rerank(nullptr,0,swappedTokens,equalScores,2,3,0.7f);
+    assert(bestB==1); // reversed order must promote index 1.
+    int strongLead[]={200,100};
+    assert(net.rerank(nullptr,0,swappedTokens,strongLead,2,3,0.7f)==0); // strong decoder lead protects rank 0.
+    int oobTokens[]={4,55,8192,  4,55,248};
+    assert(net.rerank(nullptr,0,oobTokens,equalScores,2,3,0.7f)==0);
+    assert(net.rerank(nullptr,0,candTokens,equalScores,1,3,0.7f)==0);
+    assert(net.rerank(nullptr,0,candTokens,equalScores,9,3,0.7f)==0);
     free(bytes);
 }

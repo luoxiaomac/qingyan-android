@@ -47,14 +47,29 @@ final class Session implements AutoCloseable {
         finally { lock.readLock().unlock(); }
     }
     private static native void release(long handle);
-    private static native String[] decode(long handle, boolean digits, String raw, String pinned, boolean contextual,long history);
+    private static native String[] decode(long handle, boolean digits, String raw, String pinned, boolean contextual,long history,int[] scores);
 
     private static native String[] syllables(long handle,boolean segmentOnly);
     private static native String[] repair(long handle,String raw,String edges,boolean fuzzy);
+    private static native String[] repairSentence(long handle,boolean digits,String raw,String edges,int[] deltas);
     String[] alternative(String raw,String edges,boolean fuzzy) {
         lock.readLock().lock();
         try { return handle==0 ? null : repair(handle,raw,edges,fuzzy); }
         finally { lock.readLock().unlock(); }
+    }
+    String[] repairSentence(boolean digits,String raw,String edges,int[] deltas) {
+        lock.readLock().lock();
+        try { return handle==0 ? null : repairSentence(handle,digits,raw,edges,deltas); }
+        finally { lock.readLock().unlock(); }
+    }
+    String lookupTop(boolean digits,String raw) {
+        lock.readLock().lock();
+        try {
+            if(handle==0) return null;
+            String[] list=lookup(handle,digits,raw);
+            // lookup returns one BMP character followed by its reading.
+            return list!=null && list.length>0 ? list[0].substring(0,1) : null;
+        } finally { lock.readLock().unlock(); }
     }
     private static native String[] lookup(long handle,boolean digits,String raw);
     String[] variants(boolean digits,String raw) {
@@ -84,6 +99,7 @@ final class Session implements AutoCloseable {
         final String raw, pinned;
         final long history;
         volatile String[] completed;
+        volatile int[] scores;
         Request(boolean digits,String raw,String pinned,long history) {
             this.digits=digits;
             this.raw=raw;
@@ -96,7 +112,9 @@ final class Session implements AutoCloseable {
     private volatile long handle;
     private long context;
     private Request request;
+    private int[] latestScores=new int[0];
     Request request() { return request; }
+    int[] scores() { return latestScores; }
     void context(String prefix,String edited) {
         context=0;
         if(!model) return;
@@ -111,15 +129,22 @@ final class Session implements AutoCloseable {
     }
     String[] rank(Request r) {
         lock.readLock().lock();
-        try { return handle==0 ? null : decode(handle,r.digits,r.raw,r.pinned,true,r.history); }
-        finally { lock.readLock().unlock(); }
+        try {
+            if(handle==0) return null;
+            int[] values=new int[16];
+            String[] items=decode(handle,r.digits,r.raw,r.pinned,true,r.history,values);
+            r.scores=items==null ? null : java.util.Arrays.copyOf(values,items.length/2);
+            return items;
+        } finally { lock.readLock().unlock(); }
     }
     String[] suggest(boolean digits, String raw, String pinned) {
         request=model && !raw.isEmpty() ? new Request(digits,raw,pinned,context) : null;
         context=0;
         lock.readLock().lock();
         try {
-            String[] items = handle==0 ? null : decode(handle, digits, raw, pinned,false,0);
+            int[] values=new int[16];
+            String[] items = handle==0 ? null : decode(handle, digits, raw, pinned,false,0,values);
+            latestScores=items==null ? new int[0] : java.util.Arrays.copyOf(values,items.length/2);
             return items == null ? new String[0] : items;
         } finally { lock.readLock().unlock(); }
     }

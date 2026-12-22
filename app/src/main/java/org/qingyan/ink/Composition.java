@@ -9,7 +9,9 @@ final class Composition {
     static final int LIMIT = 128;
     private final StringBuilder keys = new StringBuilder(LIMIT);
     private final StringBuilder edges=new StringBuilder(LIMIT);
+    private final int[] deltas=new int[LIMIT];
     String hints() { return edges.toString(); }
+    int[] deltas() { return java.util.Arrays.copyOf(deltas,keys.length()); }
     private final ArrayDeque<Selection> history = new ArrayDeque<>();
     final Readings readings = new Readings();
     private final Revision revision = new Revision();
@@ -45,12 +47,16 @@ final class Composition {
         latest=null;
         if(moving()) readings.restore(null);
     }
-    boolean append(char key) { return append(key,(char)0); }
-    boolean append(char key,char adjacent) {
+    boolean append(char key) { return append(key,(char)0,0); }
+    boolean append(char key,char adjacent) { return append(key,adjacent,0); }
+    boolean append(char key,char adjacent,int deltaMs) {
         if(keys.length()>=LIMIT) return false;
         if(key==39 && (caret==start || keys.charAt(caret-1)==39 ||
                 (moving() && keys.charAt(caret)==39))) return false;
         edited();
+        int len=keys.length();
+        if(caret<len) System.arraycopy(deltas,caret,deltas,caret+1,len-caret);
+        deltas[caret]=deltaMs;
         edges.insert(caret,adjacent);
         keys.insert(caret++,key);
         return true;
@@ -136,10 +142,14 @@ final class Composition {
             edited();
             keys.deleteCharAt(--caret);
             edges.deleteCharAt(caret);
+            if(caret<keys.length()) System.arraycopy(deltas,caret+1,deltas,caret,keys.length()-caret);
             // Delete a stranded delimiter with its last key, never leave an
             // empty first syllable or two apostrophes beside one another.
             if(caret<length() && keys.charAt(caret)==39 &&
-                    (caret==start || keys.charAt(caret-1)==39)) { keys.deleteCharAt(caret); edges.deleteCharAt(caret); }
+                    (caret==start || keys.charAt(caret-1)==39)) {
+                keys.deleteCharAt(caret); edges.deleteCharAt(caret);
+                if(caret<keys.length()) System.arraycopy(deltas,caret+1,deltas,caret,keys.length()-caret);
+            }
             if(caret==start && caret==length() && !history.isEmpty()) undoSelection();
         }
     }

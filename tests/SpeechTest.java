@@ -11,8 +11,10 @@ public class SpeechTest {
         new Random(27).nextBytes(source);
         SpeechFrames audio=new SpeechFrames();
         ByteArrayOutputStream sent=new ByteArrayOutputStream();
-        for(int pos=0;pos<length;pos+=640) {
-            audio.write(source,pos,Math.min(640,length-pos));
+        for(int pos=0;pos<length;) {
+            int n=Math.min(pos<640?320:640,length-pos);
+            audio.write(source,pos,n);
+            pos+=n;
             if(audio.size()>=confirmAt) audio.drain(frame->{
                 assert frame.length==1280;
                 sent.write(frame,0,frame.length);

@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: LicenseRef-MITNC-1.0
 set -eu
 cd "$(dirname "$0")"
 export JAVA_HOME="$(/usr/libexec/java_home -v 21)"

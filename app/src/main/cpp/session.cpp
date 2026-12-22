@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-MITNC-1.0
 #include <jni.h>
+#include <atomic>
 #include <new>
 #include <stdlib.h>
 #include "decoder.h"
@@ -30,8 +31,11 @@ struct Local {
     // Model searches may fault on cold storage. They have independent frames
     // and run on the serial ranking worker. Only immutable dictionary data is shared.
     Decoder* background=nullptr;
+    Decoder* repairProbe=nullptr;
+    std::atomic_flag repairBusy=ATOMIC_FLAG_INIT;
     ~Local() {
         if(background) { background->~Decoder(); free(background); }
+        if(repairProbe) { repairProbe->~Decoder(); free(repairProbe); }
     }
     explicit Local(bool external): decoder(Layout::Letters,nullptr,external ? custom : builtin()) {}
 };
@@ -154,7 +158,7 @@ Java_org_qingyan_ink_Session_release(JNIEnv*, jclass, jlong handle) {
 
 extern "C" JNIEXPORT jobjectArray JNICALL
 Java_org_qingyan_ink_Session_decode(JNIEnv* env, jclass, jlong handle, jboolean digits, jstring raw, jstring pinned,
-                                    jboolean contextual, jlong seed) {
+                                    jboolean contextual, jlong seed, jintArray scores) {
     auto* session = contextual && handle ? reinterpret_cast<Local*>(handle)->background : get(handle);
     if (!session || !raw || !session->words.ready()) return nullptr;
     const char* code = env->GetStringUTFChars(raw, nullptr);
@@ -166,6 +170,11 @@ Java_org_qingyan_ink_Session_decode(JNIEnv* env, jclass, jlong handle, jboolean 
     if (!ok) return nullptr;
     Results output;
     session->suggest(output);
+    if (scores && env->GetArrayLength(scores) >= output.count) {
+        jint values[kChoices];
+        for (int i = 0; i < output.count; ++i) values[i] = output.items[i].score;
+        env->SetIntArrayRegion(scores, 0, output.count, values);
+    }
     return candidates(env,output);
 }
 
@@ -253,6 +262,17 @@ Java_org_qingyan_ink_Session_segments(JNIEnv* env,jclass,jlong handle,jint offse
     return list;
 }
 
+// QWERTY physical adjacency table for fast neighbor-graze filtering.
+static bool qwertyNeighbor(char a, char b) {
+    if(a<'a'||a>'z'||b<'a'||b>'z'||a==b) return false;
+    static const char* const kAdj[26]={
+        "qwsz","vghn","xdfv","serfcx","wsdr","drtgvc","ftyhbv","gyujnb",
+        "ujko","huikmn","jiolm","kop","njk","bhjm","iklp","ol",
+        "wa","edft","awedxz","rfgy","yhji","cfgb","qase","zsdc","tghu","asx"
+    };
+    return strchr(kAdj[a-'a'], b)!=nullptr;
+}
+
 // Bounded full-keyboard fallback. This never touches the model or advances
 // either decoder. Return a separate alternative, preserving the literal parse.
 extern "C" JNIEXPORT jobjectArray JNICALL
@@ -267,9 +287,13 @@ Java_org_qingyan_ink_Session_repair(JNIEnv* env,jclass,jlong handle,jstring raw,
     bool digits=keys[0]>='2' && keys[0]<='9';
     auto valid=[digits](jchar ch){ return digits ? ch>='2' && ch<='9' : ch>='a' && ch<='z'; };
     bool touched=false;
+    int edgePos[16], edgeCount=0;
     for(int i=0;i<size;i++) {
         if(!valid(keys[i])) return nullptr;
-        touched |= valid(nearby[i]);
+        if(valid(nearby[i]) && nearby[i]!=keys[i]) {
+            touched=true;
+            if(edgeCount<6) edgePos[edgeCount++]=i;
+        }
     }
     if(digits && !touched) return nullptr;
     const Dictionary& words=decoder->words;
@@ -286,6 +310,10 @@ Java_org_qingyan_ink_Session_repair(JNIEnv* env,jclass,jlong handle,jstring raw,
             if(w.count>1 && w.weight+bonus>high) { high=w.weight+bonus; best=id; }
         }
     };
+    unsigned rawNode=0;
+    for(int i=0;i<size;i++) { rawNode=trie.step(rawNode,char(keys[i])); if(!rawNode) break; }
+    bool rawExact=rawNode && trie.nodes[rawNode].exact>0;
+
     unsigned prefix=0;
     for(int i=0;i<size;i++) {
         char c=char(keys[i]);
@@ -297,6 +325,13 @@ Java_org_qingyan_ink_Session_repair(JNIEnv* env,jclass,jlong handle,jstring raw,
             if(other) finish(trie.step(other,c),i+2,3);
         }
         if(!digits && i && keys[i]==keys[i-1]) finish(prefix,i+1,5);
+        // Accidental neighbor graze deletion (e.g. nijhao -> nihao, bnihao -> nihao) when raw is not an exact word.
+        if(!digits && !rawExact && size>=5 &&
+                ((i>0 && qwertyNeighbor(c,char(keys[i-1]))) ||
+                 (i+1<size && qwertyNeighbor(c,char(keys[i+1]))))) {
+            if(i>0) finish(prefix,i+1,4);
+            else finish(trie.step(0,char(keys[1])),2,4);
+        }
         if(!digits && fuzzy) {
             if(c=='l'||c=='n') finish(trie.step(prefix,c=='n'?'l':'n'),i+1,4);
             if(i && ((c=='h' && strchr("zcs",keys[i-1])) ||
@@ -311,10 +346,245 @@ Java_org_qingyan_ink_Session_repair(JNIEnv* env,jclass,jlong handle,jstring raw,
         prefix=trie.step(prefix,c);
         if(!prefix) break;
     }
+    // Two distinct edge-neighbor substitutions on >=6-key phrases.
+    if(size>=6 && edgeCount>=2) {
+        for(int a=0;a<edgeCount;a++) for(int b=a+1;b<edgeCount;b++) {
+            int p1=edgePos[a], p2=edgePos[b];
+            unsigned node=0;
+            for(int i=0;i<size;i++) {
+                char ch=char(i==p1 ? nearby[p1] : i==p2 ? nearby[p2] : keys[i]);
+                node=trie.step(node,ch);
+                if(!node) break;
+            }
+            if(node) {
+                const Node& n=trie.nodes[node];
+                for(unsigned j=0;j<n.exact && j<4;j++) {
+                    unsigned id=trie.ids[n.ids+j];
+                    Word w=words.entry(id);
+                    if(w.count>1 && w.weight+12>high) { high=w.weight+12; best=id; }
+                }
+            }
+        }
+    }
     if(!high) return nullptr;
     Word w=words.entry(best);
     auto list=env->NewObjectArray(2,strings,nullptr);
     if(!list || !putText<145>(env,list,0,w.text) || !putText<98>(env,list,1,w.reading)) return nullptr;
+    return list;
+}
+
+// Score exact left and right spans once. Explore one inserted letter inside
+// one word, without running a complete decoder for every possible spelling.
+template<class Offer>
+static void missingLetter(const Dictionary& words,const char* base,int size,Offer offer) {
+    const Trie& trie=words.dictionary(Layout::Letters);
+    constexpr int absent=-1000000;
+    int left[25],right[25],span[25],cost[25][25];
+    for(int i=0;i<=size;i++) left[i]=right[i]=absent;
+    left[0]=right[size]=0;
+    auto score=[&](unsigned node) {
+        const Node& n=trie.nodes[node];
+        int best=absent;
+        for(unsigned k=0;k<n.exact && k<4;k++) {
+            const Word w=words.entry(trie.ids[n.ids+k]);
+            if(w.count==1 && w.length==1 && (w.reading[0]=='n' || w.reading[0]=='m')) continue;
+            int value=w.weight-124;
+            if(value>best) best=value;
+        }
+        return best;
+    };
+    for(int i=0;i<size;i++) {
+        unsigned node=0;
+        span[i]=0;
+        for(int j=i;j<size;j++) {
+            node=trie.step(node,base[j]);
+            if(!node) break;
+            span[i]++;
+            int value=cost[i][j+1]=score(node);
+            if(value!=absent && left[i]!=absent && left[i]+value>left[j+1])
+                left[j+1]=left[i]+value;
+        }
+    }
+    if(left[size]!=absent) return;
+    for(int i=size-1;i>=0;i--) for(int j=i+1;j<=i+span[i];j++) {
+        if(cost[i][j]!=absent && right[j]!=absent && cost[i][j]+right[j]>right[i])
+            right[i]=cost[i][j]+right[j];
+    }
+    int best=absent,pos=-1;
+    char letter=0;
+    for(int i=0;i<size;i++) {
+        if(left[i]==absent) continue;
+        unsigned prefix=0;
+        for(int at=i;at<size;at++) {
+            const Node& n=trie.nodes[prefix];
+            if(at) for(unsigned k=n.arcs;k<n.arcs+n.degree;k++) {
+                auto arc=trie.arcs[k];
+                unsigned node=arc.child;
+                for(int j=at;j<=size;j++) {
+                    if(j>i && right[j]!=absent && j-i>=2) {
+                        int gain=score(node);
+                        if(gain!=absent && left[i]+gain+right[j]>best) {
+                            best=left[i]+gain+right[j]; pos=at; letter=arc.symbol;
+                        }
+                    }
+                    if(j==size || !(node=trie.step(node,base[j]))) break;
+                }
+            }
+            prefix=trie.step(prefix,base[at]);
+            if(!prefix) break;
+        }
+    }
+    if(pos<0) return;
+    char buf[25];
+    memcpy(buf,base,pos);
+    buf[pos]=letter;
+    memcpy(buf+pos+1,base+pos,size-pos+1);
+    offer(buf,90);
+}
+
+// Stateless whole-sentence spatial repair using a heap-allocated temporary Decoder.
+// Handles multi-word sentences with 1-2 neighbor edits or fast neighbor grazes.
+extern "C" JNIEXPORT jobjectArray JNICALL
+Java_org_qingyan_ink_Session_repairSentence(JNIEnv* env,jclass,jlong handle,jboolean digits,
+        jstring raw,jstring edges,jintArray deltas) {
+    auto* decoder=get(handle);
+    if(!decoder || !decoder->words.ready() || !raw || !edges) return nullptr;
+    int size=env->GetStringLength(raw);
+    if(size<4 || size>24 || env->GetStringLength(edges)!=size) return nullptr;
+    jchar keys[24], nearby[24];
+    jint dt[24]={};
+    env->GetStringRegion(raw,0,size,keys);
+    env->GetStringRegion(edges,0,size,nearby);
+    if(deltas && env->GetArrayLength(deltas)>=size) env->GetIntArrayRegion(deltas,0,size,dt);
+
+    auto valid=[digits](jchar ch){ return digits ? ch>='2' && ch<='9' : ch>='a' && ch<='z'; };
+    char base[25];
+    int edgePos[24], edgeCount=0;
+    for(int i=0;i<size;i++) {
+        if(!valid(keys[i])) return nullptr;
+        base[i]=char(keys[i]);
+        if(valid(nearby[i]) && nearby[i]!=keys[i] && edgeCount<6) edgePos[edgeCount++]=i;
+    }
+    base[size]=0;
+
+    char cands[8][25];
+    int candPenalty[8];
+    int candCount=0;
+    auto pushCand=[&](const char* s,int penalty) {
+        if(candCount>=8 || !s[0] || strcmp(s,base)==0) return;
+        for(int k=0;k<candCount;k++) if(strcmp(cands[k],s)==0) return;
+        strncpy(cands[candCount],s,24);
+        cands[candCount][24]=0;
+        candPenalty[candCount]=penalty;
+        candCount++;
+    };
+
+    // 1. Fast (<95ms) neighbor graze or duplicate bounce deletion (26-key)
+    if(!digits && size>=5) {
+        for(int i=1;i<size && candCount<3;i++) {
+            bool dup=(base[i]==base[i-1]);
+            // Timing and adjacency must refer to the same pair of taps.
+            bool graze=(dt[i]>0 && dt[i]<95 && qwertyNeighbor(base[i],base[i-1])) ||
+                    (i+1<size && dt[i+1]>0 && dt[i+1]<95 && qwertyNeighbor(base[i],base[i+1]));
+            if(dup || graze) {
+                char buf[25];
+                memcpy(buf,base,i);
+                memcpy(buf+i,base+i+1,size-i);
+                pushCand(buf, dup ? 55 : 75);
+            }
+        }
+    }
+    // 2. Single edge-neighbor substitution
+    for(int e=0;e<edgeCount && candCount<6;e++) {
+        char buf[25];
+        memcpy(buf,base,size+1);
+        buf[edgePos[e]]=char(nearby[edgePos[e]]);
+        pushCand(buf, 40);
+    }
+    // 3. Two edge-neighbor substitutions
+    // Keep the same eight-probe ceiling; an earlier harmless edge touch
+    // should not disqualify a later pair of real slips.
+    int pairs=digits && edgeCount>2 ? 2 : edgeCount;
+    for(int right=1;right<pairs && candCount<8;right++) {
+        for(int left=right-1;left>=0 && candCount<8;left--) {
+            char buf[25];
+            memcpy(buf,base,size+1);
+            buf[edgePos[left]]=char(nearby[edgePos[left]]);
+            buf[edgePos[right]]=char(nearby[edgePos[right]]);
+            pushCand(buf,105);
+        }
+    }
+    if(!digits && size>=6 && size<24 && edgeCount==0)
+        missingLetter(decoder->words,base,size,pushCand);
+    if(candCount==0) return nullptr;
+
+    Layout layout=digits ? Layout::Digits : Layout::Letters;
+    auto* local=reinterpret_cast<Local*>(handle);
+    bool ownBuf=false;
+    bool usingShared=!local->repairBusy.test_and_set(std::memory_order_acquire);
+    Decoder* probe=nullptr;
+    if(usingShared) {
+        if(!local->repairProbe) {
+            void* mem=malloc(sizeof(Decoder));
+            if(mem) local->repairProbe=new (mem) Decoder(layout, nullptr, decoder->words);
+        }
+        probe=local->repairProbe;
+    } else {
+        void* mem=malloc(sizeof(Decoder));
+        if(mem) { probe=new (mem) Decoder(layout, nullptr, decoder->words); ownBuf=true; }
+    }
+    if(!probe) {
+        if(usingShared) local->repairBusy.clear(std::memory_order_release);
+        return nullptr;
+    }
+    probe->clear(layout);
+    Results res;
+    auto isFullParse=[&](const Candidate& cand, const char* input, int len) {
+        if(cand.consumed!=len) return false;
+        static const char kT9[27]="22233344455566677778889999";
+        int p=0;
+        for(const char* s=cand.spelling; *s; ++s) {
+            if(*s=='\'') continue;
+            if(p>=len) return false;
+            if(digits) {
+                if(*s<'a' || *s>'z' || kT9[*s-'a']!=input[p]) return false;
+            } else if(*s!=input[p]) return false;
+            p++;
+        }
+        return p==len;
+    };
+
+    int rawScore=-1000000;
+    bool rawFull=false;
+    if(probe->sync(layout, base, "", 0)) {
+        probe->suggest(res);
+        if(res.count>0) {
+            rawScore=res.items[0].score;
+            rawFull=isFullParse(res.items[0], base, size);
+        }
+    }
+
+    int bestScore=-1000000;
+    Candidate best={};
+    bool found=false;
+    for(int c=0;c<candCount;c++) {
+        int len=int(strlen(cands[c]));
+        if(!probe->sync(layout, cands[c], "", 0)) continue;
+        probe->suggest(res);
+        if(res.count==0 || !isFullParse(res.items[0], cands[c], len)) continue;
+        int adjusted=res.items[0].score - candPenalty[c];
+        bool beats=(!rawFull) || (adjusted > rawScore + 20);
+        if(beats && adjusted > bestScore) {
+            bestScore=adjusted;
+            best=res.items[0];
+            found=true;
+        }
+    }
+    if(ownBuf) { probe->~Decoder(); free(probe); }
+    if(usingShared) local->repairBusy.clear(std::memory_order_release);
+    if(!found) return nullptr;
+    auto list=env->NewObjectArray(2,strings,nullptr);
+    if(!list || !putText<145>(env,list,0,best.text) || !putText<98>(env,list,1,best.spelling)) return nullptr;
     return list;
 }
 
@@ -328,4 +598,23 @@ Java_org_qingyan_ink_Neural_difference(JNIEnv* env,jclass,jobject weights,jintAr
     jint ids[9];
     env->GetIntArrayRegion(tokens,0,n,ids);
     return follow ? NextChar(base).pairDelta(ids,n) : NextChar(base).delta(ids,n);
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_org_qingyan_ink_Neural_best(JNIEnv* env,jclass,jobject weights,jintArray prefix,jintArray tokens,
+                                 jintArray decScores,jint count,jint seqLen,jfloat lambda) {
+    if(!weights || !tokens || !decScores || env->GetDirectBufferCapacity(weights)!=NextChar::bytes) return 0;
+    auto base=env->GetDirectBufferAddress(weights);
+    if(!base || (reinterpret_cast<uintptr_t>(base)&3)) return 0;
+    if(count<2 || count>8 || seqLen<1 || seqLen>48) return 0;
+    int prefixLen=prefix ? env->GetArrayLength(prefix) : 0;
+    if(prefixLen<0 || prefixLen>4) return 0;
+    if(env->GetArrayLength(tokens)<count*seqLen || env->GetArrayLength(decScores)<count) return 0;
+    jint pre[4]={};
+    if(prefixLen) env->GetIntArrayRegion(prefix,0,prefixLen,pre);
+    jint flat[8*48];
+    jint scores[8];
+    env->GetIntArrayRegion(tokens,0,count*seqLen,flat);
+    env->GetIntArrayRegion(decScores,0,count,scores);
+    return NextChar(base).rerank(prefixLen?pre:nullptr,prefixLen,flat,scores,count,seqLen,lambda);
 }

@@ -51,15 +51,15 @@ public final class Replay extends Instrumentation {
     }
 
     private void geometry() {
-        float[] y = coords("rows",1546,1682,1818);
+        float[] y = coords("rows",1562,1698,1834);
         rows[0] = coords("r1",66,y[0],105.4f);
         rows[1] = coords("r2",118,y[1],105.4f);
         rows[2] = coords("r3",224,y[2],105.4f);
-        space = coords("space",540,1953);
+        space = coords("space",530,1965);
         lang = coords("lang",819,space[1]);
         shift = coords("shift",82,rows[2][1]);
         del = coords("del",998,rows[2][1]);
-        layout = coords("layout",88,rows[0][1]-(rows[1][1]-rows[0][1])/2-53);
+        layout = coords("layout",70,rows[0][1]-(rows[1][1]-rows[0][1])/2-53);
     }
 
     private float[] key(char letter) {
@@ -134,7 +134,7 @@ public final class Replay extends Instrumentation {
     private void changeLayout() {
         tap(layout);
         sleep(95);
-        tap(new float[]{174,rows[1][1]});
+        tap(new float[]{540,rows[1][1]-16});
     }
 
     private void tap(float[] pt) {
@@ -321,7 +321,7 @@ public final class Replay extends Instrumentation {
 
     private void keypad() throws Exception {
         float[] six={771,1682}, four={282,1682}, two={527,1546}, zero={527,1953};
-        float[] erase={975,1546}, reset={975,1682}, literal={975,1953};
+        float[] erase={975,1546}, reset={975,1682};
         changeLayout();
         fill("");
         inject(ACTION_DOWN,0,six);
@@ -358,7 +358,14 @@ public final class Replay extends Instrumentation {
         tap(reset);
         tap(two);
         tap(six);
-        tap(literal);
+        // Spelling controls float above the stable IME insets.
+        AccessibilityServiceInfo service=robot.getServiceInfo();
+        service.flags |= AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS;
+        robot.setServiceInfo(service);
+        robot.waitForIdle(100,1000);
+        AccessibilityNodeInfo raw=actionNode("输入原始数字 26");
+        if(raw==null || !raw.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+            throw new IllegalStateException("missing raw digits control");
         expect("9 reset and literal digits",editor.a,"你好你26","","");
         fill("");
         inject(ACTION_DOWN,0,six);
@@ -367,10 +374,75 @@ public final class Replay extends Instrumentation {
         tap(zero);
         expect("9 cancel both thumbs",editor.a," ","","");
         fill("");
+        tap(six);
+        tap(four);
+        tap(lang);
+        expect("9 language switch commits Chinese not digits",editor.a,"你","","");
+        tap(lang);
+        fill("");
         changeLayout();
     }
 
+    private void dragDelete(int dx,int dy,int action,boolean back) {
+        float[] end={del[0]+dx,del[1]+dy};
+        sleep(100);
+        inject(ACTION_DOWN,0,del);
+        sleep(30);
+        inject(ACTION_MOVE,0,end);
+        sleep(55);
+        inject(action,0,back?del:end);
+        sleep(100);
+    }
+
+    // Synthetic data only. Opt in on an isolated emulator.
+    private void testWordGestures() throws Exception {
+        int original=editor.a.getImeOptions();
+        runOnMainSync(()->editor.a.setImeOptions(original & ~EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING));
+        connect(editor.a,true);
+        try {
+            fill("你好 hello");
+            dragDelete(-80,0,ACTION_UP,false);
+            expect("delete Latin word",editor.a,"你好 ","","");
+            dragDelete(0,-150,ACTION_UP,false);
+            expect("undo by upward swipe",editor.a,"你好 hello","","");
+            dragDelete(-80,0,ACTION_CANCEL,false);
+            expect("cancel selection",editor.a,"你好 hello","","");
+            dragDelete(-80,0,ACTION_UP,true);
+            expect("drag back before release",editor.a,"你好 hello","","");
+            fill("文字👩‍💻");
+            dragDelete(-80,0,ACTION_UP,false);
+            expect("do not split emoji",editor.a,"文字","","");
+            nihao();
+            dragDelete(-110,0,ACTION_UP,false);
+            tap(space);
+            expect("clear only composition",editor.a,"文字 ","","");
+        } finally {
+            runOnMainSync(()->editor.a.setImeOptions(original));
+            connect(editor.a,true);
+        }
+    }
+
     private void chinese() throws Exception {
+        fill("");
+        tap(key('n'));
+        float[] nearI=key('o');
+        nearI[0]-=.42f*rows[0][2];
+        tap(nearI);
+        for(char c:"hao".toCharArray()) tap(key(c));
+        tap(space);
+        expect("edge touch nohao",editor.a,"你好","","");
+        fill("");
+        for(char c:"nijhao".toCharArray()) tap(key(c));
+        tap(space);
+        expect("extra neighbor nijhao",editor.a,"你好","","");
+        fill("");
+        for(char c:"beijng".toCharArray()) tap(key(c));
+        tap(space);
+        expect("missing i in beijng",editor.a,"北京","","");
+        fill("保留");
+        dragDelete(-80,0,ACTION_UP,false);
+        expect("private editor blocks word drag",editor.a,"保留","","");
+        if("1".equals(args.getString("gestures","0"))) testWordGestures();
         fill("abc");
         tap(key('n'));
         tap(key('i'));

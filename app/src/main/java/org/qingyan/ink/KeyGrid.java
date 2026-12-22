@@ -31,8 +31,11 @@ final class KeyGrid extends android.widget.FrameLayout {
         final Rect bounds;
         boolean repeated, sliding, recording, clear, symbol, trackingSwipe;
         float origin, startY;
-        boolean quick;
+        boolean quick, selecting, undo;
+        int repeats;
         char adjacent;
+        int deltaMs;
+        float normDx, normDy;
         final Rect tile;
         final long start=android.os.SystemClock.uptimeMillis();
 
@@ -62,6 +65,9 @@ final class KeyGrid extends android.widget.FrameLayout {
     }
 
     boolean t9,alpha;
+    View passthrough;
+    private boolean passThroughActive;
+    private final Rect passRect=new Rect();
     private long lastTap,lastLetter;
     private final android.view.animation.DecelerateInterpolator rebound=new android.view.animation.DecelerateInterpolator();
     static void feedback(View key) {
@@ -88,7 +94,7 @@ final class KeyGrid extends android.widget.FrameLayout {
         @Override public void run() {
             Press p = heldDelete;
             if (p == null || !isShown()) return;
-            boolean first = !p.repeated;
+            p.repeats++;
             p.repeated = true; // A throttled repeat must never become a tap on release.
             boolean composing = ime.hasPending();
             if (ime.repeatDelete() && p == heldDelete) {
@@ -96,7 +102,7 @@ final class KeyGrid extends android.widget.FrameLayout {
             }
             // A single hold should not erase committed text after clearing the preedit.
             if (p == heldDelete && !(composing && !ime.hasPending()))
-                postDelayed(this, first ? 135 : 62);
+                postDelayed(this, p.repeats<8 ? 105 : p.repeats<20 ? 78 : 52);
         }
     };
 
@@ -117,6 +123,8 @@ final class KeyGrid extends android.widget.FrameLayout {
         boolean pressed = false;
         for (int i = 0; i < down.size(); ++i) pressed |= down.get(i).key == p.key;
         highlight(p,pressed,fire);
+        if(p.selecting) { ime.endDelete(fire); return; }
+        if(p.undo) { if(fire && p.clear) ime.undoDrag(); return; }
         if(p.recording) {
             if(fire) ime.tap(p.key,true);
             ime.voice(false,!fire || p.clear);
@@ -127,13 +135,20 @@ final class KeyGrid extends android.widget.FrameLayout {
                 lastLetter=lastTap=android.os.SystemClock.uptimeMillis();
             else lastTap=0;
             if(p.clear) { if(ime.hasPending()) ime.key("cancel"); return; }
-            if(p.symbol) { p.key.performLongClick(); return; }
+            if(p.symbol) {
+                if(t9 && "space".equals(p.key.getTag())) { ime.key("literal:0"); return; }
+                p.key.performLongClick();
+                return;
+            }
             if(p.trackingSwipe) return;
             if(p.key.isLongClickable() && android.os.SystemClock.uptimeMillis()-p.start>=ViewConfiguration.getLongPressTimeout()
                     && p.key.performLongClick()) return;
-            if(p.adjacent!=0) ime.edge(p.adjacent);
+            if(p.adjacent!=0 || p.deltaMs>0) ime.edge(p.adjacent,p.deltaMs);
+            if(alpha && letter(p.key) && p.adjacent==0) {
+                ime.calibrateTouch(((String)p.key.getTag()).charAt(0), p.normDx, p.normDy);
+            }
             try { p.key.performClick(); }
-            finally { ime.edge((char)0); }
+            finally { ime.edge((char)0,0); }
         }
     }
 
@@ -153,7 +168,26 @@ final class KeyGrid extends android.widget.FrameLayout {
         super.onDetachedFromWindow();
     }
 
-    @Override public boolean onInterceptTouchEvent(MotionEvent e) { return true; }
+    @Override public boolean onInterceptTouchEvent(MotionEvent e) {
+        int a=e.getActionMasked();
+        if(a==MotionEvent.ACTION_DOWN) {
+            passThroughActive=false;
+            if(t9 && passthrough!=null && passthrough.isShown()
+                    && !ime.activeSpaceSpeech() && !ime.startingSpaceSpeech() && !ime.waitingVoice()) {
+                passRect.set(0,0,passthrough.getWidth(),passthrough.getHeight());
+                offsetDescendantRectToMyCoords(passthrough,passRect);
+                if(passRect.contains((int)e.getX(),(int)e.getY())) {
+                    passThroughActive=true;
+                    return false;
+                }
+            }
+        } else if(a==MotionEvent.ACTION_UP || a==MotionEvent.ACTION_CANCEL) {
+            boolean was=passThroughActive;
+            passThroughActive=false;
+            if(was) return false;
+        }
+        return !passThroughActive;
+    }
 
     private static boolean digit(View key) {
         Object tag=key.getTag();
@@ -185,8 +219,18 @@ final class KeyGrid extends android.widget.FrameLayout {
         }
         if(!(alpha && letter(p.key)) && !(t9 && digit(p.key))) return p;
         Rect r=p.tile;
-        float dx=(x-r.exactCenterX())/Math.max(1,r.width());
-        float dy=(y-r.exactCenterY())/Math.max(1,r.height());
+        float bx=0f, by=0f;
+        if(alpha && letter(p.key)) {
+            char ch=((String)p.key.getTag()).charAt(0);
+            bx=ime.touchBiasX(ch);
+            by=ime.touchBiasY(ch);
+        }
+        float rawDx=(x-r.exactCenterX())/Math.max(1,r.width());
+        float rawDy=(y-r.exactCenterY())/Math.max(1,r.height());
+        p.normDx=rawDx;
+        p.normDy=rawDy;
+        float dx=rawDx-bx;
+        float dy=rawDy-by;
         if(Math.max(Math.abs(dx),Math.abs(dy))<.36f) return p;
         if(Math.abs(dx)>Math.abs(dy)) x=dx<0?r.left-1:r.right+1;
         else y=dy<0?r.top-1:r.bottom+1;
@@ -204,7 +248,7 @@ final class KeyGrid extends android.widget.FrameLayout {
     private Press hitChild(ViewGroup parent,int dx,int dy,int id,float x,float y) {
         for(int i=0;i<parent.getChildCount();i++) {
             View child=parent.getChildAt(i);
-            if(child.getVisibility()!=VISIBLE) continue;
+            if(child.getVisibility()!=VISIBLE || child==passthrough) continue;
             int top=dy+child.getTop(),bottom=dy+child.getBottom();
             if(y<top || y>=bottom) continue;
             int left=dx+child.getLeft(),right=dx+child.getRight();
@@ -217,7 +261,7 @@ final class KeyGrid extends android.widget.FrameLayout {
             if(x<left || x>=right) continue;
             if(child instanceof ViewGroup)
                 return hitChild((ViewGroup)child,dx+child.getLeft(),top,id,x,y);
-            if(!child.isClickable()) continue;
+            if(!child.isClickable() || !(child.getTag() instanceof String)) continue;
             Rect bounds=new Rect(left,top,right,bottom);
             int margin=Math.min(slop,Math.min(child.getWidth(),child.getHeight())/5);
             if("delete".equals(child.getTag()) || "enter".equals(child.getTag())) margin/=2;
@@ -234,6 +278,7 @@ final class KeyGrid extends android.widget.FrameLayout {
     private void press(Press next) {
         if (next == null) return;
         ime.beforeKey((String)next.key.getTag());
+        next.deltaMs=lastTap>0 ? (int)Math.min(1000L,Math.max(0L,next.start-lastTap)) : 0;
         next.quick=lastTap>0 && next.start-lastTap<115;
         if(heldSpace!=null) {
             removeCallbacks(speak);
@@ -248,7 +293,7 @@ final class KeyGrid extends android.widget.FrameLayout {
             String code = (String)p.key.getTag();
             if (p == heldDelete) {
                 if (next.key == p.key) return; // Never arm two timers for the same hold.
-                finish(i, true);
+                finish(i, !p.selecting && !p.undo && !p.trackingSwipe);
             } else if (code.length() > 1 && !code.equals("space") && !code.equals("shift")) {
                 // Sending, switching pages and clearing need an unambiguous release.
                 finish(i, false);
@@ -289,6 +334,11 @@ final class KeyGrid extends android.widget.FrameLayout {
             if(action==MotionEvent.ACTION_UP) cancelPresses();
             return true;
         }
+        if(action==MotionEvent.ACTION_POINTER_DOWN && heldDelete!=null &&
+                (heldDelete.selecting || heldDelete.undo || heldDelete.trackingSwipe)) {
+            cancelPresses();
+            return true;
+        }
         // Check UP too, since a batched or very short swipe may have no separate MOVE.
         for (int i=down.size()-1;i>=0;--i) {
             Press p=down.get(i);
@@ -303,16 +353,51 @@ final class KeyGrid extends android.widget.FrameLayout {
                     }
                     continue;
                 }
-                if(p==heldDelete && ime.hasPending() && (p.trackingSwipe || dx < -stride*1.5f || (dx < -slop && e.getX(pos)<p.bounds.left))) {
+                // Only arm a destructive editor gesture on MOVE. A stray UP
+                // outside the key must never erase a word without a preview.
+                if(p==heldDelete && alpha && !ime.hasPending() && !p.trackingSwipe) {
+                    float dp=getResources().getDisplayMetrics().density;
+                    boolean move=action==MotionEvent.ACTION_MOVE;
+                    if(p.undo || (!p.selecting && move && up>16*dp && up>Math.abs(dx)*1.5f && ime.canUndoDrag())) {
+                        removeCallbacks(repeat);
+                        p.undo=true;
+                        boolean armed=up>=28*dp && up>Math.abs(dx);
+                        if(armed!=p.clear) ime.tap(p.key,true);
+                        p.clear=armed;
+                        continue;
+                    }
+                    if(p.selecting || (move && -dx>=16*dp && -dx>Math.abs(up)*1.4f)) {
+                        removeCallbacks(repeat);
+                        p.selecting=true;
+                        int steps=Math.max(0,(int)((-dx+16*dp)/(32*dp)));
+                        if((move || steps==0) && ime.previewDelete(steps)) ime.tap(p.key,true);
+                        continue;
+                    }
+                }
+                if(p==heldDelete && ime.hasPending() && (p.trackingSwipe || dx < -stride*1.1f || (dx < -slop && e.getX(pos)<p.bounds.left))) {
                     removeCallbacks(repeat);
                     p.trackingSwipe=true;
-                    p.clear=-dx>=stride*2 && -dx>Math.abs(up)*1.4f;
+                    boolean clear=-dx>=(t9?24:16)*getResources().getDisplayMetrics().density && -dx>Math.abs(up)*1.4f;
+                    if(clear!=p.clear) ime.tap(p.key,true);
+                    p.clear=clear;
                     continue;
                 }
-                if(p.key.isLongClickable() && (p.trackingSwipe ||
-                        (up>slop && up>Math.abs(dx)*1.4f && e.getY(pos)<p.bounds.top+slop))) {
+                if(t9 && "space".equals(p.key.getTag()) && !ime.hasPending() && !p.recording && !p.sliding &&
+                        (p.trackingSwipe || (up>stride*1.2f && up>Math.abs(dx)*1.35f))) {
+                    removeCallbacks(speak);
                     p.trackingSwipe=true;
-                    boolean armed=up>=Math.max(stride,p.key.getHeight()*(p.symbol ? .32f : p.quick ? .59f : .46f)) && up>Math.abs(dx)*1.25f;
+                    boolean armed=up>=stride*1.5f && up>Math.abs(dx)*1.25f;
+                    if(armed!=p.symbol) ime.tap(p.key,true);
+                    p.symbol=armed;
+                    continue;
+                }
+                int direction=p.key.isLongClickable()?ime.symbolSwipe():2;
+                float travel=direction==1?-up:up;
+                boolean crossed=direction==1?e.getY(pos)>p.bounds.bottom-slop:e.getY(pos)<p.bounds.top+slop;
+                if(direction!=2 && (p.trackingSwipe ||
+                        (travel>slop && travel>Math.abs(dx)*1.4f && crossed))) {
+                    p.trackingSwipe=true;
+                    boolean armed=travel>=Math.max(stride,p.key.getHeight()*(p.symbol ? .32f : p.quick ? .59f : .46f)) && travel>Math.abs(dx)*1.25f;
                     if(armed!=p.symbol) ime.tap(p.key,true);
                     p.symbol=armed;
                     if(!armed && (letter(p.key) || (t9 && digit(p.key))) &&
