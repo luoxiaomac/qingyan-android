@@ -108,7 +108,7 @@ final class Keyboard extends LinearLayout {
             go.setBackground(new InsetDrawable(pillState(accentSoft,active,12,0),dp(6),dp(5),dp(6),dp(5)));
             orderedTap(go,v->{dismissSetup();settings(MainActivity.TRANSLATE);});
             setup.addView(go,dp(82),-1);
-            addView(setup,indexOfChild(idle),new LayoutParams(-1,dp(40)));
+            addView(setup,indexOfChild(idle),new LayoutParams(-1,dp(barHeight)));
         }
         android.content.SharedPreferences prefs=Cloud.prefs(ime);
         boolean first=!prefs.getBoolean("translationTip",false);
@@ -256,10 +256,12 @@ final class Keyboard extends LinearLayout {
                 voiceOverlay=new VoiceOverlay(ime,theme);
                 rows.addView(voiceOverlay,new FrameLayout.LayoutParams(-1,-1));
             }
+            if(sideGutter.getVisibility()==VISIBLE) sideGutter.setVisibility(INVISIBLE);
             voiceOverlay.bringToFront();
             voiceOverlay.show(ime.cancellingVoice(),ime.waitingVoice(),ime.startingSpaceSpeech());
         } else if(voiceOverlay!=null) {
             voiceOverlay.hide();
+            if(oneHandActive!=0 && sideGutter.getVisibility()==INVISIBLE) sideGutter.setVisibility(VISIBLE);
         }
         boolean writing=draft!=null, voice=sending && !writing;
         boolean hint=otp!=null && !writing && !sending && !recording;
@@ -360,11 +362,15 @@ final class Keyboard extends LinearLayout {
     private final LinearLayout oneHandWrap, sideGutter;
     private final KeyGrid rows;
     private final boolean portrait;
+    private final int barHeight;
+    private int oneHandActive = -1;
     private void setRowsVisible(boolean show) {
         oneHandWrap.setVisibility(show ? VISIBLE : GONE);
     }
     void applyOneHand(int mode) {
         int active = portrait ? mode : 0;
+        if (active == oneHandActive) return;
+        oneHandActive = active;
         oneHandWrap.removeAllViews();
         if (active == 0) {
             sideGutter.setVisibility(GONE);
@@ -628,7 +634,7 @@ final class Keyboard extends LinearLayout {
         fitEdges(0);
         int tier = candidateTier(Cloud.prefs(ime));
         candidateSp = CANDIDATE_DP[tier];
-        int barHeight = candidateSp >= 22 ? 44 : 40;
+        barHeight = candidateSp >= 22 ? 44 : 40;
         idle = line();
         idle.setBackground(barSurface());
         idle.setPadding(dp(4),0,dp(3),0);
@@ -1539,6 +1545,7 @@ final class Keyboard extends LinearLayout {
             idle.setVisibility(VISIBLE);
         }
         if(deck==null) return;
+        ime.cancelAiReplies();
         removeView(deck);
         deck=null;
         setRowsVisible(true);

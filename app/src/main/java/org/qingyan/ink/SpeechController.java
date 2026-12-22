@@ -267,10 +267,11 @@ final class SpeechController {
         int start = provisional.isEmpty() ? ime.cursorPos() : voiceAnchor;
         InputConnection c = ime.getCurrentInputConnection();
         ime.resetBoundary();
-        if (ime.writeText(text) && start >= 0 && c != null && text.length() <= 2048 && !ime.isPrivate()) {
+        String written = ime.writeText(text);
+        if (written != null && start >= 0 && c != null && written.length() <= 2048 && !ime.isPrivate()) {
             // The live transcript is composing text, not an additional prefix.
-            if (!provisional.isEmpty()) ime.trackCursor(start + text.length());
-            rememberSpeech(c, text);
+            if (!provisional.isEmpty()) ime.trackCursor(start + written.length());
+            rememberSpeech(c, written);
         }
         ime.refreshTools();
     }

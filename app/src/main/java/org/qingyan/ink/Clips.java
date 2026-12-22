@@ -8,6 +8,9 @@ final class Clips {
     private static final Pattern SECRET=Pattern.compile(
             "验证码|校验码|动态码|安全码|密码|口令|密钥|\\b(?:otp|verification code|security code|passcode|password|api[_ -]?key|bearer)\\b",
             Pattern.CASE_INSENSITIVE);
+    static boolean isSecret(CharSequence value) {
+        return value!=null && SECRET.matcher(value).find();
+    }
     static final class Hint {
         final String[] labels,values;
         Hint(String category,String part,String full) {

@@ -147,8 +147,9 @@ final class DeckPanels {
         Appearance theme = kb.theme;
         TextView title = kb.text("快捷设置", 15, theme.ink);
         title.setTypeface(kb.medium);
+        title.setEllipsize(TextUtils.TruncateAt.END);
         title.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-        title.setPadding(kb.dp(11), 0, 0, 0);
+        title.setPadding(kb.dp(10), 0, 0, 0);
         header.addView(title, new LayoutParams(0, -1, 1));
         boolean trad = kb.ime.traditional();
         TextView tradBtn = kb.text(trad ? "繁" : "简", 13, trad ? theme.accent : theme.muted);
@@ -192,9 +193,9 @@ final class DeckPanels {
             kb.orderedTap(hide, v -> kb.ime.requestHideSelf(0));
             header.addView(hide, kb.dp(38), -1);
         }
-        TextView done = kb.text("返回键盘", 14, theme.accent);
+        TextView done = kb.text("返回", 14, theme.accent);
         kb.orderedTap(done, v -> kb.closePanel());
-        header.addView(done, kb.dp(82), -1);
+        header.addView(done, kb.dp(54), -1);
         int room = kb.gridHeight - kb.dp(4) - header.getLayoutParams().height;
         LinearLayout first = row(kb, deck, room / 2);
         shortcut(kb, first, KeyArt.KEYS, kb.isKeypad() ? "切到全拼" : "切到九键", () -> kb.ime.key("mode"));
@@ -305,10 +306,13 @@ final class DeckPanels {
                 entry.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
                 entry.setPadding(kb.dp(12), 0, kb.dp(12), 0);
                 if (hasAi) {
-                    tile(kb, r, "怎么回", true, () -> {
+                    TextView replyBtn = tile(kb, r, "怎么回", true, () -> {
                         kb.closePanel();
                         ime.openAiReplyFor(item);
-                    }).setLayoutParams(new LayoutParams(kb.dp(56), -1));
+                    });
+                    replyBtn.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 13);
+                    replyBtn.setPadding(kb.dp(3), 0, kb.dp(3), 0);
+                    replyBtn.setLayoutParams(new LayoutParams(kb.dp(60), -1));
                 }
                 boolean pinned = ime.clips.pinned(item);
                 tile(kb, r, pinned ? "取消" : "置顶", pinned, () -> {
@@ -402,7 +406,7 @@ final class DeckPanels {
             });
         };
         kb.orderedTap(retry, v -> { KeyGrid.feedback(v); fetch.run(); });
-        fetch.run();
+        deck.post(fetch);
     }
 
     private static void emojiPanel(Keyboard kb, LinearLayout list) {

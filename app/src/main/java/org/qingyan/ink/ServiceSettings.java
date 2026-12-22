@@ -23,7 +23,15 @@ final class ServiceSettings {
         String urlKey = speech ? "voiceBase" : "base";
         String modelKey = speech ? "voiceModel" : "model";
         String tokenKey = speech ? "voiceSecret" : "secret";
-        LinearLayout card = ui.card(body, speech ? "识别服务" : "翻译服务");
+        if (!speech) {
+            LinearLayout aiHub = ui.card(body, "AI 快捷能力");
+            LinearLayout.LayoutParams aiBtnLp = new LinearLayout.LayoutParams(-1, ui.dp(46));
+            aiBtnLp.topMargin = ui.dp(4);
+            aiHub.addView(ui.action("AI 一句话定制（皮肤 / 人设 / 短语）", true, v -> ui.openAiCustomize()), aiBtnLp);
+            ui.toggle(aiHub, "选中 / 复制 · AI 怎么回", "aiReply", true);
+            ui.note(aiHub, "配置下方大模型后自动解锁：选中润色/精简/翻译、语音 5 秒一键润色、刷 X 复制推文或选字出 3 条回复。");
+        }
+        LinearLayout card = ui.card(body, speech ? "识别服务" : "大模型与翻译接口");
         Switch auto = speech ? null : new Switch(ui);
         Switch second = speech ? new Switch(ui) : null;
         int[] languages = {p.getInt("speechLangs", 3)};

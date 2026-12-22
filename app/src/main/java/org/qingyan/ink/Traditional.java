@@ -32,9 +32,9 @@ final class Traditional {
                 }
             }
         }
-        chars = cMap;
-        phrases = pMap;
         maxPhrase = longest;
+        phrases = pMap;
+        chars = cMap;
     }
 
     static boolean ready() { return chars != null; }

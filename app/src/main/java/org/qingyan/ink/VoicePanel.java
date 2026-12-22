@@ -95,7 +95,7 @@ final class VoicePanel extends LinearLayout {
         LinearLayout middle=new LinearLayout(ime);
         middle.setGravity(Gravity.CENTER); middle.setOrientation(VERTICAL);
         middle.setClipChildren(false); middle.setClipToPadding(false);
-        addView(middle,Math.min(dp(160),Math.max(dp(128),getResources().getDisplayMetrics().widthPixels-dp(224))),Math.min(height-dp(6),dp(156)));
+        addView(middle,Math.min(dp(160),Math.max(dp(128),getResources().getDisplayMetrics().widthPixels-dp(224))),Math.min(height-dp(10),dp(156)));
         language=label("",14,colors.accent);
         language.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
         language.setBackground(card(colors.paper,colors.active,18));
@@ -112,9 +112,10 @@ final class VoicePanel extends LinearLayout {
         LinearLayout top=new LinearLayout(ime);
         top.setGravity(Gravity.CENTER);
         middle.addView(top,-1,bar);
-        top.addView(language,dp(102),dp(32));
+        top.addView(language,dp(102),Math.min(bar,dp(32)));
         hint=label("",13,colors.muted); top.addView(hint,new LayoutParams(0,-1,1));
-        top.addView(cancel,dp(34),dp(34));
+        int cancelSize=Math.min(bar,dp(34));
+        top.addView(cancel,cancelSize,cancelSize);
         orb=new Orb();
         orb.setOnTouchListener(this::touch);
         LinearLayout pad=new LinearLayout(ime); pad.setGravity(Gravity.CENTER);

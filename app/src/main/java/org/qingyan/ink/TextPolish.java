@@ -7,8 +7,8 @@ package org.qingyan.ink;
  * 2) Auto-closing paired brackets/quotes with cursor centering and pair-backspace.
  */
 final class TextPolish {
-    private static final String OPEN = "（([「『“《【{\"";
-    private static final String CLOSE = "）)]」』”》】}\"";
+    private static final String OPEN = "（([「『“《【{";
+    private static final String CLOSE = "）)]」』”》】}";
 
     static boolean isCjk(char c) {
         return (c >= 0x4E00 && c <= 0x9FFF) || (c >= 0x3400 && c <= 0x4DBF);

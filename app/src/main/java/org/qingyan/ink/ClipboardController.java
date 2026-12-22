@@ -84,6 +84,7 @@ final class ClipboardController {
         ui.removeCallbacks(expire);
         smart = null;
         otp = null;
+        replySource = null;
         onChange.run();
         return code;
     }
@@ -189,7 +190,7 @@ final class ClipboardController {
                             smart = Clips.hint(value);
                             smartStamp = stamp;
                         }
-                        if (reply && (otp == null || trimmed.length() > 60) && smart == null) {
+                        if (reply && otp == null && smart == null && !Clips.isSecret(value)) {
                             if (trimmed.length() >= 4 && trimmed.length() <= 1200
                                     && !trimmed.matches("https?://\\S+")
                                     && !trimmed.matches("[0-9\\s+-]+")) {
@@ -227,7 +228,7 @@ final class ClipboardController {
         clips.clear();
     }
 
-    private static boolean sensitive(ClipDescription description) {
+    static boolean sensitive(ClipDescription description) {
         PersistableBundle extras = description.getExtras();
         return extras != null && extras.getBoolean("android.content.extra.IS_SENSITIVE");
     }

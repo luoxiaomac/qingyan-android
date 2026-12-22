@@ -194,6 +194,9 @@ final class Profile {
         return read(new ByteArrayInputStream(bytes));
     }
     void apply(SharedPreferences p) throws Exception {
+        apply(p, false);
+    }
+    void apply(SharedPreferences p, boolean mergePhrases) throws Exception {
         SharedPreferences.Editor e=p.edit();
         for(String key:new String[]{"theme","height","symbolSwipe","style"}) if(data.has(key)) e.putInt(key,data.getInt(key));
         if(data.has("custom")) e.putString("custom",data.getString("custom"));
@@ -203,7 +206,21 @@ final class Profile {
             for(int i=0;i<marks.length();i++) { if(i>0) s.append('\n'); s.append(marks.getString(i)); }
             e.putString("ninePunctuation",s.toString());
         }
-        if(data.has("phrases")) e.putString("phrases",data.getJSONObject("phrases").toString());
+        if(data.has("phrases")) {
+            JSONObject incoming=data.getJSONObject("phrases");
+            if(mergePhrases) {
+                JSONObject merged;
+                try { merged=new JSONObject(p.getString("phrases","{}")); }
+                catch(Exception ignored) { merged=new JSONObject(); }
+                for(Iterator<String> it=incoming.keys();it.hasNext() && merged.length()<128;) {
+                    String k=it.next();
+                    merged.put(k,incoming.getString(k));
+                }
+                e.putString("phrases",merged.toString());
+            } else {
+                e.putString("phrases",incoming.toString());
+            }
+        }
         if(data.has("colors")) e.putString("palette",data.getJSONObject("colors").toString());
         else if(data.has("theme")) e.remove("palette");
         e.apply();

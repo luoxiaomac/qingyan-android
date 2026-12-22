@@ -148,7 +148,7 @@ public final class QingyanService extends InputMethodService {
     boolean cursorAt(int pos) { return cursor==pos && selectionEnd==pos; }
     void trackCursor(int next) { expectCursor(next); }
     void resetBoundary() { boundary(); }
-    boolean writeText(String text) { return write(text); }
+    String writeText(String text) { return write(text,0); }
     void commitDirect(String text) { commit(text); }
     void openDraft(String text,int lang) {
         if(board!=null) board.closePanel();
@@ -173,7 +173,6 @@ public final class QingyanService extends InputMethodService {
     void setOneHand(int mode) {
         int m=mode>=0 && mode<=2 ? mode : 0;
         prefs.edit().putInt("oneHand",m).apply();
-        if(board!=null) board.applyOneHand(m);
     }
     void cycleOneHand() {
         int cur=oneHandMode();
@@ -264,7 +263,7 @@ public final class QingyanService extends InputMethodService {
     private void letter(String text) {
         String prior=prefix;
         boundary();
-        if(write(text) && toolsAllowed() && cursor>0 && cursor==selectionEnd && prior.length()<40) {
+        if(write(text,0)!=null && toolsAllowed() && cursor>0 && cursor==selectionEnd && prior.length()<40) {
             updateEnglish(prior+text);
         }
         refreshTools();
@@ -385,9 +384,12 @@ public final class QingyanService extends InputMethodService {
             clipState.track(showing,privateField);
         }
         if("oneHand".equals(k) && board!=null) board.applyOneHand(oneHandMode());
+        if("keySound".equals(k) && keySound!=null) keySound.configure(p.getInt("keySound",0));
         if("secret".equals(k) || "voiceSecret".equals(k)) {
             if(this.draft!=null) pending.clear();
             stopTools();
+            clipState.onSettingsChanged();
+            clipState.track(showing,privateField);
             update();
         }
     };
@@ -491,6 +493,7 @@ public final class QingyanService extends InputMethodService {
         speech.cancelAll();
         if(job!=null) job.cancel();
         job=null;
+        cancelAiReplies();
         draft=null;
         refreshTools();
     }
@@ -605,6 +608,10 @@ public final class QingyanService extends InputMethodService {
         pendingReplySource=text.trim();
         board.openPanel(5);
     }
+    void cancelAiReplies() {
+        if(replyJob!=null) { replyJob.cancel(); replyJob=null; }
+        pendingReplySource=null;
+    }
     void openAiReplyFromClipboard() {
         if(!toolsAllowed() || board==null) return;
         String text=clipState.replySource();
@@ -612,13 +619,18 @@ public final class QingyanService extends InputMethodService {
             android.content.ClipboardManager cm=getSystemService(android.content.ClipboardManager.class);
             try {
                 android.content.ClipData d=cm==null?null:cm.getPrimaryClip();
-                if(d!=null && d.getItemCount()>=1) {
-                    CharSequence cs=d.getItemAt(0).coerceToText(this);
+                if(d!=null && d.getItemCount()>=1 && !ClipboardController.sensitive(d.getDescription())) {
+                    android.content.ClipData.Item first=d.getItemAt(0);
+                    CharSequence cs=first.getText();
+                    if(cs==null) cs=first.getHtmlText();
                     if(cs!=null) text=cs.toString().trim();
                 }
             } catch(SecurityException ignored) {}
         }
-        if(text==null || text.length()<2) { notice("剪贴板里没有可回复的文字"); return; }
+        if(text==null || text.length()<2 || Clips.isSecret(text) || CodeHint.find(text)!=null) {
+            notice("剪贴板里没有可回复的普通文字");
+            return;
+        }
         if(text.length()>1200) text=text.substring(0,1200);
         openAiReplyFor(text);
     }
@@ -758,6 +770,7 @@ public final class QingyanService extends InputMethodService {
         clipState.attach(getSystemService(android.content.ClipboardManager.class),prefs);
         pulse=new KeyPulse(this);
         keySound=new KeySound(this);
+        keySound.configure(prefs.getInt("keySound",0));
         reloadNeural();
         if(prefs.getBoolean("learn",true)) {
             personal.load(prefs.getString("personal",""));
@@ -1150,6 +1163,15 @@ public final class QingyanService extends InputMethodService {
         update();
     }
 
+    private boolean normalTextVariation() {
+        int cls=previousType & InputType.TYPE_MASK_CLASS;
+        if(cls!=InputType.TYPE_CLASS_TEXT) return false;
+        int var=previousType & InputType.TYPE_MASK_VARIATION;
+        return var==InputType.TYPE_TEXT_VARIATION_NORMAL
+                || var==InputType.TYPE_TEXT_VARIATION_SHORT_MESSAGE
+                || var==InputType.TYPE_TEXT_VARIATION_LONG_MESSAGE
+                || var==InputType.TYPE_TEXT_VARIATION_WEB_EDIT_TEXT;
+    }
     private void commit(String text) {
         boundary();
         clearCalc();
@@ -1160,19 +1182,19 @@ public final class QingyanService extends InputMethodService {
                 InputConnection c=getCurrentInputConnection();
                 if(c!=null) {
                     c.beginBatchEdit();
-                    boolean ok=c.commitText(text,1) && c.commitText(String.valueOf(close),0);
+                    boolean opened=c.commitText(text,1);
+                    boolean closed=opened && c.commitText(String.valueOf(close),0);
                     c.endBatchEdit();
-                    if(ok) {
+                    if(opened) {
                         if(cursor>=0 && !speech.hasProvisional()) expectCursor(cursor+1);
-                        pairedOpen=text.charAt(0);
-                        pairedClose=close;
+                        if(closed) { pairedOpen=text.charAt(0); pairedClose=close; }
                         refreshTools();
                         return;
                     }
                 }
             }
         }
-        write(text);
+        write(text,0);
         if(text!=null && text.endsWith("=") && toolsAllowed() && prefs.getBoolean("smartCalc",true)) {
             InputConnection c=getCurrentInputConnection();
             if(c!=null) {
@@ -1182,43 +1204,54 @@ public final class QingyanService extends InputMethodService {
         }
         refreshTools();
     }
-    private boolean write(String text) {
+    private String write(String text) { return write(text,0); }
+    private String write(String text,int composingLen) {
         if(draft!=null) {
             draft+=text;
             draftChanged();
-            return false;
+            return null;
         }
         InputConnection c = getCurrentInputConnection();
         if (c != null && !text.isEmpty()) {
-            if(!privateField && !restricted && prefs.getBoolean("panguSpace",true) && text.length()>=1
+            if(!privateField && !restricted && normalTextVariation() && prefs.getBoolean("panguSpace",true)
                     && (TextPolish.isCjk(text.charAt(0)) || TextPolish.isLatinOrDigit(text.charAt(0)))) {
-                CharSequence before=c.getTextBeforeCursor(1,0);
+                CharSequence before;
+                if(composingLen>0) {
+                    CharSequence raw=c.getTextBeforeCursor(composingLen+1,0);
+                    before=(raw!=null && raw.length()>composingLen) ? raw.subSequence(0,1) : null;
+                } else {
+                    before=c.getTextBeforeCursor(1,0);
+                }
                 text=TextPolish.pangu(before,text);
             }
             if (cursor >= 0 && !speech.hasProvisional()) expectCursor(cursor + text.length());
             if (!c.commitText(text, 1)) {
                 acknowledgements.clear();
                 cursor = selectionEnd = -1;
-                return false;
+                return null;
             }
-            return true;
+            return text;
         }
-        return false;
+        return null;
     }
 
     private void sendChoice(String value,boolean explicit) {
         if(traditional() && !english && !restricted) value=Traditional.convert(value);
         String keys=pending.all(),last=previousPick,prior=localTail();
         boolean eligible=plainField() && HAN.matcher(value).matches();
+        int composingLen=0;
         // commitText replaces the composing span in one edit.
         if(inlineEditor!=null) {
-            if(inlineEditor==getCurrentInputConnection()) cursor=selectionEnd=inlineStart;
+            if(inlineEditor==getCurrentInputConnection()) {
+                composingLen=inlineText.length();
+                cursor=selectionEnd=inlineStart;
+            }
             forgetInline();
         }
         boolean assembled=!pending.fixed().isEmpty();
         boundary();
         reset();
-        if(write(value) && eligible) {
+        if(write(value,composingLen)!=null && eligible) {
             previousTail=Session.tail(value);
             if(prefs.getBoolean("cursorContext",true))
                 cursorTail=value.length()>=4?previousTail:Session.tail(prior+value);

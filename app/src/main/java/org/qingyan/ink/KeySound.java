@@ -7,11 +7,12 @@ import android.media.AudioFormat;
 import android.media.AudioManager;
 import android.media.AudioTrack;
 import java.util.Random;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
  * Zero-asset, procedurally synthesized low-latency mechanical key sound engine.
- * Synthesizes 12–18 ms PCM impulses in memory and plays via static AudioTrack pool,
- * strictly respecting the device's ringer mode (silent/vibrate = muted).
+ * Prepares static AudioTrack pools on a background thread so keypresses never stall the UI.
  */
 final class KeySound {
     static final String[] LABELS = {
@@ -24,40 +25,57 @@ final class KeySound {
     private static final int RATE = 44100;
     private static final int POOL = 3;
     private final AudioManager audio;
+    private final ExecutorService loader = Executors.newSingleThreadExecutor(r -> new Thread(r, "ink-sound"));
     private final AudioTrack[] tracks = new AudioTrack[POOL];
+    private volatile int desiredStyle;
     private int loadedStyle = -1;
     private int cursor;
+    private boolean released;
 
     KeySound(Context context) {
         audio = context.getSystemService(AudioManager.class);
     }
 
-    synchronized void play(int style) {
-        if (style <= 0 || style >= LABELS.length || audio == null) return;
-        if (audio.getRingerMode() != AudioManager.RINGER_MODE_NORMAL) return;
-        if (loadedStyle != style) prepare(style);
-        AudioTrack t = tracks[cursor];
-        cursor = (cursor + 1) % POOL;
-        if (t == null || t.getState() != AudioTrack.STATE_INITIALIZED) return;
-        try {
-            if (t.getPlayState() == AudioTrack.PLAYSTATE_PLAYING) t.stop();
-            t.reloadStaticData();
-            t.play();
-        } catch (RuntimeException ignored) {}
+    void configure(int style) {
+        int clamped = (style >= 0 && style < LABELS.length) ? style : 0;
+        desiredStyle = clamped;
+        loader.execute(() -> sync(clamped));
     }
 
-    synchronized void release() {
-        loadedStyle = -1;
-        for (int i = 0; i < POOL; i++) {
-            if (tracks[i] != null) {
-                try { tracks[i].release(); } catch (RuntimeException ignored) {}
-                tracks[i] = null;
-            }
+    void play(int style) {
+        if (style <= 0 || style >= LABELS.length || audio == null) return;
+        if (audio.getRingerMode() != AudioManager.RINGER_MODE_NORMAL) return;
+        if (desiredStyle != style) configure(style);
+        synchronized (this) {
+            if (loadedStyle != style) return;
+            AudioTrack t = tracks[cursor];
+            cursor = (cursor + 1) % POOL;
+            if (t == null || t.getState() != AudioTrack.STATE_INITIALIZED) return;
+            try {
+                if (t.getPlayState() == AudioTrack.PLAYSTATE_PLAYING) t.stop();
+                t.reloadStaticData();
+                t.play();
+            } catch (RuntimeException ignored) {}
         }
     }
 
-    private void prepare(int style) {
-        release();
+    void release() {
+        desiredStyle = 0;
+        synchronized (this) {
+            released = true;
+            releaseTracksLocked();
+        }
+        loader.shutdownNow();
+    }
+
+    private void sync(int style) {
+        if (style <= 0) {
+            synchronized (this) { releaseTracksLocked(); }
+            return;
+        }
+        synchronized (this) {
+            if (released || style != desiredStyle || loadedStyle == style) return;
+        }
         short[] pcm = synthesize(style);
         int bytes = pcm.length * 2;
         AudioAttributes attrs = new AudioAttributes.Builder()
@@ -69,6 +87,8 @@ final class KeySound {
                 .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
                 .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
                 .build();
+        AudioTrack[] built = new AudioTrack[POOL];
+        int ready = 0;
         for (int i = 0; i < POOL; i++) {
             try {
                 AudioTrack t = new AudioTrack.Builder()
@@ -80,13 +100,33 @@ final class KeySound {
                 if (t.getState() == AudioTrack.STATE_INITIALIZED) {
                     t.write(pcm, 0, pcm.length);
                     t.setVolume(0.55f);
-                    tracks[i] = t;
+                    built[i] = t;
+                    ready++;
                 } else {
                     t.release();
                 }
             } catch (RuntimeException ignored) {}
         }
-        loadedStyle = style;
+        synchronized (this) {
+            if (released || style != desiredStyle || ready == 0) {
+                for (AudioTrack t : built) if (t != null) try { t.release(); } catch (RuntimeException ignored) {}
+                return;
+            }
+            releaseTracksLocked();
+            System.arraycopy(built, 0, tracks, 0, POOL);
+            loadedStyle = style;
+            cursor = 0;
+        }
+    }
+
+    private void releaseTracksLocked() {
+        loadedStyle = -1;
+        for (int i = 0; i < POOL; i++) {
+            if (tracks[i] != null) {
+                try { tracks[i].release(); } catch (RuntimeException ignored) {}
+                tracks[i] = null;
+            }
+        }
     }
 
     private static short[] synthesize(int style) {
@@ -100,7 +140,6 @@ final class KeySound {
             double attack = Math.min(1.0, i / (RATE * 0.0008));
             double s;
             if (style == 1) {
-                // Tactile Brown switch: warm low-mid body + crisp filtered click transient.
                 double noise = rng.nextDouble() * 2.0 - 1.0;
                 lp = lp * 0.72 + noise * 0.28;
                 double body = Math.sin(2.0 * Math.PI * 195.0 * t) * Math.exp(-t * 210.0);
@@ -108,7 +147,6 @@ final class KeySound {
                 double transientNoise = lp * Math.exp(-t * 580.0);
                 s = (body * 0.55 + click * 0.30 + transientNoise * 0.45) * attack;
             } else if (style == 2) {
-                // Thocky Mahjong custom keyboard: tight resonant dual-tone wood/PBT knock.
                 double noise = rng.nextDouble() * 2.0 - 1.0;
                 lp = lp * 0.80 + noise * 0.20;
                 double f1 = 290.0 + 70.0 * Math.exp(-t * 320.0);
@@ -116,7 +154,6 @@ final class KeySound {
                 double over = Math.sin(2.0 * Math.PI * 820.0 * t) * Math.exp(-t * 380.0);
                 s = (thock * 0.68 + over * 0.24 + lp * Math.exp(-t * 620.0) * 0.22) * attack;
             } else {
-                // Waterdrop: clean upward pitch glide sine.
                 double freq = 860.0 + 540.0 * (1.0 - Math.exp(-t * 140.0));
                 s = Math.sin(2.0 * Math.PI * freq * t) * Math.exp(-t * 190.0) * attack * 0.72;
             }

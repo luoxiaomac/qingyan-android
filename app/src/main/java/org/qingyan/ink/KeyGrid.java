@@ -79,17 +79,25 @@ final class KeyGrid extends android.widget.FrameLayout {
             ((QingyanService)key.getContext()).tap(key,false);
     }
 
+    private Keyboard board() {
+        android.view.ViewParent p=getParent();
+        if(p instanceof Keyboard) return (Keyboard)p;
+        if(p!=null && p.getParent() instanceof Keyboard) return (Keyboard)p.getParent();
+        return null;
+    }
+
     private void highlight(Press p,boolean on,boolean release) {
         View key=p.key;
         key.setPressed(on);
-        if(!t9 || !digit(key)) return;
+        if(!(letter(key) || (t9 && digit(key)))) return;
         key.animate().cancel();
         if(!ime.motion() || !android.animation.ValueAnimator.areAnimatorsEnabled() || (!on && !release)) {
             key.setScaleX(1); key.setScaleY(1);
         } else if(on) {
-            key.setScaleX(.965f); key.setScaleY(.965f);
+            key.animate().scaleX(1.05f).scaleY(1.05f).setDuration(45)
+                .setInterpolator(rebound).start();
         } else {
-            key.animate().scaleX(1).scaleY(1).setDuration(75)
+            key.animate().scaleX(1).scaleY(1).setDuration(105)
                 .setInterpolator(rebound).start();
         }
     }
@@ -114,7 +122,8 @@ final class KeyGrid extends android.widget.FrameLayout {
         Press p = down.remove(index);
         if(p==preview) {
             preview=null;
-            if(getParent() instanceof Keyboard) ((Keyboard)getParent()).dismissBubble(fire && !p.trackingSwipe && !p.symbol);
+            Keyboard b=board();
+            if(b!=null) b.dismissBubble(fire && !p.trackingSwipe && !p.symbol);
         }
         if(p==heldSpace) {
             disarmSpace();
@@ -238,7 +247,7 @@ final class KeyGrid extends android.widget.FrameLayout {
         float absDx=Math.abs(dx), absDy=Math.abs(dy);
         float edge=Math.max(absDx,absDy);
         boolean dyn=alpha && letter(p.key) && ime.dynamicHitbox();
-        if(edge<(dyn ? .20f : .36f)) return p;
+        if(edge<(dyn ? .30f : .36f)) return p;
         float probeX=x, probeY=y;
         if(absDx>absDy) probeX=dx<0?r.left-1:r.right+1;
         else probeY=dy<0?r.top-1:r.bottom+1;
@@ -329,8 +338,8 @@ final class KeyGrid extends android.widget.FrameLayout {
             ime.prepareSpace();
             postDelayed(speak,ime.speechDelay(next.start,lastLetter));
         }
-        if(getParent() instanceof Keyboard) {
-            Keyboard board=(Keyboard)getParent();
+        Keyboard board=board();
+        if(board!=null) {
             if(!t9 && ime.previewKeys() && next.key.getTag() instanceof String &&
                     ((String)next.key.getTag()).length()==1) {
                 preview=next;
@@ -432,8 +441,8 @@ final class KeyGrid extends android.widget.FrameLayout {
                     boolean armed=travel>=Math.max(stride,p.key.getHeight()*(p.symbol ? .32f : p.quick ? .59f : .46f)) && travel>Math.abs(dx)*1.25f;
                     if(armed!=p.symbol) {
                         ime.tap(p.key,true);
-                        if(p==preview && getParent() instanceof Keyboard)
-                            ((Keyboard)getParent()).bubble(p.key,p.tile,armed);
+                        Keyboard b=board();
+                        if(p==preview && b!=null) b.bubble(p.key,p.tile,armed);
                     }
                     p.symbol=armed;
                     if(!armed && (letter(p.key) || (t9 && digit(p.key))) &&

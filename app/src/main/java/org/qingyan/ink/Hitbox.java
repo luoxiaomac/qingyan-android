@@ -120,24 +120,38 @@ final class Hitbox {
         return (((long) valid) << 32) | (mustContinue ? (1L << 26) : 0L) | bestStrict;
     }
 
+    private static boolean isInitialPrefix(String tail, int start, int len) {
+        int sub = len - start;
+        if (sub == 1) {
+            char c = tail.charAt(start);
+            return c != 'a' && c != 'e' && c != 'i' && c != 'o' && c != 'u' && c != 'v';
+        }
+        if (sub == 2) {
+            char a = tail.charAt(start), b = tail.charAt(start + 1);
+            return b == 'h' && (a == 'z' || a == 'c' || a == 's');
+        }
+        return false;
+    }
+
     /**
      * Decides whether an off-center tap on {@code hit} near neighbor {@code adj}
      * should invisibly snap to {@code adj} based on pinyin transition probabilities.
+     * Never snaps on empty tail (preserves i/u/v English) and preserves 简拼 (initial-only).
      */
     static boolean shouldSnap(String tail, char hit, char adj, float absDx, float absDy) {
+        if (tail == null || tail.isEmpty()) return false;
         if (hit < 'a' || hit > 'z' || adj < 'a' || adj > 'z' || hit == adj) return false;
         float edge = Math.max(absDx, absDy);
-        if (edge < 0.20f) return false;
+        if (edge < 0.30f) return false;
+        int lastQuote = tail.lastIndexOf('\'');
+        int start = lastQuote + 1;
+        if (start >= tail.length()) return false;
         long packed = masks(tail);
         int valid = (int) (packed >>> 32);
-        int strict = (int) (packed & 0x3ffffffL);
-        boolean mustContinue = (packed & (1L << 26)) != 0;
+        // Preserve 简拼 (e.g. nh=你好, rq=日期, sj=时间, zhj=直接): a consonant initial can be followed by any starter.
+        if (isInitialPrefix(tail, start, tail.length())) valid |= STARTER_MASK;
         int hitBit = 1 << (hit - 'a');
         int adjBit = 1 << (adj - 'a');
-        // Case 1: tapped letter is an impossible pinyin continuation while neighbor is valid.
-        if ((valid & hitBit) == 0 && (valid & adjBit) != 0) return true;
-        // Case 2: current syllable is incomplete and tapped letter cannot continue it, while neighbor can.
-        if (mustContinue && (strict & hitBit) == 0 && (strict & adjBit) != 0 && edge >= 0.24f) return true;
-        return false;
+        return (valid & hitBit) == 0 && (valid & adjBit) != 0;
     }
 }

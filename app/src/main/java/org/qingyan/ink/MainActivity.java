@@ -45,7 +45,7 @@ public class MainActivity extends Activity {
         }
     }
     private Cloud.Job aiJob;
-    private void openAiCustomize() {
+    void openAiCustomize() {
         android.content.SharedPreferences p=Cloud.prefs(this);
         if(!p.contains("secret") || p.getString("base","").isEmpty()) {
             showDialog(new AlertDialog.Builder(this).setTitle("请先配置大模型")
@@ -89,8 +89,8 @@ public class MainActivity extends Activity {
         aiJob=job;
         AlertDialog loading=new AlertDialog.Builder(this).setTitle("AI 生成中…")
             .setMessage("完成后将自动生效。")
-            .setNegativeButton("取消",(d,w)->job.cancel())
-            .setOnCancelListener(d->job.cancel()).create();
+            .setNegativeButton("取消",(d,w)->{ if(aiJob==job) aiJob=null; job.cancel(); })
+            .setOnCancelListener(d->{ if(aiJob==job) aiJob=null; job.cancel(); }).create();
         showDialog(loading);
         new Thread(()->{
             try {
@@ -98,10 +98,11 @@ public class MainActivity extends Activity {
                 String[] aiName={""};
                 Profile profile=Profile.fromAi(json,aiName);
                 runOnUiThread(()->{
-                    if(isFinishing() || isDestroyed()) return;
+                    if(aiJob!=job || isFinishing() || isDestroyed()) return;
+                    aiJob=null;
                     if(confirmDialog==loading) { loading.dismiss(); confirmDialog=null; }
                     try {
-                        profile.apply(p);
+                        profile.apply(p, true);
                         String toast="已应用 AI 定制";
                         if(profile.hasColors()) {
                             String themeName=!aiName[0].isEmpty() ? aiName[0]
@@ -122,7 +123,8 @@ public class MainActivity extends Activity {
                 });
             } catch(Exception e) {
                 runOnUiThread(()->{
-                    if(isFinishing() || isDestroyed()) return;
+                    if(aiJob!=job || isFinishing() || isDestroyed()) return;
+                    aiJob=null;
                     if(confirmDialog==loading) { loading.dismiss(); confirmDialog=null; }
                     String msg=e instanceof Cloud.Status ? e.getMessage() : "AI 返回的配置格式无效，请重试或换一种描述。";
                     showDialog(new AlertDialog.Builder(this).setTitle("生成未完成")
@@ -180,7 +182,7 @@ public class MainActivity extends Activity {
     static final int PICK_PACK = 4, PICK_NEURAL=15;
     private LinearLayout saveBar;
     static final int HOME=0, LOOK=1, TRANSLATE=2, SPEAK=3, PACKS=4, PRIVACY=5;
-    private static final String[] TITLES={"轻言","键盘与手感","文A 翻译","语音输入","词典与模型","输入与隐私"};
+    private static final String[] TITLES={"轻言","键盘与手感","AI 与翻译","语音输入","词典与模型","输入与隐私"};
     private final TextView[] summaries=new TextView[TITLES.length];
     private TextView activation;
     private int section;
@@ -495,7 +497,7 @@ public class MainActivity extends Activity {
             select(oneHand,i -> p.edit().putInt("oneHand",i).apply());
             Spinner candSize=options(appearance,Keyboard.CANDIDATE_LABELS,Keyboard.candidateTier(p));
             select(candSize,i -> p.edit().putInt("candidateSize",i).apply());
-            toggle(appearance,"九键回弹","motion",true);
+            toggle(appearance,"按键微弹动画","motion",true);
             toggle(appearance,"按键气泡","bubble",true);
             toggle(appearance,"输入框内预览","inline",false);
             Spinner swipe=options(appearance,new String[]{"上标手势 · 上滑","上标手势 · 下滑","上标手势 · 关闭"},
@@ -561,9 +563,8 @@ public class MainActivity extends Activity {
         }
         toggle(appearance,"验证码提示","codes",true);
         toggle(appearance,"识别链接 / 手机号 / 单号","smartClip",false);
-        toggle(appearance,"选中 / 复制 · AI 怎么回","aiReply",true);
         toggle(appearance,"剪贴板历史（最近 12 条）","clips",false);
-        note(appearance,"AI 回复需配置大模型；剪贴板仅在本机内存处理。");
+        note(appearance,"仅在本机内存处理，退出清空；AI 怎么回已移至「AI 与翻译」。");
         appearance=card(body,"拼音与联想");
         toggle(appearance,"输出繁体中文","traditional",false);
         toggle(appearance,"中英/数字自动空格（盘古之白）","panguSpace",true);
