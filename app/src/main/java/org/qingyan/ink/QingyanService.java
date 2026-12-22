@@ -375,7 +375,7 @@ public final class QingyanService extends InputMethodService {
         }
         if("phrases".equals(k)) loadPhrases();
         if("ninePunctuation".equals(k) && board!=null) board.reloadNineRail();
-        if(("theme".equals(k) || "height".equals(k) || "palette".equals(k)) && board!=null) {
+        if(("theme".equals(k) || "height".equals(k) || "palette".equals(k) || "candidateSize".equals(k)) && board!=null) {
             ui.removeCallbacks(refreshAppearance);
             ui.post(refreshAppearance);
         }

@@ -22,6 +22,18 @@ final class Keyboard extends LinearLayout {
         {"★☆♥♡◆◇●○■□","↑↓←→↔↗↘✓✗","※©®™€£¥"}
     };
     int group;
+    static final String[] CANDIDATE_LABELS = {
+        "候选字号 · 偏小",
+        "候选字号 · 适中",
+        "候选字号 · 偏大（默认）",
+        "候选字号 · 特大"
+    };
+    private static final int[] CANDIDATE_DP = {18, 20, 22, 24};
+    static int candidateTier(android.content.SharedPreferences p) {
+        int v = p.getInt("candidateSize", 2);
+        return v >= 0 && v < CANDIDATE_DP.length ? v : 2;
+    }
+    private final int candidateSp;
     private int selectedTab=-1;
     private final TextView[] completions=new TextView[3];
     private LinearLayout quickBar;
@@ -614,7 +626,9 @@ final class Keyboard extends LinearLayout {
         idleSurface=new InsetDrawable(new ColorDrawable(surface),0,previewHeight,0,0);
         setBackground(typingSurface);
         fitEdges(0);
-        int barHeight = 40;
+        int tier = candidateTier(Cloud.prefs(ime));
+        candidateSp = CANDIDATE_DP[tier];
+        int barHeight = candidateSp >= 22 ? 44 : 40;
         idle = line();
         idle.setBackground(barSurface());
         idle.setPadding(dp(4),0,dp(3),0);
@@ -730,7 +744,7 @@ final class Keyboard extends LinearLayout {
         strip = line();
         strip.setPadding(dp(4),0,dp(4),0);
         for (int i=0; i<candidates.length; ++i) {
-            TextView v = text("",19,i == 0 ? accent : ink);
+            TextView v = text("",candidateSp,i == 0 ? accent : ink);
             if (i==0) v.setTypeface(medium);
             v.setBackground(new InsetDrawable(pillState(0,accentSoft,10,0),dp(1),dp(4),dp(1),dp(4)));
             v.setMinWidth(dp(46));
@@ -770,7 +784,7 @@ final class Keyboard extends LinearLayout {
         // Two stable whole-sentence slots, then direct access to a prefix.
         // The full picker remains available for all other readings and pages.
         for(int i=0;i<shortcuts.length;i++) {
-            TextView v=text("",19,ink);
+            TextView v=text("",candidateSp,ink);
             v.setBackground(new InsetDrawable(pillState(0,accentSoft,10,0),dp(1),dp(4),dp(1),dp(4)));
             v.setMinWidth(dp(46));
             v.setPadding(dp(11),0,dp(11),0);
@@ -895,7 +909,7 @@ final class Keyboard extends LinearLayout {
             cell.setMinimumHeight(dp(54));
             cell.setPadding(dp(6),dp(6),dp(6),dp(6));
             cell.setBackground(new InsetDrawable(pillState(paper,active,8,divider),dp(2)));
-            TextView title=text(word,18,i==0 ? accent : ink);
+            TextView title=text(word,Math.max(18,candidateSp-1),i==0 ? accent : ink);
             title.setSingleLine(false);
             title.setHorizontallyScrolling(false);
             if(i==0) title.setTypeface(medium);
@@ -979,7 +993,7 @@ final class Keyboard extends LinearLayout {
                 cell.setGravity(Gravity.CENTER);
                 cell.setContentDescription(word+" "+py);
                 cell.setBackground(new InsetDrawable(pillState(paper,active,8,divider),dp(2)));
-                TextView value=text(word, word.length()>3 ? 15 : 18,ink);
+                TextView value=text(word, word.length()>3 ? Math.max(15,candidateSp-4) : Math.max(18,candidateSp-1),ink);
                 value.setTypeface(medium);
                 value.setEllipsize(TextUtils.TruncateAt.END);
                 cell.addView(value,-1,-2);
@@ -1021,7 +1035,7 @@ final class Keyboard extends LinearLayout {
     }
 
     private void option(String value, boolean active, Runnable apply) {
-        TextView v = text(value, 19, active ? accent : ink);
+        TextView v = text(value, candidateSp, active ? accent : ink);
         v.setMinWidth(dp(46));
         v.setPadding(dp(10),0,dp(10),0);
         orderedTap(v, view -> { KeyGrid.feedback(view); apply.run(); });
@@ -1122,7 +1136,7 @@ final class Keyboard extends LinearLayout {
         if (picking) {
             picking = false;
             strip.removeViews(baseCount,strip.getChildCount()-baseCount);
-            for (TextView v : candidates) v.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP,19);
+            for (TextView v : candidates) v.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP,candidateSp);
         }
         boolean empty = code.isEmpty();
         if (enterKey != null) {

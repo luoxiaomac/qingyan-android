@@ -493,6 +493,8 @@ public class MainActivity extends Activity {
             Spinner oneHand=options(appearance,new String[]{"单手模式 · 关闭","单手模式 · 贴左","单手模式 · 贴右"},
                     Math.max(0,Math.min(2,p.getInt("oneHand",0))));
             select(oneHand,i -> p.edit().putInt("oneHand",i).apply());
+            Spinner candSize=options(appearance,Keyboard.CANDIDATE_LABELS,Keyboard.candidateTier(p));
+            select(candSize,i -> p.edit().putInt("candidateSize",i).apply());
             toggle(appearance,"九键回弹","motion",true);
             toggle(appearance,"按键气泡","bubble",true);
             toggle(appearance,"输入框内预览","inline",false);
