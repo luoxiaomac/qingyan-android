@@ -583,7 +583,10 @@ public final class QingyanService extends InputMethodService {
                 selectedText=sel.toString();
                 selectedEditor=c;
                 String target=Cloud.LANG[prefs.getInt("language",1)].split("（")[0];
-                selLabels=new String[]{"润色","精简","译成"+target};
+                String trans=target.length()>2 ? "翻译" : "译"+target.charAt(0);
+                selLabels=prefs.getBoolean("aiReply",true)
+                        ? new String[]{"润色","精简",trans,"怎么回"}
+                        : new String[]{"润色","精简",trans};
                 refreshTools();
                 return;
             }
@@ -593,7 +596,7 @@ public final class QingyanService extends InputMethodService {
             refreshTools();
         }
     }
-    private static final String[] REPLY_CHIP={"AI 回复"};
+    private static final String[] REPLY_CHIP={"AI 怎么回"};
     private String pendingReplySource;
     private Cloud.Job replyJob;
     void requestAiReplies(java.util.function.BiConsumer<String[],String> cb) {
@@ -655,6 +658,11 @@ public final class QingyanService extends InputMethodService {
             clearSelectionTools();
             refreshTools();
             if(source==null || ed==null) return;
+            if(index==3) {
+                pendingReplySource=source;
+                if(board!=null) board.openPanel(5);
+                return;
+            }
             sendCloud(task -> index==0 ? task.rewrite(prefs,source,0)
                     : index==1 ? task.rewrite(prefs,source,1)
                     : task.translate(prefs,source,lang),

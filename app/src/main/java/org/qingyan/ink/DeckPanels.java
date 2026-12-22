@@ -320,7 +320,7 @@ final class DeckPanels {
 
     private static void aiReplyPanel(Keyboard kb, LinearLayout deck, LinearLayout header, int bodyHeight) {
         Appearance theme = kb.theme;
-        TextView title = kb.text("AI 回复", 15, theme.ink);
+        TextView title = kb.text("AI 怎么回", 15, theme.ink);
         title.setTypeface(kb.medium);
         title.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
         title.setPadding(kb.dp(10), 0, 0, 0);

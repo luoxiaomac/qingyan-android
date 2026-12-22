@@ -561,7 +561,7 @@ public class MainActivity extends Activity {
         }
         toggle(appearance,"验证码提示","codes",true);
         toggle(appearance,"识别链接 / 手机号 / 单号","smartClip",false);
-        toggle(appearance,"复制消息 · AI 一键回复","aiReply",false);
+        toggle(appearance,"选中 / 复制 · AI 怎么回","aiReply",true);
         toggle(appearance,"剪贴板历史（最近 12 条）","clips",false);
         note(appearance,"AI 回复需配置大模型；剪贴板仅在本机内存处理。");
         appearance=card(body,"拼音与联想");

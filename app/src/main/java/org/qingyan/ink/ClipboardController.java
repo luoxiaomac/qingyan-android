@@ -112,7 +112,7 @@ final class ClipboardController {
 
     void track(boolean showing, boolean privateField) {
         if (manager == null || prefs == null) return;
-        boolean wantReply = prefs.getBoolean("aiReply", false) && prefs.contains("secret");
+        boolean wantReply = prefs.getBoolean("aiReply", true) && prefs.contains("secret");
         boolean allow = showing && !privateField && (historyEnabled()
                 || prefs.getBoolean("codes", true)
                 || prefs.getBoolean("smartClip", false)
@@ -144,7 +144,7 @@ final class ClipboardController {
                 boolean save = historyEnabled() && stamp != lastClip;
                 long age = System.currentTimeMillis() - stamp;
                 boolean fresh = age >= 0 && age < 60000;
-                boolean wantReply = prefs.getBoolean("aiReply", false) && prefs.contains("secret");
+                boolean wantReply = prefs.getBoolean("aiReply", true) && prefs.contains("secret");
                 if (!save && fresh) {
                     if (prevOtp != null && stamp == codeStamp && prefs.getBoolean("codes", true) && stamp != usedCode) {
                         otp = prevOtp;
