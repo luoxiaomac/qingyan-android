@@ -63,6 +63,23 @@ with tempfile.TemporaryDirectory() as folder:
             *(package/(n+".java") for n in ("RepairPolicy","Mixed","English")))
         model=os.getenv("QY_PAIR_GRAM")
         run(*java[:-1],"org.qingyan.ink.PairReplay",*([model] if model else []))
+    if weights:=os.getenv("QY_4M"):
+        import hashlib, json
+        data=Path(weights).read_bytes()
+        digest=hashlib.sha256(data).hexdigest()
+        if len(data)!=4486280 or f'HASH="{digest}"' not in (package/"Neural.java").read_text():
+            raise SystemExit("Expected the pinned 4M model")
+        vocab=json.loads(json.loads(data[8:74376])["__metadata__"]["vocab"])
+        ids=bytearray(65536*2)
+        for i,ch in enumerate(vocab[3:8192],3):
+            if len(ch)==1 and ord(ch)<65536:
+                struct.pack_into("<H",ids,2*ord(ch),i)
+        table=Path(folder)/"ids"
+        table.write_bytes(ids)
+        run(jdk/"bin/javac","-encoding","UTF-8","-cp",folder,"-d",folder,"tests/SemanticReplay.java",
+            package/"SentenceRanker.java")
+        model=os.getenv("QY_PAIR_GRAM")
+        run(*java[:-1],"org.qingyan.ink.SemanticReplay",table,weights,*([model] if model else []))
     fixture=Path(folder)
     (fixture/"build").mkdir()
     binary.generate(fixture/"build"/"ink.qyd")

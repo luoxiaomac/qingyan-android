@@ -3,8 +3,18 @@ package org.qingyan.ink;
 
 public final class ToolsTest {
     public static void main(String[] args) throws Exception {
-        assert SpaceHold.delay(0,1000,0)==220 && SpaceHold.delay(0,1000,601)==340;
-        assert SpaceHold.delay(1,1000,600)==300 && SpaceHold.delay(1,1000,999)==400;
+        // While recording canSpeak() is false. UP must still reach the stop logic.
+        assert !SpaceHold.needsSetup(true,false);
+        assert !SpaceHold.needsSetup(false,true);
+        assert SpaceHold.needsSetup(false,false);
+        assert !SpaceHold.finishPanel(false,false,false,false,90);
+        assert SpaceHold.finishPanel(false,true,false,false,90);
+        assert SpaceHold.finishPanel(false,false,false,false,320);
+        assert SpaceHold.finishPanel(true,false,false,false,100);
+        assert SpaceHold.finishPanel(false,false,true,false,100);
+        assert SpaceHold.finishPanel(false,false,false,true,319);
+        assert SpaceHold.delay(0,1000,0)==120 && SpaceHold.delay(0,1000,601)==320;
+        assert SpaceHold.delay(1,1000,600)==220 && SpaceHold.delay(1,1000,999)==380;
         assert SpaceHold.delay(2,1000,0)==400 && SpaceHold.delay(2,1000,601)==500;
         assert Clips.hint("验证码 286492，手机号 13800001111")==null;
         assert Clips.hint("口令 13800001111")==null;

@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/luoxiaomac/qingyan-android/releases/tag/v0.23.0-preview">下载 Android 预览版</a> ·
+  <a href="https://github.com/luoxiaomac/qingyan-android/releases/tag/v0.24.0-preview">下载 Android 预览版</a> ·
   <a href="GUIDE.md">使用手册</a> ·
   <a href="AGENTS.md">让 AI 帮你改</a> ·
   <a href="docs/hello.md">为什么重写</a> ·
@@ -28,7 +28,7 @@
 
 ## 语音输入：短句顺手，长段不累
 
-- **说一小句，长按空格**：无拼音时按住空格，首帧录音就绪即震动提示，松手出字，上滑取消。支持快速（220ms）/ 标准（300ms）/ 稳妥（400ms）三档，连打时自动延后防误触，短按与横滑移光标绝不开麦。
+- **说一小句，长按空格**：无拼音时按住空格，首帧录音就绪即震动提示，松手出字，上滑取消。支持快速（120ms）/ 标准（220ms）/ 稳妥（400ms）三档，连打时自动延后防误触，默认短按和横滑不开麦。可单独开启「空格按下即预录」，短按也会启用麦克风，确认长按后才向识别服务发送音频。
 - **说一长段，用语音面板**：点一下开始，再点一下结束（最长 60 秒）；实时识别中可直接用两侧键删字、插标点、换行。
 - **语音引擎自选**：支持 **腾讯混元**（实时流式 + 可选整句复识）、**豆包 Seed-ASR**（实时流式）以及任意 **Whisper 兼容接口**，支持最多 20 个个人热词。
 - **张嘴说中文，直接出外语**：配好「文A」后，在语音面板左右一扫切目标语言，说完直接翻译上屏。
@@ -43,7 +43,7 @@
 
 ## 日常打字与隐私
 
-- **安装即用**：安装 [ARM64 APK](https://github.com/luoxiaomac/qingyan-android/releases/download/v0.23.0-preview/qingyan-arm64-preview.apk)（Android 8.0+），全拼、九键、中英混输（如 `wifimima`、`claudemoxing`）与英文补全直接可用；内置 81,636 条中文词条、18,000 英文词，支持加装万象语法模型和 4M 神经重排。
+- **安装即用**：安装 [ARM64 APK](https://github.com/luoxiaomac/qingyan-android/releases/download/v0.24.0-preview/qingyan-arm64-preview.apk)（Android 8.0+），全拼、九键、中英混输（如 `wifimima`、`claudemoxing`）与英文补全直接可用；内置 81,636 条中文词条、18,000 英文词，支持加装万象语法模型和 4M 神经重排。
 - **顺手手势**：上滑逗号输句号，横滑空格移光标，双击英文 Shift 锁定大写，九键左侧拼音栏逐音节筛选。
 - **克制联网**：**普通打字 100% 离线**，无内置云端账号，剪贴板历史默认关闭。验证码提示默认开启，仅在普通输入框弹出时本机检查 60 秒内最新一条非敏感剪贴板，可在设置中关闭。只有主动点 **文A** 或使用**语音**时，才会把本次草稿/录音发往你自己配置的接口。详见[隐私与许可](GUIDE.md#隐私与许可)。
 

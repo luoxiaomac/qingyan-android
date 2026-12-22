@@ -44,13 +44,13 @@ public:
     int segments(Results& output,int offset,const char* sound=nullptr) const;
     const char* code() const { return keys; }
 private:
-    static constexpr int beam=20, histories=8, repairSlot=beam+histories;
+    static constexpr int normalBeam=20, beam=24, histories=8, repairSlot=beam+histories;
     static_assert(repairSlot<=32,"rank masks use one bit per source");
     struct Path { int score; unsigned word; int prev,rank; History context=0; uint64_t fingerprint=0; };
     struct Frame {
         unsigned suffix[48];
         unsigned node(int span) const { return span>0 && span<=48 ? suffix[span-1] : 0; }
-        int count;
+        int count, limit=normalBeam;
         Path paths[repairSlot+1];
         History states[histories];
         int active;

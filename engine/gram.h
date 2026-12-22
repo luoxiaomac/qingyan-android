@@ -50,12 +50,10 @@ class Gram {
         return step(step(node,high),low);
     }
     // Keep common left contexts hot across a fan-out of keypad alternatives.
-    // The same left suffix often appears in many paths when testing one
-    // new word. Cache the first crossing too, keyed by the actual Han.
+    // Different histories can share one or more suffixes.
     struct Prefix {
         History key;
-        uint32_t node, child;
-        uint16_t next, lift;
+        uint32_t node;
     };
     Prefix cache[512]{};
     Prefix& find(History key,int length) {
@@ -63,9 +61,31 @@ class Gram {
         if(item.key!=key) {
             uint32_t node=0;
             while(length && node!=absent) node=follow(node,0x4dffu+((key>>(15*--length))&32767));
-            item={key,node,absent,0,0};
+            item={key,node};
         }
         return item;
+    }
+    // For one prior, locate every live suffix once across the entire fan-out.
+    struct Tail {
+        History prior;
+        uint32_t nodes[4];
+        unsigned mask;
+    };
+    Tail tails[256]{};
+    const Tail& suffixes(History prior) {
+        auto &t=tails[(prior*0x9e3779b97f4a7c15ULL)>>56];
+        if(t.prior!=prior) {
+            t.prior=prior;
+            t.mask=0;
+            for(int left=1;left<=4 && (prior>>(15*(left-1)));++left) {
+                History key=prior&((History(1)<<(15*left))-1);
+                uint32_t node=find(key,left).node;
+                if(node==absent) continue;
+                t.mask|=1u<<left;
+                t.nodes[left-1]=node;
+            }
+        }
+        return t;
     }
     int weight(uint32_t node,int penalty) const {
         if(node==absent || !(table[node]&256u)) return 0;
@@ -124,17 +144,11 @@ class Gram {
         }
         Evidence hits;
         const uint16_t first=han(w,0);
-        for(int left=1;left<=4 && (prior>>(15*(left-1)));++left) {
-            History key=prior&((History(1)<<(15*left))-1);
-            auto& item=find(key,left);
-            if(item.node==absent) continue;
-            if(item.next!=first) {
-                item.next=first;
-                item.child=follow(item.node,first);
-                item.lift=weight(item.child,80000);
-            }
-            hits.add<digits>(left,1,item.lift);
-            uint32_t node=item.child;
+        const auto& t=suffixes(prior);
+        for(unsigned bits=t.mask;bits;bits&=bits-1) {
+            int left=__builtin_ctz(bits);
+            uint32_t node=follow(t.nodes[left-1],first);
+            hits.add<digits>(left,1,weight(node,80000));
             for(int j=1;j<w.count && left+j<6 && node!=absent;j++) {
                 node=follow(node,han(w,j));
                 hits.add<digits>(left,j+1,weight(node,80000));
@@ -144,12 +158,17 @@ class Gram {
         if(final) return rear>best ? rear-best : 0;
         // Charge for each additional split. Recombining common single
         // characters should need evidence stronger than a whole word.
+        // The first one or two Han have too little history to earn the
+        // multi-width support bonus. Give actual hits a small head start
+        // before pruning. Do not accumulate it throughout a long sentence.
+        if(digits && best && !(prior>>30)) return best-26;
         return best-(digits ? 30 : 17);
     }
     template<bool digits, bool final> static int score(void* data, History h, const Word& w) {
         return static_cast<Gram*>(data)->join<digits>(h,w,final);
     }
-    LanguageModel keypad{this,extend<true>,score<true,false>,score<true,true>,nullptr,57};
+    // 64 strongest + 16 widths + 7 complete - 26 minimum split cost.
+    LanguageModel keypad{this,extend<true>,score<true,false>,score<true,true>,nullptr,61};
     LanguageModel adapter{this,extend<false>,score<false,false>,score<false,true>,&keypad,63};
 public:
     Gram()=default;

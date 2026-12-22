@@ -672,7 +672,7 @@ Java_org_qingyan_ink_Session_repairSentence(JNIEnv* env,jclass,jlong handle,jboo
 
 #include "neural.h"
 extern "C" JNIEXPORT jfloat JNICALL
-Java_org_qingyan_ink_Neural_difference(JNIEnv* env,jclass,jobject weights,jintArray tokens,jboolean follow) {
+Java_org_qingyan_ink_SentenceRanker_difference(JNIEnv* env,jclass,jobject weights,jintArray tokens,jboolean follow) {
     if(!tokens || !weights || env->GetDirectBufferCapacity(weights)!=NextChar::bytes) return 0;
     auto base=env->GetDirectBufferAddress(weights);
     int n=env->GetArrayLength(tokens);
@@ -683,7 +683,7 @@ Java_org_qingyan_ink_Neural_difference(JNIEnv* env,jclass,jobject weights,jintAr
 }
 
 extern "C" JNIEXPORT jint JNICALL
-Java_org_qingyan_ink_Neural_best(JNIEnv* env,jclass,jobject weights,jintArray prefix,jintArray tokens,
+Java_org_qingyan_ink_SentenceRanker_best(JNIEnv* env,jclass,jobject weights,jintArray prefix,jintArray tokens,
                                  jintArray decScores,jint count,jint seqLen,jfloat lambda) {
     if(!weights || !tokens || !decScores || env->GetDirectBufferCapacity(weights)!=NextChar::bytes) return 0;
     auto base=env->GetDirectBufferAddress(weights);

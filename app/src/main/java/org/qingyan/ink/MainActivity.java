@@ -394,16 +394,23 @@ public class MainActivity extends Activity {
             appearance.addView(trial,-1,dp(54));
             toggle(appearance,"输入框内预览拼音","inline",false);
             Switch hold=option(appearance,"长按空格听写",p.getBoolean("spaceSpeech",true));
-            Spinner speed=options(appearance,new String[]{"快速 · 220 毫秒","标准 · 300 毫秒","稳妥 · 400 毫秒"},
+            Spinner speed=options(appearance,new String[]{"快速 · 120 毫秒","标准 · 220 毫秒","稳妥 · 400 毫秒"},
                     p.getInt("holdMode",1));
             select(speed,i->p.edit().putInt("holdMode",i).apply());
             View speedWrap=(View)speed.getParent();
+            LinearLayout warm=new LinearLayout(this);
+            warm.setOrientation(LinearLayout.VERTICAL);
+            appearance.addView(warm,-1,-2);
+            toggle(warm,"空格按下即预录","spacePreRoll",false);
+            note(warm,"开启后短按也会亮麦克风指示灯。长按确认前只在本机缓存，松开或横滑即丢弃。");
+            warm.setVisibility(hold.isChecked()?View.VISIBLE:View.GONE);
             speedWrap.setVisibility(hold.isChecked()?View.VISIBLE:View.GONE);
             hold.setOnCheckedChangeListener((v,on)->{
                 p.edit().putBoolean("spaceSpeech",on).apply();
+                warm.setVisibility(on?View.VISIBLE:View.GONE);
                 speedWrap.setVisibility(on?View.VISIBLE:View.GONE);
             });
-            note(appearance,"连打时会稍等一下，震动后再说话。");
+            note(appearance,"连打时会延后触发，震动表示录音已就绪。");
             LinearLayout profiles=card(body,"分享与定制");
             note(profiles,"用 JSON 调整配色、键高、九键标点和翻译风格。密钥、热词、剪贴板和学习记录不导出。");
             LinearLayout pair=new LinearLayout(this);

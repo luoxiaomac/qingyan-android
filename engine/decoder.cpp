@@ -50,7 +50,7 @@ void Decoder::clear(Layout l) {
 
 void Decoder::Frame::insert(Path p) {
     int i = count;
-    if (i == beam && paths[i - 1].score >= p.score) return;
+    if (i == limit && paths[i - 1].score >= p.score) return;
     // Different segmentations can produce exactly the same Han sentence.
     // Merge those before they consume the limited slots for other readings.
     if(p.fingerprint) for(int j=0;j<count;j++) {
@@ -60,16 +60,16 @@ void Decoder::Frame::insert(Path p) {
         --count;
         break;
     }
-    if (i == beam) --i;
+    if (i == limit) --i;
     while (i && paths[i - 1].score < p.score) {
         paths[i] = paths[i - 1];
         --i;
     }
     paths[i] = p;
-    if (count < beam) ++count;
+    if (count < limit) ++count;
 }
 
-// An alternate final word may be absent from all 20 visible search paths
+// An alternate final word may be absent from all visible search paths
 // yet still win on the next key. Preserve its backpointer separately.
 void Decoder::Frame::retain(History state,Path p) {
     int slot=0;
@@ -93,13 +93,13 @@ void Decoder::Frame::retain(History state,Path p) {
 // Retained paths compete independently of the visible beam. Both floors
 // must be met before a candidate may be skipped, including on equal scores.
 int Decoder::Frame::floor() const {
-    if(count<beam || active<histories) return -2147483647;
+    if(count<limit || active<histories) return -2147483647;
     if(lowest<0) {
         lowest=0;
         for(int i=1;i<active;i++) if(paths[beam+i].score<paths[beam+lowest].score) lowest=i;
     }
     int threshold=paths[beam+lowest].score;
-    return threshold<paths[beam-1].score?threshold:paths[beam-1].score;
+    return threshold<paths[limit-1].score?threshold:paths[limit-1].score;
 }
 
 Decoder::Sources::Sources(const Frame& prefix,bool contextual):end(prefix.count) {
@@ -177,8 +177,8 @@ void Decoder::extend(Frame& dst,int start,unsigned id,const Word& w,const Source
     };
     for(int i=0;i<prefix.count;i++) {
         if(bounded && prefix.paths[i].score+ceiling<=floor) break;
-        if(i && !contextual && dst.count==beam &&
-           dst.paths[beam-1].score>=prefix.paths[i].score+ceiling) break;
+        if(i && !contextual && dst.count==dst.limit &&
+           dst.paths[dst.limit-1].score>=prefix.paths[i].score+ceiling) break;
         take(i);
     }
     if(join || contextual) for(int i=prefix.count;i<src.end;i++)
@@ -215,6 +215,9 @@ bool Decoder::push(char key) {
     keys[length] = 0;
     Frame& frame = frames[length];
     graph.begin(length);
+    // Only the model-backed keypad search needs extra competing paths.
+    // Keep the eight independent reading slots and the foreground beam intact.
+    frame.limit=layout==Layout::Digits && primary && primary->keypad ? beam : normalBeam;
     frame.count = frame.active = 0;
     frame.carried=false;
     // Each start position needs just one trie transition. An old dead suffix stays dead.
@@ -238,7 +241,7 @@ bool Decoder::push(char key) {
         }
         // QYD1 does not require sorted ids. Only use the outer bound if
         // validation proved monotonicity including the keypad bias.
-        const bool sorted=n.exact>beam && !locked && !prefix.carried &&
+        const bool sorted=n.exact>unsigned(frame.limit) && !locked && !prefix.carried &&
             (!contextual || (model->maxGain>=0 && model->maxGain<1000000)) && words.ordered(layout);
         const int bonus=(sorted && contextual ? model->maxGain : 0)+
             (layout==Layout::Digits && start ? ranking::maxJoin : 0);
@@ -248,9 +251,9 @@ bool Decoder::push(char key) {
             if (!matches(start, word)) continue;
             if(word.count==1) graph.connect(start,length);
             // Never lose a syllable edge needed by the reading rail.
-            if(sorted && j>=beam && (length-start>6 || graph.has(start,length))) {
-                int threshold=!model && layout==Layout::Letters && frame.count==beam
-                    ? frame.paths[beam-1].score : frame.floor();
+            if(sorted && j>=unsigned(frame.limit) && (length-start>6 || graph.has(start,length))) {
+                int threshold=!model && layout==Layout::Letters && frame.count==frame.limit
+                    ? frame.paths[frame.limit-1].score : frame.floor();
                 if(prefix.paths[0].score+ranking::exact(word,layout)+bonus<=threshold) break;
             }
             extend(frame,start,id,word,src);

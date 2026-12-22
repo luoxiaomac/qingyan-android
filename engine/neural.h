@@ -71,18 +71,33 @@ public:
     static constexpr int bytes=4486280;
     explicit NextChar(const void* base):data(static_cast<const int8_t*>(base)+74376) {}
 private:
+    // Only one inference owns these six layers. Causal attention lets a
+    // sibling candidate reuse an identical prefix at identical positions.
+    struct Prefix {
+        int ids[5],count;
+        float layers[6][5][3*D];
+    };
     // BOS and up to four preceding characters.
-    void encode(const int* ids,int count,float* output) const {
+    void encode(const int* ids,int count,float* output,Prefix* previous=nullptr) const {
         const int8_t* tok=data+2839040;
         auto scale=floats(152064);
-        float qkv[5][3*D],x[D],y[D],z[D],f[FF];
+        float scratch[5][3*D],x[D],y[D],z[D],f[FF];
         float states[5][D];
-        for(int t=0;t<count;t++)
+        int start=0;
+        if(previous) {
+            // The final position must produce a hidden state even when
+            // the new context is a shorter prefix of the preceding one.
+            while(start<count-1 && start<previous->count && previous->ids[start]==ids[start]) ++start;
+            memcpy(previous->ids,ids,size_t(count)*sizeof(int));
+            previous->count=count;
+        }
+        for(int t=start;t<count;t++)
             for(int j=0;j<D;j++) states[t][j]=tok[ids[t]*D+j]*scale[ids[t]]+floats(102912)[t*D+j];
         for(int layer=0;layer<6;layer++) {
+            auto* qkv=previous ? previous->layers[layer] : scratch;
             auto b=floats(16896*layer);
             auto w=data+184832+442368*layer;
-            for(int t=0;t<count;t++) {
+            for(int t=start;t<count;t++) {
                 for(int j=0;j<D;j++) x[j]=states[t][j];
                 norm(x,b+1536);
                 linear(x,D,qkv[t],3*D,w+331776,b+3072);
@@ -197,6 +212,8 @@ public:
         };
         auto* cache=static_cast<Entry*>(malloc(sizeof(Entry)*size_t(maxEvals)));
         if(!cache) return 0;
+        auto* previous=static_cast<Prefix*>(malloc(sizeof(Prefix)));
+        if(previous) previous->count=0;
         int cached=0;
         float totals[8]={};
         bool ok=true;
@@ -234,7 +251,7 @@ public:
                     slot=cached++;
                     cache[slot].n=kn[k];
                     memcpy(cache[slot].ids,keys[k],size_t(kn[k])*sizeof(int));
-                    encode(cache[slot].ids,cache[slot].n,cache[slot].state);
+                    encode(cache[slot].ids,cache[slot].n,cache[slot].state,previous);
                     cache[slot].hasLse=!sharedCtx;
                     if(!sharedCtx) cache[slot].lse=logSumExp(cache[slot].state);
                 } else if(!sharedCtx && !cache[slot].hasLse) {
@@ -245,6 +262,7 @@ public:
                 totals[k]+=sharedCtx ? logit : (logit-cache[slot].lse);
             }
         }
+        free(previous);
         free(cache);
         if(!ok) return 0;
         int best=0;

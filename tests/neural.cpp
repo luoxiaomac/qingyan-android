@@ -31,6 +31,13 @@ int main(int argc,char** argv) {
     for(int n=5;n<=9;n++) {
         int* seq=pairs[n-5];
         assert(fabsf(net.pairDelta(seq,n)-ref[n-5])<.002f);
+        // Compare cached sibling contexts with independent full evaluations,
+        // including the four-character sliding window boundary.
+        int branches[]={seq[n-4],seq[n-2],seq[n-3],seq[n-1]};
+        int tied[]={100,100};
+        assert(net.rerank(seq+1,n-5,branches,tied,2,2,.7f)==0);
+        int reversed[]={branches[2],branches[3],branches[0],branches[1]};
+        assert(net.rerank(seq+1,n-5,reversed,tied,2,2,.7f)==1);
         for(int j=n-4;j<n;j+=2) {
             int tmp=seq[j]; seq[j]=seq[j+1]; seq[j+1]=tmp;
         }

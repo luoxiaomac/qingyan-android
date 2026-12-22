@@ -175,7 +175,8 @@ final class VoicePanel extends LinearLayout {
             else { v.setScaleX(1); v.setScaleY(1); }
         }
         if(busy) return true;
-        if(!ime.canSpeak()) {
+        // canSpeak gates only a new recording. It is false throughout capture.
+        if(SpaceHold.needsSetup(active,ime.canSpeak())) {
             if(a==ACTION_UP) { KeyGrid.feedback(v); setup.run(); }
             return true;
         }
@@ -184,7 +185,9 @@ final class VoicePanel extends LinearLayout {
             KeyGrid.feedback(v);
             if(!second) ime.voice(true,false);
             if(active) postDelayed(hold,320);
-        } else if(a==ACTION_CANCEL || a==ACTION_POINTER_DOWN) {
+        } else if(a==ACTION_CANCEL || a==ACTION_POINTER_DOWN
+                || (a==ACTION_UP && android.os.Build.VERSION.SDK_INT>=33
+                    && (e.getFlags()&MotionEvent.FLAG_CANCELED)!=0)) {
             removeCallbacks(hold);
             if(active) ime.cancelVoice();
         } else if(active && (a==ACTION_MOVE || a==ACTION_UP)) {
@@ -194,7 +197,7 @@ final class VoicePanel extends LinearLayout {
             if(armed!=next){ armed=next; KeyGrid.feedback(v); refresh(); }
             if(a==ACTION_UP) {
                 removeCallbacks(hold);
-                if(armed || second || dragging || e.getEventTime()-e.getDownTime()>=320) {
+                if(SpaceHold.finishPanel(armed,second,dragging,held,e.getEventTime()-e.getDownTime())) {
                     ime.tap(v,true); ime.voice(false,armed);
                 } else { held=false; refresh(); }
             }

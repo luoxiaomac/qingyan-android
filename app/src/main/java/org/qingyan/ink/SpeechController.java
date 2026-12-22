@@ -21,7 +21,27 @@ final class SpeechController {
     private final ExecutorService microphone =
             Executors.newSingleThreadExecutor(r -> new Thread(r, "ink-mic"));
 
-    private Microphone.Clip clip;
+    private Microphone.Clip clip, warm;
+    private final Runnable expireWarm = this::discardWarm;
+
+    void prepareSpace(boolean preRoll) {
+        discardWarm();
+        if (ime.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != 0) return;
+        Microphone.Clip pending = new Microphone.Clip();
+        warm = pending;
+        microphone.execute(() -> pending.prepare(ime, preRoll));
+        ui.postDelayed(expireWarm, 900);
+    }
+
+    void discardWarm() {
+        ui.removeCallbacks(expireWarm);
+        Microphone.Clip pending = warm;
+        warm = null;
+        if (pending != null) {
+            pending.cancel();
+            microphone.execute(pending::discard);
+        }
+    }
     private InputConnection voiceEditor;
     private String provisional = "";
     private int voiceAnchor = -1;
@@ -85,6 +105,7 @@ final class SpeechController {
     }
 
     void cancelAll() {
+        discardWarm();
         if (recovery != null) { recovery.dismiss(); recovery = null; }
         if (clip != null) clip.cancel();
         clearSpeech();
@@ -94,7 +115,7 @@ final class SpeechController {
     void shutdown() {
         cancelAll();
         dropReceipt();
-        microphone.shutdownNow();
+        microphone.shutdown(); // Let the queued hardware release finish.
     }
 
     void cancelHint(boolean cancel) {
@@ -178,7 +199,11 @@ final class SpeechController {
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             return;
         }
-        Microphone.Clip recording = new Microphone.Clip();
+        Microphone.Clip recording = fromSpace && warm != null ? warm : new Microphone.Clip();
+        if (recording == warm) {
+            ui.removeCallbacks(expireWarm);
+            warm = null;
+        } else discardWarm();
         clip = recording;
         recording.language = language(prefs);
         if (recording.language < 0 && prefs.getBoolean("speechPunctuation", false))
@@ -357,11 +382,11 @@ final class SpeechController {
                     if (recording.pauses != null && recording.live != null)
                         recording.pauses.meter(volume, provisional);
                     // First meter update follows the first valid PCM block.
-                    if (recording.fromSpace && !recording.ready && !recording.released && !recording.cancelled) {
+                    if (!recording.ready && !recording.released && !recording.cancelled) {
                         recording.ready = true;
                         ime.tap(ime.board, false);
                         ime.board.voiceState();
-                        if (!recording.cancelHint) ime.board.audio(volume, "上滑取消");
+                        if (recording.fromSpace && !recording.cancelHint) ime.board.audio(volume, "上滑取消");
                     }
                     ime.board.audio(volume, null);
                 }));

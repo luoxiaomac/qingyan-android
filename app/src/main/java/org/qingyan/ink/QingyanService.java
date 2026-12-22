@@ -575,6 +575,8 @@ public final class QingyanService extends InputMethodService {
     }
     void editSpeech(String insert) { speech.editSpeech(insert); }
     void cancelVoice(){ stopTools(); render(); }
+    void prepareSpace() { speech.prepareSpace(prefs.getBoolean("spacePreRoll",false)); }
+    void discardWarm() { speech.discardWarm(); }
     boolean beginSpaceSpeech() { return speech.beginSpaceSpeech(prefs); }
     void voice(boolean down,boolean cancel) { speech.voice(prefs,down,cancel,false); }
 

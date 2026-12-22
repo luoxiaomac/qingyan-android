@@ -61,10 +61,32 @@ public final class Microphone extends Activity {
             int mode=manager.getMode();
             return mode==AudioManager.MODE_IN_CALL || mode==AudioManager.MODE_IN_COMMUNICATION;
         }
-        byte[] capture(android.content.Context context,java.util.function.IntConsumer meter) throws IOException {
-            if(cancelled || released) throw new IOException();
-            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO);
-            AudioManager manager=context.getSystemService(AudioManager.class);
+        // Access only on ink-mic. Only explicit pre-roll starts capture here.
+        private AudioRecord prepared;
+        void prepare(android.content.Context context,boolean preRoll) {
+            if(cancelled) return;
+            try {
+                prepared=open(context.getSystemService(AudioManager.class),preRoll);
+                // The platform PCM buffer holds the opening syllable until handoff.
+                // No stream, upload, or intermediate file exists at this stage.
+                if(preRoll && !cancelled && !released) prepared.startRecording();
+            } catch(IOException | RuntimeException ignored) {
+                discard(); // Retry on confirmed hold.
+            }
+        }
+        void discard() {
+            AudioRecord old=prepared;
+            prepared=null;
+            if(old!=null) close(old);
+        }
+        private static void close(AudioRecord record) {
+            try {
+                if(record.getRecordingState()==AudioRecord.RECORDSTATE_RECORDING) record.stop();
+            } catch(IllegalStateException ignored) {
+                // Hardware may have gone away during capture.
+            } finally { record.release(); }
+        }
+        private AudioRecord open(AudioManager manager,boolean preRoll) throws IOException {
             AudioDeviceInfo mic=null;
             for(AudioDeviceInfo d:manager.getDevices(AudioManager.GET_DEVICES_INPUTS))
                 if(d.getType()==AudioDeviceInfo.TYPE_BUILTIN_MIC) { mic=d; break; }
@@ -72,19 +94,44 @@ public final class Microphone extends Activity {
             int channel=AudioFormat.CHANNEL_IN_MONO, format=AudioFormat.ENCODING_PCM_16BIT;
             int min=AudioRecord.getMinBufferSize(16000,channel,format);
             if(min<=0) throw new IOException();
-            AudioRecord record=new AudioRecord(MediaRecorder.AudioSource.MIC,16000,channel,format,Math.max(min*2,8192));
+            AudioRecord record=new AudioRecord(MediaRecorder.AudioSource.MIC,16000,channel,format,Math.max(min*2,preRoll?24000:8192));
             try {
                 // A routing preference can be declined by USB or wired headsets.
                 if(mic!=null) record.setPreferredDevice(mic);
+                if(record.getState()!=AudioRecord.STATE_INITIALIZED) throw new IOException();
+                return record;
+            } catch(IOException | RuntimeException failure) {
+                record.release();
+                throw failure;
+            }
+        }
+        byte[] capture(android.content.Context context,java.util.function.IntConsumer meter) throws IOException {
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO);
+            AudioManager manager=context.getSystemService(AudioManager.class);
+            AudioRecord record=prepared;
+            prepared=null;
+            if(record==null) {
                 if(cancelled || released) throw new IOException();
-                record.startRecording();
+                record=open(manager,false);
+            }
+            try {
+                if(cancelled || released || inCall(manager)) throw new IOException();
+                if(record.getRecordingState()!=AudioRecord.RECORDSTATE_RECORDING) record.startRecording();
                 SpeechFrames bytes=new SpeechFrames();
                 byte[] block=new byte[640];
-                int tick=0;
+                int nextMeter=320;
+                long lastData=android.os.SystemClock.elapsedRealtime();
                 while(!cancelled && !released) {
-                    // Report readiness after 10 ms of real PCM. Two half reads keep
-                    // the following 40 ms streaming frames aligned.
-                    int n=record.read(block,0,tick<2?block.length/2:block.length);
+                    // Signal readiness after 10 ms of PCM, even if the driver
+                    // returns partial blocks. SpeechFrames handles 40 ms framing.
+                    // Never wait for a stalled route to complete a blocking read on UP.
+                    int n=record.read(block,0,bytes.size()<320?320-bytes.size():block.length,AudioRecord.READ_NON_BLOCKING);
+                    if(n==0) {
+                        if(android.os.SystemClock.elapsedRealtime()-lastData>1500) throw new IOException();
+                        android.os.SystemClock.sleep(5);
+                        continue;
+                    }
+                    lastData=android.os.SystemClock.elapsedRealtime();
                     AudioDeviceInfo route=record.getRoutedDevice();
                     // Android can report no route during startup. Keep those initial samples.
                     if(route!=null && route.getType()==AudioDeviceInfo.TYPE_BLUETOOTH_SCO)
@@ -92,7 +139,8 @@ public final class Microphone extends Activity {
                     if(n<=0 || inCall(manager)) throw new IOException();
                     bytes.write(block,0,n);
                     if(live!=null && !cancelled) bytes.drain(live::feed,false);
-                    if(tick++%4==0) {
+                    if(bytes.size()>=nextMeter) {
+                        nextMeter=bytes.size()+2560;
                         int peak=0;
                         for(int i=1;i<n;i+=2) peak=Math.max(peak,Math.abs((block[i]<<8)|(block[i-1]&255)));
                         meter.accept(peak);
@@ -103,11 +151,7 @@ public final class Microphone extends Activity {
                 if(live!=null) bytes.drain(live::feed,true);
                 return bytes.toByteArray();
             } finally {
-                try {
-                    if(record.getRecordingState()==AudioRecord.RECORDSTATE_RECORDING) record.stop();
-                } catch(IllegalStateException ignored) {
-                    // Hardware may have gone away during capture.
-                } finally { record.release(); }
+                close(record);
             }
         }
     }

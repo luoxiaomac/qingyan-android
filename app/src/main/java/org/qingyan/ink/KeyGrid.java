@@ -18,6 +18,10 @@ final class KeyGrid extends android.widget.FrameLayout {
     private final ArrayList<Press> down = new ArrayList<>(2);
     private Press heldDelete, heldSpace, preview;
     private final Runnable speak=this::startSpeech;
+    private void disarmSpace() {
+        removeCallbacks(speak);
+        ime.discardWarm();
+    }
     private void startSpeech() {
         Press p=heldSpace;
         if(p!=null && isShown() && down.size()==1 && !p.sliding && ime.spaceSpeech()) {
@@ -113,7 +117,7 @@ final class KeyGrid extends android.widget.FrameLayout {
             if(getParent() instanceof Keyboard) ((Keyboard)getParent()).dismissBubble(fire && !p.trackingSwipe && !p.symbol);
         }
         if(p==heldSpace) {
-            removeCallbacks(speak);
+            disarmSpace();
             heldSpace=null;
         }
         if (p == heldDelete) {
@@ -280,14 +284,6 @@ final class KeyGrid extends android.widget.FrameLayout {
         ime.beforeKey((String)next.key.getTag());
         next.deltaMs=lastTap>0 ? (int)Math.min(1000L,Math.max(0L,next.start-lastTap)) : 0;
         next.quick=lastTap>0 && next.start-lastTap<115;
-        if(heldSpace!=null) {
-            removeCallbacks(speak);
-            if(heldSpace.recording) {
-                finish(down.indexOf(heldSpace),false);
-                return;
-            }
-        }
-
         for (int i = down.size()-1; i >= 0; --i) {
             Press p = down.get(i);
             String code = (String)p.key.getTag();
@@ -313,7 +309,8 @@ final class KeyGrid extends android.widget.FrameLayout {
         }
         if(down.isEmpty() && "space".equals(next.key.getTag()) && ime.spaceSpeech()) {
             heldSpace=next;
-            // No microphone or network work until an unambiguous hold.
+            // Optional pre-roll stays local. Only the confirmed hold can start ASR.
+            ime.prepareSpace();
             postDelayed(speak,ime.speechDelay(next.start,lastLetter));
         }
         if(getParent() instanceof Keyboard) {
@@ -345,6 +342,14 @@ final class KeyGrid extends android.widget.FrameLayout {
             if(action==MotionEvent.ACTION_UP) cancelPresses();
             return true;
         }
+        // A second contact can land in the margin and never resolve to a key.
+        if(action==MotionEvent.ACTION_POINTER_DOWN && heldSpace!=null) {
+            disarmSpace();
+            if(heldSpace.recording) {
+                cancelPresses();
+                return true;
+            }
+        }
         if(action==MotionEvent.ACTION_POINTER_DOWN && heldDelete!=null &&
                 (heldDelete.selecting || heldDelete.undo || heldDelete.trackingSwipe)) {
             cancelPresses();
@@ -356,7 +361,7 @@ final class KeyGrid extends android.widget.FrameLayout {
             int pos=e.findPointerIndex(p.id);
             if(pos>=0 && down.size()==1 && e.getPointerCount()==1 && !p.repeated) {
                 float dx=e.getX(pos)-p.origin,up=p.startY-e.getY(pos);
-                if(p==heldSpace && !p.recording && (Math.abs(dx)>slop || Math.abs(up)>slop)) removeCallbacks(speak);
+                if(p==heldSpace && !p.recording && (Math.abs(dx)>slop || Math.abs(up)>slop)) disarmSpace();
                 if(p.recording) {
                     if(ime.activeSpaceSpeech()) {
                         boolean cancel=up>stride*(p.clear?2.8f:3.7f);
@@ -395,7 +400,7 @@ final class KeyGrid extends android.widget.FrameLayout {
                 }
                 if(t9 && "space".equals(p.key.getTag()) && !ime.hasPending() && !p.recording && !p.sliding &&
                         (p.trackingSwipe || (up>stride*1.2f && up>Math.abs(dx)*1.35f))) {
-                    removeCallbacks(speak);
+                    disarmSpace();
                     p.trackingSwipe=true;
                     boolean armed=up>=stride*1.5f && up>Math.abs(dx)*1.25f;
                     if(armed!=p.symbol) ime.tap(p.key,true);
@@ -427,7 +432,7 @@ final class KeyGrid extends android.widget.FrameLayout {
                 int steps=(int)((e.getX(pos)-p.origin)/stride);
                 if(steps!=0) {
                     if(!p.sliding) ime.tap(p.key,true);
-                    removeCallbacks(speak);
+                    disarmSpace();
                     p.sliding=true;
                     p.origin+=steps*stride;
                     ime.moveCursor(steps);

@@ -10,11 +10,11 @@
 | --- | --- | --- |
 | 翻译语气与语言 | Cloud.java 的 TONE、LANG、translate，ServiceSettings.java，QingyanService.java 的草稿流程 | 保持已有语言下标与用户选项一致。原文按数据处理，保留名字、语气、换行和链接，输出只有译文。 |
 | 外观、键位、面板与配置分享 | Appearance.java、Keyboard.java、DeckPanels.java、KeyArt.java、NineRail.java、Profile.java | 检查浅色、深色、拟态、横屏、系统底栏和窄屏。图标变小也要保留足够的触控范围。导出配置严禁包含密钥或隐私数据。 |
-| 滑动、震动、剪贴板与热区 | KeyGrid.java、KeyPulse.java、SpaceHold.java、DeleteDrag.java、TouchCalibrator.java、ClipboardController.java | 选词优先，横滑移光标，左滑删词先预选再删，长按才开麦，首帧就绪再给提示。测试多指、取消和切换输入框。 |
+| 滑动、震动、剪贴板与热区 | KeyGrid.java、KeyPulse.java、SpaceHold.java、DeleteDrag.java、TouchCalibrator.java、ClipboardController.java | 选词优先，横滑移光标，左滑删词先预选再删，默认长按才开麦，按下即预录须单独开启，确认长按前不发送音频，首帧就绪再给提示。测试多指、取消和切换输入框。 |
 | 语音链路与后处理 | SpeechController.java、Microphone.java、SpeechFrames.java、LiveSpeech.java、TencentSentence.java、Dictation.java、SpeechText.java、VoicePanel.java、VoiceOverlay.java | 保留首帧，取消和切换输入框后丢弃迟到的结果。真实录音与云端测试须由用户授权。 |
 | 中文词、读音、学习与表情 | data/chat.tsv、readings.tsv、keypad.tsv，Personal.java、EmojiSuggest.java、RepairPolicy.java，tools/builtin.py | 一个词的多种读音可共存。别用整句硬编码修一条测试。词库更新先保留原始频次，改读音时指定旧音。 |
 | 英文补全与混输 | data/en_*.tsv、English.java、Mixed.java | 词表按小写键排序，检查中文简拼与完整读音冲突。补全要点选，空格不代替用户改词。 |
-| 拼音切分、重排与候选 | engine/decoder.cpp、keypad.h、ranking.h、gram.h、neural.h，app/src/main/cpp/session.cpp，Neural.java | 分开测全拼、九键。比较开关语法模型与 4M 重排前后的首选、前五和尾延迟。 |
+| 拼音切分、重排与候选 | engine/decoder.cpp、keypad.h、ranking.h、gram.h、neural.h，app/src/main/cpp/session.cpp，Neural.java、SentenceRanker.java | 分开测全拼、九键。比较开关语法模型与 4M 重排前后的首选、前五和尾延迟。 |
 | 包导入与构建 | PackSettings.java、DictionaryStore.java、PackDownload.java、PackSources.java、tools/build.py、tools/snapshot.py | 验证、索引和下载放后台。新增源码或资源后检查源码归档白名单。 |
 
 ## 可以直接交给 Agent 的任务
