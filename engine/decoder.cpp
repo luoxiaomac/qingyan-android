@@ -125,6 +125,8 @@ Decoder::Sources::Sources(const Frame& prefix,bool contextual):end(prefix.count)
 void Decoder::extend(Frame& dst,int start,unsigned id,const Word& w,const Sources& src) {
     const Frame& prefix=frames[start];
     int gain=ranking::exact(w,layout);
+    if(!start && !locked && model && model->initial && !prefix.paths[0].context)
+        gain+=model->initial(model->data,w);
     const bool join=layout==Layout::Digits && start && keys[start-1]!=39 && (w.categories&2);
     const bool contextual=model && (start ? keys[start-1]!=39 : prefix.paths[0].context!=0);
     const unsigned category=layout==Layout::Digits ? w.categories&1 : 0;
@@ -143,25 +145,25 @@ void Decoder::extend(Frame& dst,int start,unsigned id,const Word& w,const Source
     if(bounded && prefix.paths[0].score+ceiling<=floor) return;
     uint64_t suffix=0,scale=1;
     int scores[repairSlot];
-    unsigned computed=0;
+    uint64_t computed=0;
     const bool byReading=layout==Layout::Digits && model && primary->keypad;
     Path best{-2147483647,id,start,0};
     auto take=[&](int i) {
         int rank=src.rank[i];
         auto& prev=prefix.paths[rank];
         int value=prev.score+gain;
-        if(join && (src.joins&(1u<<i))) value+=ranking::maxJoin;
+        if(join && (src.joins&(1ULL<<i))) value+=ranking::maxJoin;
         History prior=contextual ? prev.context : 0;
         if(prior) {
             int at=src.same[i];
-            if(!(computed&(1u<<at))) {
+            if(!(computed&(1ULL<<at))) {
                 scores[at]=model->score(model->data,prior,w);
-                computed|=1u<<at;
+                computed|=1ULL<<at;
             }
             value+=scores[at];
         }
         if(value<=floor) return;
-        if(prior && (src.penalized&(1u<<i))) value-=8;
+        if(prior && (src.penalized&(1ULL<<i))) value-=8;
         if(scale==1) for(int j=0;j<w.count*3;j++) {
             suffix=suffix*257+static_cast<unsigned char>(w.text[j]);
             scale*=257;
@@ -235,13 +237,14 @@ bool Decoder::push(char key) {
             const bool weakCut=model && primary->keypad && start>locked && graph.ambiguousSingle(start);
             for(int i=0;i<src.end;i++) {
                 Word tail=words.entry(prefix.paths[src.rank[i]].word);
-                if(tail.categories&1) src.joins|=1u<<i;
-                if(weakCut && !words.syllable(tail.syllables[tail.count-1])[1]) src.penalized|=1u<<i;
+                if(tail.categories&1) src.joins|=1ULL<<i;
+                if(weakCut && !words.syllable(tail.syllables[tail.count-1])[1]) src.penalized|=1ULL<<i;
             }
         }
         // QYD1 does not require sorted ids. Only use the outer bound if
         // validation proved monotonicity including the keypad bias.
-        const bool sorted=n.exact>unsigned(frame.limit) && !locked && !prefix.carried &&
+        const bool sorted=(start || !model || !model->initial) &&
+            n.exact>unsigned(frame.limit) && !locked && !prefix.carried &&
             (!contextual || (model->maxGain>=0 && model->maxGain<1000000)) && words.ordered(layout);
         const int bonus=(sorted && contextual ? model->maxGain : 0)+
             (layout==Layout::Digits && start ? ranking::maxJoin : 0);

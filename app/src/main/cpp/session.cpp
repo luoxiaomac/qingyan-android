@@ -684,7 +684,7 @@ Java_org_qingyan_ink_SentenceRanker_difference(JNIEnv* env,jclass,jobject weight
 
 extern "C" JNIEXPORT jint JNICALL
 Java_org_qingyan_ink_SentenceRanker_best(JNIEnv* env,jclass,jobject weights,jintArray prefix,jintArray tokens,
-                                 jintArray decScores,jint count,jint seqLen,jfloat lambda) {
+                                 jintArray decScores,jint count,jint seqLen,jfloat lambda,jobject windows) {
     if(!weights || !tokens || !decScores || env->GetDirectBufferCapacity(weights)!=NextChar::bytes) return 0;
     auto base=env->GetDirectBufferAddress(weights);
     if(!base || (reinterpret_cast<uintptr_t>(base)&3)) return 0;
@@ -698,5 +698,7 @@ Java_org_qingyan_ink_SentenceRanker_best(JNIEnv* env,jclass,jobject weights,jint
     jint scores[8];
     env->GetIntArrayRegion(tokens,0,count*seqLen,flat);
     env->GetIntArrayRegion(decScores,0,count,scores);
-    return NextChar(base).rerank(prefixLen?pre:nullptr,prefixLen,flat,scores,count,seqLen,lambda);
+    auto cache=windows && env->GetDirectBufferCapacity(windows)==NextChar::cacheBytes ?
+        static_cast<unsigned char*>(env->GetDirectBufferAddress(windows)) : nullptr;
+    return NextChar(base).rerank(prefixLen?pre:nullptr,prefixLen,flat,scores,count,seqLen,lambda,28,cache);
 }

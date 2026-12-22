@@ -13,6 +13,7 @@ namespace ink {
 // Fixed, digest-pinned int8 Safetensors layout. No arbitrary shapes or offsets
 // are read from the input. The prefix is bounded to BOS plus four characters.
 class NextChar {
+    friend struct NeuralMathTest;
     static constexpr int D=192, H=48, FF=768;
     const int8_t* data;
     const float* floats(size_t offset) const {
@@ -39,6 +40,34 @@ class NextChar {
         return result;
 #endif
     }
+#ifdef __ARM_NEON
+    // exp on nonpositive arguments only (Gaussian and shifted logits).
+    static float32x4_t negExp(float32x4_t x) {
+        x=vmaxq_f32(x,vdupq_n_f32(-87.f));
+        float32x4_t k=vrndnq_f32(vmulq_n_f32(x,1.44269504f));
+        float32x4_t r=vfmsq_n_f32(x,k,.69314718f);
+        float32x4_t p=vdupq_n_f32(1.f/720.f);
+        p=vfmaq_f32(vdupq_n_f32(1.f/120.f),r,p);
+        p=vfmaq_f32(vdupq_n_f32(1.f/24.f),r,p);
+        p=vfmaq_f32(vdupq_n_f32(1.f/6.f),r,p);
+        p=vfmaq_f32(vdupq_n_f32(.5f),r,p);
+        p=vfmaq_f32(vdupq_n_f32(1.f),r,p);
+        p=vfmaq_f32(vdupq_n_f32(1.f),r,p);
+        return vmulq_f32(p,vreinterpretq_f32_s32(vshlq_n_s32(vaddq_s32(vcvtq_s32_f32(k),vdupq_n_s32(127)),23)));
+    }
+    // Abramowitz & Stegun 7.1.26, vectorized for GELU.
+    static float32x4_t erf4(float32x4_t x) {
+        float32x4_t one=vdupq_n_f32(1.f);
+        auto t=vdivq_f32(one,vfmaq_n_f32(one,vabsq_f32(x),.3275911f));
+        auto p=vdupq_n_f32(1.061405429f);
+        p=vfmaq_f32(vdupq_n_f32(-1.453152027f),t,p);
+        p=vfmaq_f32(vdupq_n_f32(1.421413741f),t,p);
+        p=vfmaq_f32(vdupq_n_f32(-.284496736f),t,p);
+        p=vfmaq_f32(vdupq_n_f32(.254829592f),t,p);
+        auto v=vfmsq_f32(one,vmulq_f32(t,p),negExp(vnegq_f32(vmulq_f32(x,x))));
+        return vbslq_f32(vcltq_f32(x,vdupq_n_f32(0)),vnegq_f32(v),v);
+    }
+#endif
     static void norm(float* x,const float* b) {
         float mean=0,var=0;
         for(int j=0;j<D;j++) mean+=x[j];
@@ -107,7 +136,15 @@ private:
                 for(int j=0;j<D;j++) x[j]=(states[t][j]+=z[j]);
                 norm(x,b+1920);
                 linear(x,D,f,FF,w,b);
+#ifdef __ARM_NEON
+                for(int j=0;j<FF;j+=4) {
+                    auto v=vld1q_f32(f+j);
+                    auto e=erf4(vmulq_n_f32(v,.70710678f));
+                    vst1q_f32(f+j,vmulq_f32(v,vmulq_n_f32(vaddq_f32(vdupq_n_f32(1.f),e),.5f)));
+                }
+#else
                 for(float& v:f) v*=.5f*(1+erff(v*.70710678f));
+#endif
                 linear(f,FF,z,D,w+147456,b+2304);
                 for(int j=0;j<D;j++) states[t][j]+=z[j];
             }
@@ -133,7 +170,15 @@ private:
             if(logits[i]>peak) peak=logits[i];
         }
         float sum=0;
+#ifdef __ARM_NEON
+        for(int j=0;j<8192;j+=4) {
+            float v[4];
+            vst1q_f32(v,negExp(vsubq_f32(vld1q_f32(logits+j),vdupq_n_f32(peak))));
+            for(float t:v) sum+=t;
+        }
+#else
         for(float x:logits) sum+=expf(x-peak);
+#endif
         return peak+logf(sum);
     }
     float logProbability(const int* context,int count,int target) const {
@@ -161,11 +206,15 @@ public:
         context[count]=ids[prefix+1];
         return diff+logProbability(context,count+1,ids[prefix+3])-a;
     }
+    // Opaque storage supplied by a single model and scorer. No native
+    // handles, thread-local history or global references to editor text.
+    static constexpr int slots=64, stride=800, cacheBytes=slots*stride;
+    static_assert(stride>=24+D*sizeof(float),"window state exceeds cache slot");
     // Full-sentence N-best rerank fused with QYD decoder scores (5.5 units/nat).
     // Deduplicates shared 4-char context windows and skips softmax when all
     // candidates share the exact same context at a position.
     int rerank(const int* prefix,int prefixLen,const int* tokens,const int* decScores,
-               int count,int seqLen,float lambda,int maxEvals=28) const {
+               int count,int seqLen,float lambda,int maxEvals=28,unsigned char* recent=nullptr) const {
         if(count<2 || count>8 || seqLen<1 || seqLen>48 || prefixLen<0 || prefixLen>4) return 0;
         if(prefixLen && (!prefix || !valid(prefix,prefixLen))) return 0;
         if(!tokens || !decScores || !valid(tokens,count*seqLen)) return 0;
@@ -215,6 +264,9 @@ public:
         auto* previous=static_cast<Prefix*>(malloc(sizeof(Prefix)));
         if(previous) previous->count=0;
         int cached=0;
+        struct Use { unsigned char slot,branch; int target; bool normalize; };
+        Use uses[48*8];
+        int order[32],used=0;
         float totals[8]={};
         bool ok=true;
         for(int pos=0;pos<seqLen && ok;pos++) {
@@ -251,20 +303,73 @@ public:
                     slot=cached++;
                     cache[slot].n=kn[k];
                     memcpy(cache[slot].ids,keys[k],size_t(kn[k])*sizeof(int));
-                    encode(cache[slot].ids,cache[slot].n,cache[slot].state,previous);
-                    cache[slot].hasLse=!sharedCtx;
-                    if(!sharedCtx) cache[slot].lse=logSumExp(cache[slot].state);
-                } else if(!sharedCtx && !cache[slot].hasLse) {
-                    cache[slot].lse=logSumExp(cache[slot].state);
-                    cache[slot].hasLse=true;
+                    cache[slot].hasLse=false;
                 }
-                float logit=score(cache[slot].state,tokens[k*seqLen+pos]);
-                totals[k]+=sharedCtx ? logit : (logit-cache[slot].lse);
+                cache[slot].hasLse|=!sharedCtx;
+                uses[used++]={static_cast<unsigned char>(slot),static_cast<unsigned char>(k),
+                              tokens[k*seqLen+pos],!sharedCtx};
             }
+        }
+        if(!ok) { free(previous); free(cache); return 0; }
+
+        // Sort only distinct contexts, never the score accumulation order.
+        auto before=[](const Entry& a,const Entry& b) {
+            for(int j=1;j<a.n && j<b.n;j++)
+                if(a.ids[j]!=b.ids[j]) return a.ids[j]<b.ids[j];
+            return a.n<b.n;
+        };
+        for(int i=0;i<cached;i++) {
+            int j=i;
+            while(j && before(cache[i],cache[order[j-1]])) {
+                order[j]=order[j-1]; --j;
+            }
+            order[j]=i;
+        }
+        for(int i=0;i<cached;i++) {
+            Entry& e=cache[order[i]];
+            // A BOS marker plus four 13-bit ids uniquely identifies a window.
+            uint64_t key=2;
+            for(int k=1;k<e.n;k++) key=(key<<13)|unsigned(e.ids[k]);
+            unsigned char* slot=nullptr;
+            bool hit=false,normalized=false;
+            uint64_t newest=0,oldest=UINT64_MAX;
+            if(recent) {
+                for(int j=0;j<slots;++j) {
+                    auto* p=recent+j*stride;
+                    uint64_t tag,stamp;
+                    memcpy(&tag,p,8);
+                    memcpy(&stamp,p+8,8);
+                    if(tag==key) { slot=p; hit=true; }
+                    if(!hit && stamp<oldest) { oldest=stamp; slot=p; }
+                    if(stamp>newest) newest=stamp;
+                }
+            }
+            if(hit) {
+                memcpy(e.state,slot+24,sizeof e.state);
+                normalized=slot[16]!=0;
+                if(normalized) memcpy(&e.lse,slot+20,sizeof e.lse);
+            } else encode(e.ids,e.n,e.state,previous);
+            if(e.hasLse && !normalized) {
+                e.lse=logSumExp(e.state);
+                normalized=true;
+            }
+            if(slot) {
+                ++newest;
+                memcpy(slot,&key,8);
+                memcpy(slot+8,&newest,8);
+                slot[16]=normalized;
+                if(normalized) memcpy(slot+20,&e.lse,sizeof e.lse);
+                if(!hit) memcpy(slot+24,e.state,sizeof e.state);
+            }
+        }
+        for(int i=0;i<used;i++) {
+            const Use& u=uses[i];
+            const Entry& e=cache[u.slot];
+            float logit=score(e.state,u.target);
+            totals[u.branch]+=u.normalize ? logit-e.lse : logit;
         }
         free(previous);
         free(cache);
-        if(!ok) return 0;
         int best=0;
         float bestVal=totals[0]+lambda*(float(decScores[0])/5.5f);
         for(int k=1;k<count;k++) {

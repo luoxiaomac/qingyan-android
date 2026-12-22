@@ -268,7 +268,7 @@ final class Keyboard extends LinearLayout {
         }
         boolean writing=draft!=null, voice=sending && !writing;
         boolean hint=otp!=null && !writing && !sending && !recording;
-        tabs.setVisibility(symbols ? VISIBLE:GONE);
+        setVis(tabs, symbols ? VISIBLE:GONE);
         if(symbols && selectedTab!=group) {
             selectedTab=group;
             for(int i=0;i<tabs.getChildCount();i++) {
@@ -282,13 +282,13 @@ final class Keyboard extends LinearLayout {
         if(setup!=null && setup.getVisibility()==VISIBLE &&
                 (!allowed || hint || writing || voice || recording || symbols || ime.hasPending() ||
                 Cloud.prefs(ime).contains("secret"))) dismissSetup();
-        idle.setVisibility(quickSet==null && !writing && !voice && !symbols && !ime.hasPending() &&
+        setVis(idle, quickSet==null && !writing && !voice && !symbols && !ime.hasPending() &&
                 (setup==null || setup.getVisibility()!=VISIBLE) ? VISIBLE:GONE);
         // The draft stays above both the controls and candidate strip.
         // Reuse the spelling gutter when idle so the keys stay anchored.
         boolean box=writing || voice;
         boolean composing=ime.hasPending();
-        draftBox.setVisibility(box?VISIBLE:GONE);
+        setVis(draftBox, box?VISIBLE:GONE);
         if(box) {
             int size=dp(46)+(composing?0:previewHeight);
             if(draftBox.getLayoutParams().height!=size) {
@@ -1126,39 +1126,59 @@ final class Keyboard extends LinearLayout {
         }
     }
 
+    private final StringBuilder spellingBuf = new StringBuilder(32);
+    private static void setVis(View v, int vis) {
+        if (v != null && v.getVisibility() != vis) v.setVisibility(vis);
+    }
+    private static boolean sameChars(CharSequence a, CharSequence b) {
+        if (a == b) return true;
+        if (a == null || b == null || a.length() != b.length()) return false;
+        for (int i = 0, n = a.length(); i < n; i++) if (a.charAt(i) != b.charAt(i)) return false;
+        return true;
+    }
+
     void show(boolean nine, boolean english, boolean restricted, String code, String[] items) {
         current = items;
         showRail(!code.isEmpty());
         hideShortcuts();
-        if(browsing || expanded) {
+        boolean wasOpen = browsing || expanded;
+        if(wasOpen) {
             expanded=false;
-            panel.setVisibility(GONE);
+            setVis(panel, GONE);
             panel.removeAllViews();
             setRowsVisible(true);
             browsing=false;
             filter=null;
         }
-        edit.setText("改字");
-        expand.invalidate();
+        if(!"改字".contentEquals(edit.getText())) edit.setText("改字");
+        int expandVis = code.isEmpty() ? GONE : VISIBLE;
+        if(wasOpen || expand.getVisibility() != expandVis) expand.invalidate();
         expand.setContentDescription("展开候选字词");
-        expand.setVisibility(code.isEmpty()?GONE:VISIBLE);
-        segments.setVisibility(GONE);
+        setVis(expand, expandVis);
+        setVis(segments, GONE);
         if(splitKey!=null) {
             String label="分隔拼音";
             String action=code.isEmpty()?"换行":"重输";
             if(!action.contentEquals(retry.getText())) retry.setText(action);
             retry.setContentDescription(retry.getText());
-            splitKey.hint=code.isEmpty()?null:"1";
-            splitKey.setText(code.isEmpty()?"1":"分隔");
-            splitKey.setContentDescription(code.isEmpty()?"数字 1":label);
+            String wantHint=code.isEmpty()?null:"1";
+            String wantSplit=code.isEmpty()?"1":"分隔";
+            boolean splitChanged = (wantHint == null ? splitKey.hint != null : !wantHint.equals(splitKey.hint))
+                    || !wantSplit.contentEquals(splitKey.getText());
+            if(splitChanged) {
+                splitKey.hint=wantHint;
+                splitKey.setText(wantSplit);
+            }
+            String description=code.isEmpty()?"数字 1":label;
+            if(!description.equals(splitKey.getContentDescription())) splitKey.setContentDescription(description);
         }
         keypad = nine;
         if (editing) {
             editing = false;
             strip.removeViews(baseCount,strip.getChildCount()-baseCount);
-            edit.setText("改字");
+            if(!"改字".contentEquals(edit.getText())) edit.setText("改字");
         }
-        edit.setVisibility(Revision.editable(nine,code,items) ? VISIBLE : GONE);
+        setVis(edit, Revision.editable(nine,code,items) ? VISIBLE : GONE);
         if (picking) {
             picking = false;
             strip.removeViews(baseCount,strip.getChildCount()-baseCount);
@@ -1171,45 +1191,54 @@ final class Keyboard extends LinearLayout {
             if(!face.contentEquals(enterKey.getText())) enterKey.setText(face);
             enterKey.setContentDescription(title);
         }
-        idle.setVisibility(empty ? VISIBLE : GONE);
+        setVis(idle, empty ? VISIBLE : GONE);
         preview(!empty);
         if (empty) {
             modeLabel=!ime.available()?"词典不可用 · 原文":restricted?"直接输入":english?"English":nine?"九键拼音":"全键拼音";
             shortLabel=!ime.available()?"原文":restricted?"直接":english?"EN":nine?"九键":"全拼";
             spelling.setContentDescription(null);
             raw.setContentDescription(null);
-            spelling.setText("");
-            raw.setText("");
+            if(spelling.length()!=0) spelling.setText("");
+            if(raw.length()!=0) raw.setText("");
             for (TextView v : candidates) if(v.length()!=0) v.setText("");
             return;
         }
         String guess = items.length > 1 && !items[1].isEmpty() ? items[1] : code;
         String plain = guess.replace("'", "");
-        spelling.setText(nine || plain.equals(code) ? guess.replace('\'', ' ') : code);
-        if (code.endsWith("'")) spelling.setText(code);
+        boolean canPick = nine && ime.readings.available();
+        spellingBuf.setLength(0);
+        if(!ime.pending.fixed().isEmpty()) spellingBuf.append(ime.pending.fixed()).append(" · ");
         if(ime.pending.moving()) {
             int pos=ime.pending.cursor();
             int budget=Math.max(4,(getResources().getConfiguration().screenWidthDp-180)/10);
             int radius=Math.min(8,budget/2);
             int from=Math.max(0,pos-radius),to=Math.min(code.length(),pos+radius);
-            spelling.setText((from>0 ? "…" : "")+code.substring(from,pos)+"│"+
-                    code.substring(pos,to)+(to<code.length() ? "…" : ""));
+            if(from>0) spellingBuf.append('…');
+            spellingBuf.append(code,from,pos).append('│').append(code,pos,to);
+            if(to<code.length()) spellingBuf.append('…');
+        } else if (code.endsWith("'")) {
+            spellingBuf.append(code);
+        } else if (nine || plain.equals(code)) {
+            for (int k = 0, len = guess.length(); k < len; k++) {
+                char ch = guess.charAt(k);
+                spellingBuf.append(ch == '\'' ? ' ' : ch);
+            }
+        } else {
+            spellingBuf.append(code);
         }
-        if(!ime.pending.fixed().isEmpty())
-            spelling.setText(ime.pending.fixed()+" · "+spelling.getText());
-        raw.setText(code);
-        raw.setVisibility(nine && items.length > 0 && !ime.pending.moving() ? VISIBLE : GONE);
+        if (canPick) spellingBuf.append(ime.readings.locked() ? "  ✓ ▾" : "  ▾");
+        if (!sameChars(spellingBuf, spelling.getText())) spelling.setText(spellingBuf);
+        if (!code.contentEquals(raw.getText())) raw.setText(code);
+        setVis(raw, nine && items.length > 0 && !ime.pending.moving() ? VISIBLE : GONE);
         raw.setContentDescription("输入原始数字 " + code);
 
-        boolean canPick = nine && ime.readings.available();
         spelling.setClickable(canPick);
         spelling.setLongClickable(canPick && guess.indexOf(39)>=0);
-        if (canPick) spelling.append(ime.readings.locked() ? "  ✓ ▾" : "  ▾");
         spelling.setContentDescription((canPick ? "点按选音，长按定位音节 " : "正在输入 ") + code);
         for (int i=0; i<candidates.length; ++i) {
             boolean fallback = i == 0 && items.length == 0;
             boolean present = i*2 < items.length || fallback;
-            candidates[i].setVisibility(present ? VISIBLE : GONE);
+            setVis(candidates[i], present ? VISIBLE : GONE);
             if(present) {
                 String word=fallback?code:items[2*i];
                 if(!word.contentEquals(candidates[i].getText())) candidates[i].setText(word);
@@ -1217,7 +1246,7 @@ final class Keyboard extends LinearLayout {
         }
         if(nine) prefixes(code);
         if(ime.pending.length()==Composition.LIMIT && !ime.pending.moving()) limitReached();
-        scroll.scrollTo(0,0);
+        if(scroll.getScrollX()!=0) scroll.scrollTo(0,0);
     }
 
     void cancelPresses() { rows.cancelPresses(); dismissBubble(false); }

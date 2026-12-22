@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 # 仅九键生效，按词和完整读音覆盖偏移。保留同码候选，避免把书面词频当作口语频率。
-吗	ma	2
-吧	ba	1
+吗	ma	3
+吧	ba	3
 那	na	4
 个	ge	4
 和	he	1
@@ -31,6 +31,173 @@
 么	me	3
 大	da	1
 打字	da zi	4
-谁	shei	3
+谁	shei	4
 起	qi	3
 晚安	wan an	2
+# 日常口语的轻量偏移，仅九键，不改变全拼与词库基础分。
+他	ta	4
+我	wo	4
+这	zhe	4
+你	ni	4
+一个	yi ge	4
+都	dou	3
+等	deng	3
+我们	wo men	4
+可以	ke yi	4
+没有	mei you	4
+这个	zhe ge	4
+什么	shen me	4
+她	ta	4
+他们	ta men	4
+自己	zi ji	4
+知道	zhi dao	4
+得	de	3
+还有	hai you	4
+太	tai	3
+怎么	zen me	4
+现在	xian zai	4
+还是	hai shi	4
+地址	di zhi	3
+这样	zhe yang	4
+不是	bu shi	4
+已经	yi jing	4
+今天	jin tian	4
+你们	ni men	4
+喜欢	xi huan	3
+时候	shi hou	4
+没	mei	3
+真的	zhen de	4
+觉得	jue de	4
+都是	dou shi	4
+公司	gong si	3
+好的	hao de	3
+一样	yi yang	3
+就是	jiu shi	4
+感觉	gan jue	4
+晚上	wan shang	3
+记得	ji de	3
+需要	xu yao	4
+如果	ru guo	4
+走	zou	3
+这么	zhe me	4
+不能	bu neng	4
+让	rang	3
+但是	dan shi	4
+因为	yin wei	4
+不过	bu guo	3
+一下	yi xia	4
+叫	jiao	3
+事	shi	3
+出来	chu lai	3
+可能	ke neng	4
+一般	yi ban	3
+所以	suo yi	4
+应该	ying gai	4
+一定	yi ding	3
+哪个	na ge	4
+一起	yi qi	4
+哦	o	3
+回去	hui qu	3
+有点	you dian	4
+特别	te bie	3
+问	wen	3
+那么	na me	4
+找	zhao	3
+发现	fa xian	3
+其实	qi shi	4
+好像	hao xiang	4
+开心	kai xin	3
+早上	zao shang	3
+朋友	peng you	3
+没事	mei shi	3
+老师	lao shi	3
+不会	bu hui	4
+之后	zhi hou	3
+大家	da jia	4
+该	gai	3
+带	dai	3
+不要	bu yao	4
+先	xian	3
+过去	guo qu	3
+一点	yi dian	4
+一直	yi zhi	3
+行	xing	3
+然后	ran hou	4
+不知道	bu zhi dao	3
+也是	ye shi	4
+哈哈	ha ha	3
+嘛	ma	3
+怎么样	zen me yang	4
+明天	ming tian	4
+看到	kan dao	3
+哪里	na li	4
+可是	ke shi	3
+有人	you ren	4
+那个	na ge	4
+回来	hui lai	3
+呀	ya	3
+有些	you xie	4
+之前	zhi qian	3
+以前	yi qian	4
+手机	shou ji	3
+昨天	zuo tian	4
+最近	zui jin	3
+有空	you kong	3
+咱们	zan men	4
+上午	shang wu	3
+下午	xia wu	3
+不用	bu yong	4
+中午	zhong wu	3
+为什么	wei shen me	4
+刚刚	gang gang	4
+啦	la	3
+怎么办	zen me ban	3
+能不能	neng bu neng	3
+明白	ming bai	3
+听说	ting shuo	3
+里面	li mian	3
+消息	xiao xi	3
+有没有	you mei you	3
+那样	na yang	4
+别人	bie ren	4
+本来	ben lai	3
+买	mai	3
+刚	gang	3
+回家	hui jia	3
+怎么了	zen me le	3
+照片	zhao pian	3
+刚才	gang cai	4
+挺	ting	3
+对了	dui le	3
+收到	shou dao	3
+不好	bu hao	3
+上班	shang ban	3
+下次	xia ci	3
+下班	xia ban	3
+到了	dao le	3
+吃饭	chi fan	3
+呗	bei	3
+好不好	hao bu hao	3
+干嘛	gan ma	3
+今晚	jin wan	4
+没关系	mei guan xi	3
+电影	dian ying	3
+估计	gu ji	3
+一会	yi hui	4
+咱	zan	4
+那边	na bian	3
+同事	tong shi	3
+不好意思	bu hao yi si	3
+反正	fan zheng	3
+这边	zhe bian	3
+要不要	yao bu yao	3
+帮忙	bang mang	3
+你家	ni jia	3
+有时间	you shi jian	3
+周末	zhou mo	3
+发给	fa gei	3
+我家	wo jia	3
+快递	kuai di	3
+等会	deng hui	4
+聊	liao	3
+到家	dao jia	3

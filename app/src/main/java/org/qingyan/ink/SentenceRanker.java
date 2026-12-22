@@ -7,9 +7,19 @@ import java.nio.ByteBuffer;
 class SentenceRanker {
     private final ByteBuffer weights;
     private final short[] ids;
+    // Owned solely by the serial scorer, scoped to this model and input field.
+    private static final int WINDOW_BYTES=64*800; // NextChar::cacheBytes, checked in JNI
+    private static final byte[] ZERO_PAGE=new byte[1024];
+    private ByteBuffer windows;
+    void clearWindows() {
+        if(windows==null) return;
+        windows.clear();
+        while(windows.hasRemaining()) windows.put(ZERO_PAGE,0,Math.min(windows.remaining(),ZERO_PAGE.length));
+        windows.clear();
+    }
     static { System.loadLibrary("ink"); }
     private static native float difference(ByteBuffer data,int[] tokens,boolean follow);
-    private static native int best(ByteBuffer data,int[] prefix,int[] tokens,int[] decScores,int count,int seqLen,float lambda);
+    private static native int best(ByteBuffer data,int[] prefix,int[] tokens,int[] decScores,int count,int seqLen,float lambda,ByteBuffer windows);
 
     SentenceRanker(byte[] bytes,short[] vocabulary) {
         ids=vocabulary;
@@ -17,9 +27,25 @@ class SentenceRanker {
         weights.put(bytes).rewind();
     }
 
+    // Same category as tools/lexicon.py (terminal flag 4). A left-to-right
+    // model cannot check a final substitution against any following text.
+    private static final String PARTICLES="了嘛吗呢吧呀啦啊哇哦呗喽咯";
+    static boolean dropsParticle(String first,String alternative) {
+        int end=first.length()-1;
+        return end>=4 && alternative.length()==end+1 &&
+                PARTICLES.indexOf(first.charAt(end))>=0 &&
+                PARTICLES.indexOf(alternative.charAt(end))<0 &&
+                first.regionMatches(0,alternative,0,end);
+    }
+
     // Full-sentence N-best rerank fused with QYD decoder scores. Never synthesize
     // candidates or promote an incomplete spelling, even when a short prefix scores well.
     String[] rerank(String[] pairs,int[] decScores,String previous,String raw,boolean nine,boolean hasGram) {
+        return rerank(pairs,decScores,previous,raw,nine,hasGram,false);
+    }
+
+    String[] rerank(String[] pairs,int[] decScores,String previous,String raw,boolean nine,boolean hasGram,
+                    boolean reuse) {
         if(pairs.length<4 || !Revision.editable(nine,raw,pairs)) return pairs;
         if(decScores!=null && decScores.length>=pairs.length/2) {
             String first=pairs[0];
@@ -49,6 +75,8 @@ class SentenceRanker {
                     if(!ok) continue;
                     origIdx[count]=i;
                     candScores[count]=decScores[idx];
+                    if(nine && hasGram && idx>0 && dropsParticle(first,cand))
+                        candScores[count]-=24;
                     count++;
                 }
                 if(count>=2 && origIdx[0]==0) {
@@ -68,7 +96,9 @@ class SentenceRanker {
                         decoderWeight=length<=4 ? .30f : length<8 ? .80f : .40f;
                         candScores[0]+=length<=4 ? 18 : length<8 ? 3 : 6;
                     }
-                    int winner=best(weights,preOk?pre:null,flat,candScores,count,length,decoderWeight);
+                    if(reuse && windows==null) windows=ByteBuffer.allocateDirect(WINDOW_BYTES);
+                    int winner=best(weights,preOk?pre:null,flat,candScores,count,length,decoderWeight,
+                            reuse?windows:null);
                     if(winner>0 && winner<count) {
                         int winPos=origIdx[winner];
                         String[] improved=pairs.clone();

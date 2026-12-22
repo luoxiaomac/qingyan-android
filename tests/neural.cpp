@@ -4,7 +4,28 @@
 #include <cassert>
 #include <cstdio>
 #include <cstdlib>
+namespace ink {
+struct NeuralMathTest {
+    static void check() {
+#ifdef __ARM_NEON
+        for(int i=0;i<100000;i+=4) {
+            float x[4],e[4],f[4];
+            for(int j=0;j<4;j++) x[j]=-(i+j)*.001f;
+            vst1q_f32(e,NextChar::negExp(vld1q_f32(x)));
+            for(int j=0;j<4;j++) {
+                assert(fabsf(e[j]-expf(x[j]))<1e-4f);
+                x[j]=x[j]*.2f+10;
+            }
+            vst1q_f32(f,NextChar::erf4(vld1q_f32(x)));
+            for(int j=0;j<4;j++) assert(fabsf(f[j]-erff(x[j]))<1e-4f);
+        }
+#endif
+    }
+};
+}
+
 int main(int argc,char** argv) {
+    ink::NeuralMathTest::check();
     if(argc!=2) return 2;
     FILE* in=fopen(argv[1],"rb");
     auto bytes=malloc(ink::NextChar::bytes);
@@ -59,5 +80,14 @@ int main(int argc,char** argv) {
     assert(net.rerank(nullptr,0,oobTokens,equalScores,2,3,0.7f)==0);
     assert(net.rerank(nullptr,0,candTokens,equalScores,1,3,0.7f)==0);
     assert(net.rerank(nullptr,0,candTokens,equalScores,9,3,0.7f)==0);
+    // Repeat warm queries, evict old windows and revisit the first prefix.
+    unsigned char recent[ink::NextChar::cacheBytes]={};
+    for(int i=0;i<=68;i++) {
+        int left[]={4,55,248,1376+i%68};
+        int options[]={12,55,248,4, 12,56,248,5};
+        int cold=net.rerank(left,4,options,equalScores,2,4,.7f);
+        for(int j=0;j<2;j++)
+            assert(net.rerank(left,4,options,equalScores,2,4,.7f,28,recent)==cold);
+    }
     free(bytes);
 }

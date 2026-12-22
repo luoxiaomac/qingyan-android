@@ -1,9 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-MITNC-1.0
 package org.qingyan.ink;
 
-import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 
 /** Offline Chinese keyword -> Emoji and Emoticon (kaomoji) candidate suggestions. */
@@ -290,23 +288,20 @@ final class EmojiSuggest {
             py = items[3];
         }
         if (hit == null) return items;
-        List<String> extras = new ArrayList<>(2);
-        if (emojiOn && hit.emoji != null && !contains(items, hit.emoji)) extras.add(hit.emoji);
-        if (emoticonOn && hit.emoticon != null && !contains(items, hit.emoticon)) extras.add(hit.emoticon);
-        if (extras.isEmpty()) return items;
+        String e1 = (emojiOn && hit.emoji != null && !contains(items, hit.emoji)) ? hit.emoji : null;
+        String e2 = (emoticonOn && hit.emoticon != null && !contains(items, hit.emoticon)) ? hit.emoticon : null;
+        int extraCount = (e1 != null ? 1 : 0) + (e2 != null ? 1 : 0);
+        if (extraCount == 0) return items;
 
         // Place right after top 2 text candidates (index 4), or at end if fewer.
         int insertAt = Math.min(4, items.length);
         int maxPairs = 32;
-        int total = Math.min(maxPairs, items.length + extras.size() * 2);
+        int total = Math.min(maxPairs, items.length + extraCount * 2);
         String[] out = new String[total];
         System.arraycopy(items, 0, out, 0, insertAt);
         int pos = insertAt;
-        for (String s : extras) {
-            if (pos + 2 > total) break;
-            out[pos++] = s;
-            out[pos++] = py;
-        }
+        if (e1 != null && pos + 2 <= total) { out[pos++] = e1; out[pos++] = py; }
+        if (e2 != null && pos + 2 <= total) { out[pos++] = e2; out[pos++] = py; }
         int remain = total - pos;
         if (remain > 0 && insertAt < items.length) {
             System.arraycopy(items, insertAt, out, pos, Math.min(remain, items.length - insertAt));

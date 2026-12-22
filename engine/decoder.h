@@ -27,6 +27,7 @@ struct LanguageModel {
     const LanguageModel* keypad=nullptr;
     // Negative means an arbitrary model with no proven upper bound.
     int maxGain=-1;
+    int (*initial)(void*,const Word&)=nullptr;
 };
 
 class Decoder {
@@ -44,8 +45,8 @@ public:
     int segments(Results& output,int offset,const char* sound=nullptr) const;
     const char* code() const { return keys; }
 private:
-    static constexpr int normalBeam=20, beam=24, histories=8, repairSlot=beam+histories;
-    static_assert(repairSlot<=32,"rank masks use one bit per source");
+    static constexpr int normalBeam=20, beam=36, histories=8, repairSlot=beam+histories;
+    static_assert(repairSlot<=64,"rank masks use one bit per source");
     struct Path { int score; unsigned word; int prev,rank; History context=0; uint64_t fingerprint=0; };
     struct Frame {
         unsigned suffix[48];
@@ -63,7 +64,7 @@ private:
     struct Sources {
         int end;
         int rank[repairSlot],same[repairSlot];
-        unsigned penalized=0,joins=0;
+        uint64_t penalized=0,joins=0;
         Sources(const Frame& prefix,bool contextual);
     };
     int fallbackAt=-1, fallbackCount=0;

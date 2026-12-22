@@ -10,7 +10,7 @@ final class PackSources {
         new PackSources("大词典 .qyd", "", ""),
         new PackSources("万象简体 LTS .gram（约 366 MiB）",
             "https://github.com/amzxyz/rime-wanxiang-data/releases/download/LTS/wanxiang-lts-zh-hans.gram",
-            "8faf066988a00fdd31e0d80f231e0b8db8ea78f3412b3214c700fd3ebb53af0e")
+            "f524299e34277883f36068ec2cd036bac91d16656c39f66279c91408aa0a742b")
     };
     private static final boolean HAS_DICTIONARY=checkDictionary();
     static boolean hasDictionary() { return HAS_DICTIONARY; }

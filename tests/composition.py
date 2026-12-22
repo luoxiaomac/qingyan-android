@@ -49,9 +49,12 @@ with tempfile.TemporaryDirectory() as folder:
     # Force four distinct single-character transitions before the ambiguity.
     separate=Path(folder)/"separate.qyd"
     pack.write(pack.normalize({("你","ni"):100,("好","hao"):100,
-                               ("早上","zao'shang"):10000,("晚上","wan'shang"):1000}),separate,{})
+                               ("早上","zao'shang"):10000,("晚上","wan'shang"):1000,
+                               ("完上","wan'shang"):2000}),separate,{})
     span=Path(folder)/"span.gram"
     write_gram(span,"你好你好晚上",225000)
+    initial=Path(folder)/"initial.gram"
+    write_gram(initial,"晚上",225000)
     cut=Path(folder)/"cut.qyd"
     pack.write(pack.normalize({("洗啊","xi'a"):200,("下","xia"):100,
                                ("雨","yu"):100,("天","tian"):100000}),cut,{})
@@ -85,4 +88,4 @@ with tempfile.TemporaryDirectory() as folder:
     binary.generate(fixture/"build"/"ink.qyd")
     for name in ("data","tests"):
         (fixture/name).symlink_to(root/name,target_is_directory=True)
-    subprocess.run([*java,sample,grammar,separate,span,cut,*sys.argv[1:]],cwd=fixture,check=True)
+    subprocess.run([*java,sample,grammar,separate,span,cut,initial,*sys.argv[1:]],cwd=fixture,check=True)

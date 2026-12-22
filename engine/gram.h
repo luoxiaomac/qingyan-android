@@ -21,12 +21,9 @@ class Gram {
         auto p=reinterpret_cast<const unsigned char*>(w.text)+i*3;
         return ((p[0]&15)<<12) | ((p[1]&63)<<6) | (p[2]&63);
     }
-    template<bool digits> static History extend(void*,History prior,const Word& w) {
-        // Four basic Han code points fit in 60 bits. The top three bits
-        // record the last word width. Keypad ambiguity can span several
-        // short words, so that layout keeps the full four-character tail.
-        unsigned previous=unsigned(prior>>60);
-        if(!digits && previous>0 && previous<4) prior&=(History(1)<<(15*previous))-1;
+    static History extend(void*,History prior,const Word& w) {
+        // Both layouts retain four Han across word boundaries. The upper
+        // bits carry the most recent word width, outside the 60-bit tail.
         for(int i=w.count>4 ? w.count-4 : 0;i<w.count;++i)
             prior=(prior<<15)|(han(w,i)-0x4dffu);
         return (prior&0x0fffffffffffffffULL) | (History(w.count<4?w.count:4)<<60);
@@ -158,18 +155,26 @@ class Gram {
         if(final) return rear>best ? rear-best : 0;
         // Charge for each additional split. Recombining common single
         // characters should need evidence stronger than a whole word.
-        // The first one or two Han have too little history to earn the
-        // multi-width support bonus. Give actual hits a small head start
-        // before pruning. Do not accumulate it throughout a long sentence.
-        if(digits && best && !(prior>>30)) return best-26;
+        // Short histories and single-character continuations have fewer
+        // ways to show agreement. Reduce the split cost only on a real hit.
+        if(digits && best && (w.count==1 || !(prior>>30))) return best-26;
         return best-(digits ? 30 : 17);
     }
     template<bool digits, bool final> static int score(void* data, History h, const Word& w) {
         return static_cast<Gram*>(data)->join<digits>(h,w,final);
     }
+    // Regular phrase evidence, not a sentence-start probability. LTS
+    // has no ^ branch. Apply once, before pruning the first keypad word.
+    static int initial(void* data,const Word& w) {
+        auto g=static_cast<Gram*>(data);
+        if(w.count<2 || w.count>4) return 0;
+        uint32_t node=0;
+        for(int i=0;i<w.count && node!=absent;i++) node=g->follow(node,han(w,i));
+        return g->weight(node,80000)/3;
+    }
     // 64 strongest + 16 widths + 7 complete - 26 minimum split cost.
-    LanguageModel keypad{this,extend<true>,score<true,false>,score<true,true>,nullptr,61};
-    LanguageModel adapter{this,extend<false>,score<false,false>,score<false,true>,&keypad,63};
+    LanguageModel keypad{this,extend,score<true,false>,score<true,true>,nullptr,61,initial};
+    LanguageModel adapter{this,extend,score<false,false>,score<false,true>,&keypad,63};
 public:
     Gram()=default;
     Gram(const Gram&)=delete;
@@ -188,6 +193,10 @@ public:
         }
         close(fd);
         if(mapping==MAP_FAILED) return false;
+#if defined(__ANDROID__) && defined(MADV_RANDOM)
+        // Advisory only. Sparse trie lookups don't require sequential readahead.
+        (void)madvise(mapping,bytes,MADV_RANDOM);
+#endif
         auto head=static_cast<const uint32_t*>(mapping);
         constexpr char magic[]="Rime::Grammar/1.0";
         // Bytes 32..35 are reserved for the source checksum. Offset at 40

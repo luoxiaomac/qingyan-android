@@ -23,7 +23,15 @@ public final class QingyanService extends InputMethodService {
     private volatile Neural neural;
     private volatile int generation;
     private boolean scoring;
+    // Invalidate pending callbacks immediately. Wipe on the same FIFO as
+    // inference so an in-flight write cannot repopulate a cleared window.
+    private void clearNeuralContext() {
+        generation++;
+        Neural old=neural;
+        if(old!=null && !scorer.isShutdown()) scorer.execute(old::clearWindows);
+    }
     private void reloadNeural() {
+        clearNeuralContext();
         freezeRanking();
         neural=null;
         if(prefs.getBoolean("neural",false)) scorer.execute(()->{
@@ -46,13 +54,13 @@ public final class QingyanService extends InputMethodService {
         long start=android.os.SystemClock.uptimeMillis();
         ui.postDelayed(()->{
             if(ticket!=generation || network!=neural || !plainField() || scoring) return;
-            boolean digits=nine;
+            boolean digits=nine, reuse=learning();
             String raw=pending.tail(),previous=localTail();
             scoring=true;
             scorer.execute(()->{
                 String[] result=pairs;
                 try {
-                    if(generation==ticket) result=network.rerank(pairs,scores,previous,raw,digits,hasGram);
+                    if(generation==ticket) result=network.rerank(pairs,scores,previous,raw,digits,hasGram,reuse);
                 } finally {
                     String[] finalResult=result;
                     ui.post(()->{
@@ -312,7 +320,7 @@ public final class QingyanService extends InputMethodService {
         clearSelectionTools();
         clearEnglish();
         pairedOpen=pairedClose=0;
-        generation++;
+        clearNeuralContext();
         contextTicket++;
         previousPick=previousTail="";
         cursorTail=null;
@@ -839,6 +847,7 @@ public final class QingyanService extends InputMethodService {
     @Override public boolean onEvaluateFullscreenMode() { return false; }
 
     @Override public void onStartInput(EditorInfo info, boolean restarting) {
+        clearNeuralContext();
         speech.dropReceipt();
         deleteDrag.finish(getCurrentInputConnection(),false);
         deleteDrag.forget();
@@ -959,6 +968,7 @@ public final class QingyanService extends InputMethodService {
     }
 
     @Override public void onWindowHidden() {
+        clearNeuralContext();
         clearEnglish();
         hideTools();
         if (board != null) board.cancelPresses();
@@ -966,6 +976,7 @@ public final class QingyanService extends InputMethodService {
     }
 
     @Override public void onFinishInputView(boolean finishing) {
+        clearNeuralContext();
         hideTools();
         if (board != null) board.cancelPresses();
         reset();
@@ -973,6 +984,7 @@ public final class QingyanService extends InputMethodService {
     }
 
     @Override public void onFinishInput() {
+        clearNeuralContext();
         hideTools();
         if (board != null) board.cancelPresses();
         reset();
@@ -980,6 +992,7 @@ public final class QingyanService extends InputMethodService {
     }
 
     @Override public void onDestroy() {
+        clearNeuralContext();
         hideTools();
         if (board != null) board.cancelPresses();
         board = null;

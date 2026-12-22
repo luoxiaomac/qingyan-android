@@ -225,11 +225,16 @@ final class CompositionTest {
                 assert s.rank(s.request())[0].equals("你好你好早上");
                 s.suggest(true,code("ni'hao")+same,null);
                 assert s.rank(s.request())[0].equals("你好早上");
+                // A full-spelling homophone also needs all four prior Han.
+                assert s.suggest(false,"nihaonihaowanshang",null)[0].equals("你好你好完上");
+                assert s.rank(s.request())[0].equals("你好你好晚上");
+                s.suggest(false,"nihaonihao'wanshang",null);
+                assert s.rank(s.request())[0].equals("你好你好完上");
                 s.suggest(false,"nihaonihaozaoshang",null);
                 assert s.rank(s.request())[0].equals("你好你好早上");
             }
         }
-        System.out.println("Four-character keypad context and boundary reset OK");
+        System.out.println("Four-character context on both layouts and boundary reset OK");
     }
 
     static void ambiguousCut(String dictionary,String grammar) {
@@ -291,6 +296,19 @@ final class CompositionTest {
         if(args.length>1) grammarTests(args[1]);
         if(args.length>3) keypadContext(args[2],args[3]);
         if(args.length>4) ambiguousCut(args[4],args[3]);
+        if(args.length>5) try(Session s=new Session(args[2],args[5])) {
+            assert s.hasModel();
+            assert s.suggest(true,code("wan'shang"),null)[0].equals("早上");
+            // Preserve the standalone dictionary anchor. The next key
+            // should extend the higher scoring initial path instead.
+            assert s.rank(s.request())[0].equals("早上");
+            s.suggest(true,code("wan'shang'hao"),null);
+            assert s.rank(s.request())[0].equals("晚上好");
+            s.suggest(true,code("ni'wan'shang"),null);
+            assert s.rank(s.request())[0].equals("你早上");
+            s.suggest(false,"wanshang",null);
+            assert s.rank(s.request())[0].equals("完上");
+        }
         if (args.length>0) {
             Path file=Path.of(args[0]);
             try (Session original=new Session(); Session custom=new Session(args[0])) {

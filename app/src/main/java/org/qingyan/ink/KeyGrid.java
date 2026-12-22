@@ -316,14 +316,14 @@ final class KeyGrid extends android.widget.FrameLayout {
         ime.beforeKey((String)next.key.getTag());
         next.deltaMs=lastTap>0 ? (int)Math.min(1000L,Math.max(0L,next.start-lastTap)) : 0;
         next.quick=lastTap>0 && next.start-lastTap<115;
+        boolean nextPlain = (alpha && letter(next.key)) || (t9 && digit(next.key));
         for (int i = down.size()-1; i >= 0; --i) {
             Press p = down.get(i);
             String code = (String)p.key.getTag();
-            // Overlapping letter contacts form one typing chord. A slow frame
-            // between releases must not turn either letter into its long-press
-            // symbol. Explicit swipes are still handled before the timer.
-            if((alpha && letter(p.key) && letter(next.key)) ||
-                    (t9 && digit(p.key) && digit(next.key))) p.chord=next.chord=true;
+            boolean prevPlain = (alpha && letter(p.key)) || (t9 && digit(p.key));
+            // Keep both contacts cancellable until UP. The first release
+            // flushes earlier keys in DOWN order, even if thumbs lift in reverse.
+            if(prevPlain && nextPlain) p.chord=next.chord=true;
             if (p == heldDelete) {
                 if (next.key == p.key) return; // Never arm two timers for the same hold.
                 finish(i, !p.selecting && !p.undo && !p.trackingSwipe);
