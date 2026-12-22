@@ -249,7 +249,10 @@ final class Keyboard extends LinearLayout {
                 return;
             }
         }
-        if(spaceKey!=null && !recording && !normalSpace.contentEquals(spaceKey.getText())) spaceKey.setText(normalSpace);
+        if(spaceKey!=null && !recording) {
+            String want = spaceHint != null ? spaceHint : normalSpace;
+            if(want != null && !want.contentEquals(spaceKey.getText())) spaceKey.setText(want);
+        }
         if(spaceKey!=null && recording) spaceKey.setText(voiceLabel());
         if(recording && voicePanel==null) {
             if(voiceOverlay==null) {
@@ -367,7 +370,9 @@ final class Keyboard extends LinearLayout {
     private void setRowsVisible(boolean show) {
         oneHandWrap.setVisibility(show ? VISIBLE : GONE);
     }
+    private String spaceHint;
     void setSpaceHint(String label) {
+        spaceHint = label;
         if(spaceKey==null) return;
         String target = label != null ? label : normalSpace;
         if(target != null && !target.contentEquals(spaceKey.getText())) spaceKey.setText(target);
@@ -555,6 +560,12 @@ final class Keyboard extends LinearLayout {
         if(heldWord!=null) heldWord.setPressed(false);
         heldWord=null;
         heldCode=heldLabel=null;
+    }
+    void showMenuDialog(android.app.AlertDialog d) {
+        if(wordMenu!=null) wordMenu.dismiss();
+        wordMenu=d;
+        d.setOnDismissListener(dialog->{ if(wordMenu==d) wordMenu=null; });
+        Starter.show(d,this);
     }
     void dismissCandidate() {
         releaseCandidate();

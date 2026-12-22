@@ -128,10 +128,10 @@ final class KeyGrid extends android.widget.FrameLayout {
         if(p==heldSpace) {
             disarmSpace();
             heldSpace=null;
-            if(p.sliding) {
-                Keyboard b=board();
-                if(b!=null) b.setSpaceHint(null);
-            }
+        }
+        if(p.sliding) {
+            Keyboard b=board();
+            if(b!=null) b.setSpaceHint(null);
         }
         if (p == heldDelete) {
             removeCallbacks(repeat);

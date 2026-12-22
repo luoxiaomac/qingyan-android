@@ -277,7 +277,7 @@ final class DeckPanels {
     }
 
     private static void repeatTile(Keyboard kb, LinearLayout row, String label, Runnable action) {
-        TextView v = tile(kb, row, label, false, () -> {});
+        TextView v = tile(kb, row, label, false, action);
         Runnable tick = new Runnable() {
             @Override public void run() {
                 if (!v.isPressed() || !v.isShown()) return;
@@ -285,9 +285,17 @@ final class DeckPanels {
                 v.postDelayed(this, 70);
             }
         };
+        v.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            @Override public void onViewAttachedToWindow(View view) {}
+            @Override public void onViewDetachedFromWindow(View view) {
+                view.removeCallbacks(tick);
+                view.setPressed(false);
+            }
+        });
         v.setOnTouchListener((view, e) -> {
             int a = e.getActionMasked();
             if (a == android.view.MotionEvent.ACTION_DOWN) {
+                view.removeCallbacks(tick);
                 view.setPressed(true);
                 KeyGrid.feedback(view);
                 action.run();
@@ -375,9 +383,9 @@ final class DeckPanels {
                         .setNegativeButton("取消", null)
                         .setPositiveButton("清空", (dlg, w) -> {
                             ime.clips.clear();
-                            kb.openPanel(1);
+                            if (kb.isAttachedToWindow()) kb.openPanel(1);
                         }).create();
-                Starter.show(d, kb);
+                kb.showMenuDialog(d);
             });
         }
         tile(kb, row(kb, list, rowH), "粘贴当前剪贴板", false, () -> {

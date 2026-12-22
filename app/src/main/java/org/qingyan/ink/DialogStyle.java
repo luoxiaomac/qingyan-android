@@ -77,7 +77,8 @@ final class DialogStyle {
     static void polish(AlertDialog dialog, Context ctx) {
         if (dialog == null || ctx == null) return;
         Window w = dialog.getWindow();
-        if (w == null || w.getDecorView().getTag() == CUSTOM_TAG) return;
+        if (w == null) return;
+        if (w.getDecorView().findViewWithTag(CUSTOM_TAG) != null) return;
         Palette pal = new Palette(ctx);
         int inset = pal.px(18);
         GradientDrawable bg = round(pal.card, pal.px(24), pal.border, Math.max(1, pal.px(1)));
@@ -136,11 +137,11 @@ final class DialogStyle {
 
     /** Creates a frameless AlertDialog hosting a custom modern card view. */
     static AlertDialog custom(Context ctx, View cardView) {
+        cardView.setTag(CUSTOM_TAG);
         AlertDialog d = new AlertDialog.Builder(ctx).setView(cardView).create();
         d.setOnShowListener(dlg -> {
             Window w = d.getWindow();
             if (w == null) return;
-            w.getDecorView().setTag(CUSTOM_TAG);
             Palette pal = new Palette(ctx);
             w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
             w.setDimAmount(pal.dark ? 0.58f : 0.38f);
@@ -230,12 +231,12 @@ final class DialogStyle {
         sheet.addView(cancel, clp);
 
         outer.addView(sheet, -1, -2);
+        outer.setTag(CUSTOM_TAG);
         AlertDialog d = new AlertDialog.Builder(ctx).setView(outer).create();
         holder[0] = d;
         d.setOnShowListener(dlg -> {
             Window w = d.getWindow();
             if (w == null) return;
-            w.getDecorView().setTag(CUSTOM_TAG);
             w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
             w.setDimAmount(pal.dark ? 0.52f : 0.32f);
             w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
