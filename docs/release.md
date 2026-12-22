@@ -1,10 +1,14 @@
-# 轻言 0.22.0 · Android 公开预览
+# 轻言 0.23.0 · Android 公开预览
 
-最初我只是想在 X 上用中文回一句日语，别让对方觉得我刚从公文写作班毕业。
+这次主要改了连续打字时的纠错。手指连着碰偏两个键，或者两只手把先后顺序打反，轻言会结合触点和拼音切分，尝试把你原本想打的词找回来。
 
-最近 MIT + NO CLAUDE 火了。我想用，又不能替上游换许可证，索性连夜把输入法核心换了。结果最省事的部分，居然是写 LICENSE。
+### 这版有什么变化
 
-今天把源码和预览包放出来，后续还会继续更新。[关于这次重写](https://github.com/luoxiaomac/qingyan-android/blob/v0.22.0-preview/docs/hello.md)
+- 全拼和九键都加强了连续误触和相邻错序纠正。装有万象模型时，轻言还会比较原句和纠正后的读法。
+- 普通中文输入可在本机参考光标前最多四个汉字选词。密码框和无痕模式禁用，可在「输入与隐私」关闭。
+- 英文点选候选词后，在普通文本末尾默认补一个空格。可在「输入与隐私」关闭。
+- 语音听写默认去掉句末标点，保留中间的标点。可在语音设置中关闭。
+- 底部导航条跟随键盘皮肤调整颜色，改善浅色和深色主题切换时的显示。
 
 ### 先下载哪个
 
@@ -13,7 +17,7 @@ Android 8.0 及以上 ARM64 手机请下载 **qingyan-arm64-preview.apk**。这�
 - **文A 翻译**。键盘里写中文，译文填入聊天框，由你决定是否发送。模型和语气可以自己选。
 - **全拼和九键**。支持九键逐音节筛选、中英混输、英文补全与本机选词学习。
 - **语音听写**。短句长按空格，等震动再开口。长段可以在语音面板点按录音。快速、标准、稳妥三档可选。
-- **让 AI 帮你改**。[AGENTS.md](https://github.com/luoxiaomac/qingyan-android/blob/v0.22.0-preview/AGENTS.md) 列出了主题、交互、翻译、词库和构建的修改入口。
+- **让 AI 帮你改**。[AGENTS.md](https://github.com/luoxiaomac/qingyan-android/blob/v0.23.0-preview/AGENTS.md) 列出了主题、交互、翻译、词库和构建的修改入口。
 
 翻译与语音需要自备服务密钥，内容会发往你配置的服务。文A 默认停顿后自动翻译。实时听写会边说边上传。预览包不含外挂模型和 API Key。
 
@@ -21,4 +25,4 @@ Android 8.0 及以上 ARM64 手机请下载 **qingyan-arm64-preview.apk**。这�
 
 ### 源码与许可
 
-原创代码采用 [MITNC-1.0](https://github.com/luoxiaomac/qingyan-android/blob/v0.22.0-preview/LICENSE)，属于源码可用许可。词表与第三方材料保留独立授权。下载 **qingyan-source.zip** 可取得与 APK 对应的源码清单，**SHA256SUMS** 用于核对这两个文件。
+原创代码采用 [MITNC-1.0](https://github.com/luoxiaomac/qingyan-android/blob/v0.23.0-preview/LICENSE)，属于源码可用许可。词表与第三方材料保留独立授权。下载 **qingyan-source.zip** 可取得与 APK 对应的源码清单，**SHA256SUMS** 用于核对这两个文件。

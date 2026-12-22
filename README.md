@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/luoxiaomac/qingyan-android/releases/tag/v0.22.0-preview">下载 Android 预览版</a> ·
+  <a href="https://github.com/luoxiaomac/qingyan-android/releases/tag/v0.23.0-preview">下载 Android 预览版</a> ·
   <a href="GUIDE.md">使用手册</a> ·
   <a href="AGENTS.md">让 AI 帮你改</a> ·
   <a href="docs/hello.md">为什么重写</a> ·
@@ -43,7 +43,7 @@
 
 ## 日常打字与隐私
 
-- **安装即用**：安装 [ARM64 APK](https://github.com/luoxiaomac/qingyan-android/releases/download/v0.22.0-preview/qingyan-arm64-preview.apk)（Android 8.0+），全拼、九键、中英混输（如 `wifimima`、`claudemoxing`）与英文补全直接可用；内置 81,636 条中文词条、18,000 英文词，支持加装万象语法模型和 4M 神经重排。
+- **安装即用**：安装 [ARM64 APK](https://github.com/luoxiaomac/qingyan-android/releases/download/v0.23.0-preview/qingyan-arm64-preview.apk)（Android 8.0+），全拼、九键、中英混输（如 `wifimima`、`claudemoxing`）与英文补全直接可用；内置 81,636 条中文词条、18,000 英文词，支持加装万象语法模型和 4M 神经重排。
 - **顺手手势**：上滑逗号输句号，横滑空格移光标，双击英文 Shift 锁定大写，九键左侧拼音栏逐音节筛选。
 - **克制联网**：**普通打字 100% 离线**，无内置云端账号，剪贴板历史默认关闭。验证码提示默认开启，仅在普通输入框弹出时本机检查 60 秒内最新一条非敏感剪贴板，可在设置中关闭。只有主动点 **文A** 或使用**语音**时，才会把本次草稿/录音发往你自己配置的接口。详见[隐私与许可](GUIDE.md#隐私与许可)。
 
