@@ -1,0 +1,304 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.0
+package org.qingyan.ink;
+
+import android.app.AlertDialog;
+import android.content.SharedPreferences;
+import android.text.InputFilter;
+import android.text.InputType;
+import android.view.View;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.Spinner;
+import android.widget.Switch;
+import android.widget.TextView;
+import android.widget.Toast;
+import java.util.Arrays;
+import java.util.function.Consumer;
+import java.util.function.IntConsumer;
+
+/** Builds the Translation (文A) and Speech (语音输入) configuration pages. */
+final class ServiceSettings {
+    static LinearLayout build(MainActivity ui, LinearLayout body, boolean speech) {
+        SharedPreferences p = Cloud.prefs(ui);
+        String urlKey = speech ? "voiceBase" : "base";
+        String modelKey = speech ? "voiceModel" : "model";
+        String tokenKey = speech ? "voiceSecret" : "secret";
+        LinearLayout card = ui.card(body, speech ? "识别服务" : "翻译服务");
+        Switch auto = speech ? null : new Switch(ui);
+        Switch second = speech ? new Switch(ui) : null;
+        int[] languages = {p.getInt("speechLangs", 3)};
+        int original = p.getInt("provider", 0);
+        String[] modelNames = {"Gemini 3 Flash", "DeepSeek Flash", "OpenAI · GPT-4o mini"};
+        boolean customModel = !speech && (!Cloud.BASES[original].equals(p.getString("base", Cloud.BASES[original]))
+                || !Cloud.MODELS[original].equals(p.getString("model", Cloud.MODELS[original])));
+        if (customModel) modelNames[original] = Cloud.PROVIDERS[original] + " · 自定义";
+        Spinner provider = speech ? null : ui.options(card, modelNames, original);
+        int initial = p.getInt("speech", 0);
+        Spinner channel = speech ? ui.options(card, LiveSpeech.TYPES, initial) : null;
+        EditText appId = ui.field("AppID", 0);
+        appId.setInputType(InputType.TYPE_CLASS_NUMBER);
+        EditText identity = ui.field("SecretId", 0);
+        // Preserve the existing AppID:SecretId binding used for encrypted keys.
+        String savedId = p.getString("speechId", "");
+        int colon = initial == 1 ? savedId.indexOf(':') : -1;
+        String savedApp = colon < 0 ? "" : savedId.substring(0, colon);
+        String savedIdentity = savedId.substring(colon + 1);
+        EditText words = ui.field("个人热词，用逗号隔开，可留空", 0);
+        if (speech) {
+            appId.setText(savedApp);
+            identity.setText(savedIdentity);
+            LinearLayout.LayoutParams fp = new LinearLayout.LayoutParams(-1, ui.dp(48));
+            fp.topMargin = ui.dp(8);
+            card.addView(appId, new LinearLayout.LayoutParams(fp));
+            card.addView(identity, fp);
+        }
+        EditText base = ui.field("HTTPS 基础地址", InputType.TYPE_TEXT_VARIATION_URI);
+        base.setText(p.getString(urlKey, Cloud.BASES[speech ? 2 : original]));
+        EditText model = ui.field("模型名称", 0);
+        model.setText(p.getString(modelKey, speech ? "whisper-1" : Cloud.MODELS[original]));
+        EditText token = ui.field(p.contains(tokenKey) ? "已加密保存 · 留空保留" : "API Key",
+                InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        LinearLayout more = new LinearLayout(ui);
+        more.setOrientation(LinearLayout.VERTICAL);
+        for (EditText e : new EditText[]{token, base, model}) {
+            LinearLayout.LayoutParams fp = new LinearLayout.LayoutParams(-1, ui.dp(48));
+            fp.topMargin = ui.dp(8);
+            (e == token ? card : more).addView(e, fp);
+        }
+        LinearLayout settings = ui.card(body, speech ? "语音偏好" : "翻译偏好");
+        if (speech) {
+            ui.toggle(settings, "精简独立的语气词", "speechClean", false);
+            ui.toggle(settings, "中文停顿与句末补标点", "speechPunctuation", false);
+            ui.note(settings, "默认保留原话。上屏后 3 秒内可撤回、切换标点或精简。");
+        }
+        TextView details = ui.action("接口与模型", false, v -> {});
+        card.addView(new View(ui), 1, ui.dp(8));
+        card.addView(details, -1, ui.dp(46));
+        card.addView(more);
+        Consumer<Boolean> expand = open -> {
+            more.setVisibility(open ? View.VISIBLE : View.GONE);
+            details.setText(open ? "收起接口设置  ︿" : "接口与模型  ﹀");
+        };
+        details.setOnClickListener(v -> expand.accept(more.getVisibility() != View.VISIBLE));
+        if (speech) {
+            TextView address = ui.label("接口地址", 13, ui.subtleColor, true);
+            TextView modelTitle = ui.label("模型名称", 13, ui.subtleColor, true);
+            address.setPadding(0, ui.dp(12), 0, 0);
+            modelTitle.setPadding(0, ui.dp(12), 0, 0);
+            more.addView(address, 0);
+            more.addView(modelTitle, 2);
+            TextView sendInfo = ui.label("", 13, ui.subtleColor, false);
+            sendInfo.setPadding(0, ui.dp(10), 0, ui.dp(12));
+            card.addView(sendInfo);
+            words.setSingleLine(false);
+            words.setMaxLines(3);
+            words.setHint("用逗号或换行分隔，可清空");
+            words.setText(p.getString("hotwords", LiveSpeech.DEFAULT_WORDS));
+            TextView caption = ui.label("个人热词 · 最多 20 个", 13, ui.subtleColor, false);
+            settings.addView(caption);
+            LinearLayout.LayoutParams wordParams = new LinearLayout.LayoutParams(-1, ui.dp(68));
+            wordParams.setMargins(0, ui.dp(6), 0, ui.dp(12));
+            settings.addView(words, wordParams);
+            settings.addView(ui.action("语音翻译语言", false, v -> {
+                String[] names = Arrays.copyOf(Cloud.LANG, Cloud.LANG.length - 1);
+                int[] mask = {languages[0]};
+                boolean[] checked = new boolean[names.length];
+                for (int i = 0; i < checked.length; i++) checked[i] = (mask[0] & (1 << i)) != 0;
+                ui.showDialog(new AlertDialog.Builder(ui).setTitle("语音翻译 · 需配置文A")
+                        .setMultiChoiceItems(names, checked, (d, i, on) -> mask[0] = on ? mask[0] | (1 << i) : mask[0] & ~(1 << i))
+                        .setPositiveButton("完成", (d, i) -> languages[0] = mask[0])
+                        .setNegativeButton("取消", null).create());
+            }), -1, ui.dp(48));
+
+            second.setText("整句复识");
+            second.setTextColor(ui.textColor);
+            second.setChecked(p.getBoolean("secondPass", true));
+            settings.addView(second, -1, ui.dp(48));
+            TextView warning = ui.label("额外上传一次录音，可能产生费用。", 13, ui.subtleColor, false);
+            settings.addView(warning);
+            int[] shown = {initial};
+            IntConsumer choose = i -> {
+                sendInfo.setText(i == 0 ? "松手后上传录音。" : "录音时实时发送音频。");
+                second.setVisibility(i == 1 ? View.VISIBLE : View.GONE);
+                warning.setVisibility(second.getVisibility());
+                appId.setVisibility(i == 1 ? View.VISIBLE : View.GONE);
+                identity.setVisibility(i == 0 ? View.GONE : View.VISIBLE);
+                identity.setHint(i == 1 ? "SecretId" : "旧版 App Key · 新版留空");
+                model.setHint(i == 2 ? "资源 ID" : "模型名称");
+                base.setVisibility(i == 0 ? View.VISIBLE : View.GONE);
+                address.setVisibility(base.getVisibility());
+                modelTitle.setText(i == 2 ? "资源 ID" : "模型名称");
+                caption.setVisibility(i == 0 ? View.GONE : View.VISIBLE);
+                words.setVisibility(i == 0 ? View.GONE : View.VISIBLE);
+                if (i != shown[0]) {
+                    token.setText("");
+                    appId.setText(i == initial ? savedApp : "");
+                    identity.setText(i == initial ? savedIdentity : "");
+                    model.setText(i == initial ? p.getString("voiceModel", LiveSpeech.MODELS[i]) : LiveSpeech.MODELS[i]);
+                    base.setText(i == 0 && i == initial ? p.getString("voiceBase", Cloud.BASES[2]) : Cloud.BASES[2]);
+                    shown[0] = i;
+                }
+                expand.accept((i == 0 && !Cloud.BASES[2].contentEquals(base.getText()))
+                        || !LiveSpeech.MODELS[i].contentEquals(model.getText()));
+                token.setHint(i == initial && p.contains(tokenKey) ? "已加密保存 · 留空保留"
+                        : i == 1 ? "SecretKey" : "API Key");
+            };
+            choose.accept(initial);
+            ui.select(channel, i -> { if (i != shown[0]) choose.accept(i); });
+        }
+        Spinner lang = speech ? null : ui.preference(settings, "目标语言", Cloud.LANG, p.getInt("language", 1));
+        Spinner style = speech ? null : ui.preference(settings, "翻译风格", Cloud.STYLE, p.getInt("style", 0));
+        EditText custom = ui.field("自定义风格说明", 0);
+        if (!speech) {
+            for (int i = 0; i < 2; i++) {
+                TextView title = ui.label(i == 0 ? "接口地址" : "模型名称", 13, ui.subtleColor, true);
+                title.setPadding(0, ui.dp(12), 0, 0);
+                more.addView(title, i * 2);
+            }
+            expand.accept(customModel);
+            auto.setText("停顿后自动翻译上屏");
+            auto.setTextSize(15);
+            auto.setChecked(p.getBoolean("autoTranslate", true));
+            settings.addView(auto, -1, ui.dp(48));
+            TextView privacy = ui.label("文A 中停顿 1.2 秒后，草稿会发给翻译服务。", 13, ui.subtleColor, false);
+            settings.addView(privacy);
+            Runnable describe = () -> privacy.setText(auto.isChecked()
+                    ? "文A 中停顿 1.2 秒后，草稿会发给翻译服务。"
+                    : "仅点翻译时发送草稿给所选服务。");
+            describe.run();
+            auto.setOnCheckedChangeListener((v, on) -> describe.run());
+            custom.setSingleLine(false);
+            custom.setMaxLines(4);
+            custom.setFilters(new InputFilter[]{new InputFilter.LengthFilter(2048)});
+            custom.setText(p.getString("custom", ""));
+            custom.setVisibility(style.getSelectedItemPosition() == 5 ? View.VISIBLE : View.GONE);
+            settings.addView(custom, settings.indexOfChild(auto), new LinearLayout.LayoutParams(-1, ui.dp(92)));
+            ui.select(style, i -> custom.setVisibility(i == 5 ? View.VISIBLE : View.GONE));
+            int[] previous = {original};
+            ui.select(provider, i -> {
+                if (i == previous[0]) return;
+                previous[0] = i;
+                expand.accept(i == original && customModel);
+                base.setText(i == original ? p.getString("base", Cloud.BASES[i]) : Cloud.BASES[i]);
+                model.setText(i == original ? p.getString("model", Cloud.MODELS[i]) : Cloud.MODELS[i]);
+                token.setText("");
+                token.setHint(i == original && p.contains(tokenKey) ? "已加密保存 · 留空保留" : "API Key");
+            });
+        }
+        LinearLayout buttons = new LinearLayout(ui);
+        buttons.setPadding(body.getPaddingLeft(), ui.dp(10), body.getPaddingRight(), ui.dp(12));
+        TextView save = ui.action("保存并启用", true, v -> {});
+        TextView clear = ui.action("清除密钥", false, v ->
+                ui.showDialog(new AlertDialog.Builder(ui).setTitle("移除密钥并停用？").setNegativeButton("取消", null)
+                        .setPositiveButton("移除", (dialog, n) -> {
+                            p.edit().remove(tokenKey).apply();
+                            v.setVisibility(View.GONE);
+                            buttons.getChildAt(1).setVisibility(View.GONE);
+                            token.setText("");
+                            token.setHint(speech && channel.getSelectedItemPosition() == 1 ? "SecretKey" : "API Key");
+                            Toast.makeText(ui, "已关闭并清除密钥", 0).show();
+                        }).create()));
+        buttons.addView(save, new LinearLayout.LayoutParams(0, ui.dp(48), 1));
+        buttons.addView(new View(ui), ui.dp(10), 1);
+        buttons.addView(clear, new LinearLayout.LayoutParams(0, ui.dp(48), 1));
+        clear.setVisibility(p.contains(tokenKey) ? View.VISIBLE : View.GONE);
+        buttons.getChildAt(1).setVisibility(clear.getVisibility());
+        save.setOnClickListener(v -> {
+            int mode = speech ? channel.getSelectedItemPosition() : 0;
+            String id = mode == 0 ? "" : identity.getText().toString().trim();
+            if (mode == 1) {
+                String number = appId.getText().toString().trim();
+                if (!number.matches("[0-9]+")) {
+                    appId.requestFocus();
+                    appId.setError("请输入数字 AppID");
+                    return;
+                }
+                if (!id.matches("[A-Za-z0-9_-]+")) {
+                    identity.requestFocus();
+                    identity.setError("请检查 SecretId");
+                    return;
+                }
+                id = number + ":" + id;
+            } else if (mode == 2 && !id.matches("[A-Za-z0-9._-]*")) {
+                identity.requestFocus();
+                identity.setError("请检查 App Key");
+                return;
+            }
+            String url;
+            try { url = mode == 0 ? Cloud.endpoint(base.getText().toString()) : "wss://" + LiveSpeech.HOSTS[mode] + "/" + id; }
+            catch (Exception invalid) {
+                expand.accept(true);
+                base.requestFocus();
+                base.setError("请输入 HTTPS 基础地址");
+                return;
+            }
+            String key = token.getText().toString().trim();
+            String name = model.getText().toString().trim();
+            if (name.isEmpty() || name.contains("\n") || name.contains("\r")) {
+                expand.accept(true);
+                model.requestFocus();
+                model.setError("请输入模型名称");
+                return;
+            }
+            if (!speech && provider.getSelectedItemPosition() == 0 && !name.matches("[A-Za-z0-9_.-]+")) {
+                expand.accept(true);
+                model.requestFocus();
+                model.setError("请填写 Gemini 模型 ID，无需 models/ 前缀");
+                return;
+            }
+            if (key.isEmpty() && (!p.contains(tokenKey) || !url.equals(p.getString(urlKey, "")))) {
+                token.requestFocus();
+                token.setError(mode == 1 ? "请填写 SecretKey" : "请填写该接口的 API Key");
+                return;
+            }
+            if (!key.isEmpty() && !key.matches("[!-~]+")) {
+                token.requestFocus();
+                token.setError(mode == 1 ? "SecretKey 不能包含空格或非 ASCII 字符" : "API Key 不能包含空格或非 ASCII 字符");
+                return;
+            }
+            SharedPreferences.Editor editor = p.edit().putString(urlKey, url).putString(modelKey, name);
+            if (speech) {
+                if (mode > 0 && !name.matches("[A-Za-z0-9._-]+")) {
+                    expand.accept(true);
+                    model.requestFocus();
+                    model.setError("请检查模型或资源 ID");
+                    return;
+                }
+                if (mode != 0) {
+                    try { editor.putString("hotwords", Hotwords.normalize(words.getText().toString(), true)); }
+                    catch (IllegalArgumentException invalid) {
+                        words.requestFocus();
+                        words.setError(invalid.getMessage());
+                        return;
+                    }
+                }
+                editor.putInt("speech", mode).putString("speechId", id).putInt("speechLangs", languages[0]);
+                if (mode == 1) editor.putBoolean("secondPass", second.isChecked());
+            } else {
+                editor.putInt("provider", provider.getSelectedItemPosition())
+                        .putInt("language", lang.getSelectedItemPosition())
+                        .putInt("style", style.getSelectedItemPosition())
+                        .putString("custom", custom.getText().toString())
+                        .putBoolean("autoTranslate", auto.isChecked());
+            }
+            save.setEnabled(false);
+            clear.setEnabled(false);
+            new Thread(() -> {
+                boolean success = false;
+                try {
+                    if (!key.isEmpty()) editor.putString(tokenKey, Cloud.seal(key, url));
+                    success = editor.commit();
+                } catch (Exception ignored) {}
+                boolean ok = success;
+                ui.runOnUiThread(() -> {
+                    if (ui.isDestroyed() || ui.isFinishing()) return;
+                    save.setEnabled(true);
+                    clear.setEnabled(true);
+                    if (ok) { token.setText(""); ui.finish(); }
+                    Toast.makeText(ui, ok ? "配置已保存" : "无法保存，请检查设备密钥库", 0).show();
+                });
+            }).start();
+        });
+        return buttons;
+    }
+}

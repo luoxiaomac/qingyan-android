@@ -111,7 +111,7 @@ public final class QingyanService extends InputMethodService {
     };
     final Composition pending = new Composition();
     final Readings readings = pending.readings;
-    private Keyboard board;
+    Keyboard board;
     private String[] choices = new String[0];
     boolean capsLocked;
     private long shiftAt;
@@ -126,10 +126,25 @@ public final class QingyanService extends InputMethodService {
 
     private final Starter starter=new Starter();
     private boolean privateField=true, showing;
-    private String otp;
-    private boolean tracking;
     final Clips clips=new Clips();
-    boolean historyEnabled() { return prefs.getBoolean("clips",false); }
+    private final ClipboardController clipState=new ClipboardController(ui,clips,this::refreshTools);
+    private final SpeechController speech=new SpeechController(this,ui);
+    boolean historyEnabled() { return clipState.historyEnabled(); }
+    boolean isPrivate() { return privateField; }
+    boolean isShowing() { return showing; }
+    int cursorPos() { return cursor; }
+    boolean cursorCollapsed() { return cursor==selectionEnd; }
+    boolean cursorAt(int pos) { return cursor==pos && selectionEnd==pos; }
+    void trackCursor(int next) { expectCursor(next); }
+    void resetBoundary() { boundary(); }
+    boolean writeText(String text) { return write(text); }
+    void commitDirect(String text) { commit(text); }
+    void openDraft(String text,int lang) {
+        if(board!=null) board.closePanel();
+        draft=text;
+        language=lang;
+        render();
+    }
     private KeyPulse pulse;
     void tap(View key,boolean tick) { pulse.play(key,KeyPulse.level(prefs),tick,false); }
     void keyDown(View key,boolean rapid) { pulse.play(key,KeyPulse.level(prefs),false,rapid); }
@@ -137,11 +152,11 @@ public final class QingyanService extends InputMethodService {
     boolean previewKeys() { return !privateField && prefs.getBoolean("bubble",true); }
     boolean canSpeak() {
         return showing && !privateField && !restricted && draft==null && job==null &&
-                clip==null && !hasPending() && prefs.contains("voiceSecret");
+                !speech.active() && !hasPending() && prefs.contains("voiceSecret");
     }
     boolean toolsAllowed() { return !privateField && layoutAllowed(); }
     boolean layoutAllowed() {
-        return showing && !restricted && draft==null && job==null && clip==null && !hasPending();
+        return showing && !restricted && draft==null && job==null && !speech.active() && !hasPending();
     }
     void edit(int action) {
         if(!toolsAllowed()) return;
@@ -168,7 +183,7 @@ public final class QingyanService extends InputMethodService {
     private String previousPick="",previousTail="";
     private boolean plainField() {
         return showing && !privateField && !restricted && !english && !numeric && !symbols &&
-            draft==null && job==null && clip==null && cursor>=0 && cursor==selectionEnd;
+            draft==null && job==null && !speech.active() && cursor>=0 && cursor==selectionEnd;
     }
     private boolean learning() { return plainField() && prefs.getBoolean("learn",true); }
     private volatile English dictionary;
@@ -218,7 +233,7 @@ public final class QingyanService extends InputMethodService {
     }
 
     private void boundary() {
-        dropReceipt();
+        speech.dropReceipt();
         clearEnglish();
         generation++;
         previousPick=previousTail="";
@@ -245,7 +260,6 @@ public final class QingyanService extends InputMethodService {
         catch(Exception ignored) { phrases=null; }
     }
     private final TouchCalibrator touchBias=new TouchCalibrator();
-    private android.content.ClipboardManager clipboard;
     private android.content.SharedPreferences prefs;
     private final android.content.SharedPreferences.OnSharedPreferenceChangeListener settings=(p,k) -> {
         if("inline".equals(k)) syncInline();
@@ -281,12 +295,9 @@ public final class QingyanService extends InputMethodService {
             ui.post(refreshAppearance);
         }
         if("codes".equals(k) || "clips".equals(k) || "smartClip".equals(k)) {
-            checkedClip=-1;
-            if(!historyEnabled()) {
-                clips.clear();
-                if(board!=null) board.closePanel();
-            }
-            trackClipboard();
+            clipState.onSettingsChanged();
+            if(!historyEnabled() && board!=null) board.closePanel();
+            clipState.track(showing,privateField);
         }
         if("secret".equals(k) || "voiceSecret".equals(k)) {
             if(this.draft!=null) pending.clear();
@@ -294,60 +305,10 @@ public final class QingyanService extends InputMethodService {
             update();
         }
     };
-    private Clips.Hint smart;
-    private long smartStamp,usedSmart=-1;
-    private final Runnable expire=() -> { smart=null; otp=null; refreshTools(); };
-    private long lastClip=-1,usedCode=-1,checkedClip=-1;
-    private final android.content.ClipboardManager.OnPrimaryClipChangedListener copied=this::readClipboard;
-    private void readClipboard() {
-        if(!showing || privateField || !tracking) return;
-        ui.removeCallbacks(expire);
-        otp=null;
-        smart=null;
-        try {
-            android.content.ClipDescription description=clipboard.getPrimaryClipDescription();
-            if(description!=null && !sensitive(description)) {
-                long stamp=description.getTimestamp();
-                boolean save=historyEnabled() && stamp!=lastClip;
-                boolean detect=prefs.getBoolean("codes",true) && stamp!=usedCode && stamp!=checkedClip;
-                long age=System.currentTimeMillis()-stamp;
-                boolean extract=prefs.getBoolean("smartClip",false) && stamp!=usedSmart && stamp!=checkedClip;
-                if(save || ((extract || detect) && age>=0 && age<60000)) {
-                    android.content.ClipData data=clipboard.getPrimaryClip();
-                    if(data!=null && data.getItemCount()==1 && !sensitive(data.getDescription())
-                            && data.getDescription().getTimestamp()==stamp) {
-                        CharSequence value=data.getItemAt(0).getText();
-                        if(save) { clips.add(value); lastClip=stamp; }
-                        if(detect && age>=0 && age<60000) otp=CodeHint.find(value);
-                        if(extract && age>=0 && age<60000 && otp==null) {
-                            smart=Clips.hint(value);
-                            smartStamp=stamp;
-                        }
-                        if(otp!=null || smart!=null) { codeStamp=stamp; ui.postDelayed(expire,60000-age); }
-                        else checkedClip=stamp;
-                    }
-                }
-            }
-        } catch(SecurityException ignored) {}
-        refreshTools();
-    }
-    private long codeStamp;
-    private static boolean sensitive(android.content.ClipDescription description) {
-        android.os.PersistableBundle extras=description.getExtras();
-        return extras!=null && extras.getBoolean("android.content.extra.IS_SENSITIVE");
-    }
-    private void trackClipboard() {
-        boolean allow=showing && !privateField && (historyEnabled() || prefs.getBoolean("codes",true) || prefs.getBoolean("smartClip",false));
-        if(tracking && !allow) clipboard.removePrimaryClipChangedListener(copied);
-        if(!tracking && allow) clipboard.addPrimaryClipChangedListener(copied);
-        tracking=allow;
-        if(allow) readClipboard();
-        else { ui.removeCallbacks(expire); expire.run(); }
-    }
     @Override public void onStartInputView(EditorInfo info,boolean restarting) {
         super.onStartInputView(info,restarting);
         showing=true;
-        trackClipboard();
+        clipState.track(showing,privateField);
         if(PackSources.hasDictionary() && board!=null && !privateField && !prefs.getBoolean("offered",false)) board.post(() -> {
             if(showing && board!=null && !privateField) starter.keyboard(this,board);
         });
@@ -387,7 +348,7 @@ public final class QingyanService extends InputMethodService {
         if(board!=null) { board.dismissCandidate(); board.closePanel(); }
         if(draft!=null) { pending.clear(); choices=new String[0]; freezeRanking(); }
         stopTools();
-        if(clipboard!=null) trackClipboard();
+        clipState.track(showing,privateField);
     }
 
     private String draft;
@@ -408,7 +369,7 @@ public final class QingyanService extends InputMethodService {
                 job==null && !draft.trim().isEmpty() && automatic()) tool("translate");
     }
     void beforeKey(String key) {
-        if(receipt!=null) { dropReceipt(); refreshTools(); }
+        if(speech.hasReceipt()) { speech.dropReceipt(); refreshTools(); }
         if(!"delete".equals(key)) deleteDrag.forget();
         if(draft!=null && !key.equals("enter")) cancelTranslation();
     }
@@ -426,41 +387,34 @@ public final class QingyanService extends InputMethodService {
         if(automatic() && !draft.trim().isEmpty()) ui.postDelayed(delayedTranslation,1200);
     }
     private Cloud.Job job;
-    private Microphone.Clip clip;
     private int language;
-    private void refreshTools() {
-        if(board!=null) board.tools(!privateField && !restricted,otp,draft,language,job!=null,clip!=null,
+    void refreshTools() {
+        if(board!=null) board.tools(!privateField && !restricted,clipState.otp(),draft,language,job!=null,speech.active(),
                 prefs.contains("voiceSecret"),symbols);
     }
-    private android.app.AlertDialog recovery;
-    private void stopTools() {
+    void stopTools() {
         ui.removeCallbacks(delayedTranslation);
         if(options!=null) { options.dismiss(); options=null; }
-        if(recovery!=null) { recovery.dismiss(); recovery=null; }
-        if(clip!=null) clip.cancel();
-        clearSpeech();
-        clip=null;
+        speech.cancelAll();
         if(job!=null) job.cancel();
         job=null;
         draft=null;
         refreshTools();
     }
-    private void notice(String msg) { android.widget.Toast.makeText(this,msg,0).show(); }
+    void notice(String msg) { android.widget.Toast.makeText(this,msg,0).show(); }
     void tool(String id) {
         if(!showing || privateField) return;
         if(id.equals("otp")) {
-            if(otp!=null && draft==null && !hasPending() && job==null) {
-                String code=otp;
-                usedCode=codeStamp;
-                expire.run();
-                commit(code);
+            if(clipState.otp()!=null && draft==null && !hasPending() && job==null && !speech.active()) {
+                String code=clipState.consumeOtp();
+                if(code!=null) commit(code);
             }
             return;
         }
         if(restricted) return;
         if(id.equals("close")) { stopTools(); reset(); return; }
         if(id.equals("target")) cancelTranslation();
-        if(job!=null || clip!=null) return;
+        if(job!=null || speech.active()) return;
         if(id.equals("new")) {
             boundary();
             if(!prefs.contains("secret")) {
@@ -486,15 +440,13 @@ public final class QingyanService extends InputMethodService {
             ui.removeCallbacks(delayedTranslation);
             String source=draft;
             int target=language;
-            send(task -> task.translate(prefs,source,target));
+            sendCloud(task -> task.translate(prefs,source,target),null,this::commit);
         }
         refreshTools();
     }
 
-    private interface Work { String run(Cloud.Job task) throws Exception; }
-    private void send(Work work) { send(work,null); }
-    private void send(Work work,Runnable onFailure) { send(work,onFailure,this::commit); }
-    private void send(Work work,Runnable onFailure,java.util.function.Consumer<String> success) {
+    interface Work { String run(Cloud.Job task) throws Exception; }
+    void sendCloud(Work work,Runnable onFailure,java.util.function.Consumer<String> success) {
         Cloud.Job task=new Cloud.Job();
         job=task;
         refreshTools();
@@ -521,303 +473,46 @@ public final class QingyanService extends InputMethodService {
         },"ink-request").start();
     }
 
-    private String receipt;
-    private InputConnection receiptEditor;
-    private int receiptEnd;
-    private final Runnable doneSpeech=()->{ dropReceipt(); refreshTools(); };
-    private void dropReceipt() {
-        ui.removeCallbacks(doneSpeech);
-        receipt=null;
-        receiptEditor=null;
-    }
-    private void commitSpeech(String text) {
-        if(prefs.getBoolean("speechClean",false)) text=SpeechText.clean(text);
-        if(prefs.getBoolean("speechPunctuation",false)) text=SpeechText.punctuate(text);
-        int start=provisional.isEmpty()?cursor:voiceAnchor;
-        InputConnection c=getCurrentInputConnection();
-        boundary();
-        if(write(text) && start>=0 && c!=null && text.length()<=2048 && !privateField) {
-            // The live transcript is composing text, not an additional prefix.
-            if(!provisional.isEmpty()) expectCursor(start+text.length());
-            rememberSpeech(c,text);
-        }
-        refreshTools();
-    }
-    private void rememberSpeech(InputConnection c,String text) {
-        dropReceipt();
-        receiptEditor=c;
-        receipt=text;
-        receiptEnd=cursor;
-        ui.postDelayed(doneSpeech,3000);
-    }
-    private boolean speechMatches(InputConnection c,String source,int end) {
-        if(!toolsAllowed() || c==null || c!=getCurrentInputConnection() ||
-                cursor!=end || selectionEnd!=end || source.length()>end) return false;
-        CharSequence before=c.getTextBeforeCursor(source.length(),0);
-        CharSequence selected=c.getSelectedText(0);
-        return before!=null && source.contentEquals(before) && (selected==null || selected.length()==0);
-    }
-    private void replaceSpeech(InputConnection c,String source,int end,String next) {
-        if(!speechMatches(c,source,end)) { notice("文字位置已改变，保留原文"); return; }
-        int start=end-source.length();
-        c.beginBatchEdit();
-        try {
-            if(!c.setSelection(start,end)) return;
-            CharSequence selected=c.getSelectedText(0);
-            if(selected==null || !source.contentEquals(selected) || !c.commitText(next,1)) {
-                c.setSelection(end,end);
-                return;
-            }
-            expectCursor(start+next.length());
-            if(!next.isEmpty()) rememberSpeech(c,next);
-        } finally { c.endBatchEdit(); refreshTools(); }
-    }
-    boolean hasReceipt() { return receipt!=null; }
+    boolean hasReceipt() { return speech.hasReceipt(); }
     void dismissQuick() {
-        if(receipt!=null) dropReceipt();
-        else { usedSmart=smartStamp; smart=null; }
+        if(speech.hasReceipt()) speech.dropReceipt();
+        else clipState.dismissSmart();
         refreshTools();
     }
     String[] quickLabels() {
         if(!toolsAllowed()) return null;
-        if(receipt!=null) return prefs.contains("secret") ? TRANSLATE_ACTIONS : SPEECH_ACTIONS;
-        return otp==null && smart!=null ? smart.labels : null;
+        String[] receiptLabels=speech.receiptLabels(prefs);
+        if(receiptLabels!=null) return receiptLabels;
+        return clipState.smartLabels();
     }
-    private static final String[] SPEECH_ACTIONS={"撤回","标点","精简"};
-    private static final String[] TRANSLATE_ACTIONS={"撤回","标点","精简","译成英文"};
     void quickAction(String[] labels,int index) {
         if(labels==null || labels!=quickLabels() || index<0 || index>=labels.length) return;
-        if(receipt==null) {
-            String value=smart.values[index];
-            usedSmart=smartStamp;
-            smart=null;
-            commit(value);
+        if(!speech.hasReceipt()) {
+            String value=clipState.consumeSmart(index);
+            if(value!=null) commit(value);
             return;
         }
-        String source=receipt;
-        int end=receiptEnd;
-        InputConnection c=receiptEditor;
-        dropReceipt();
-        refreshTools();
-        if(index==3) {
-            if(speechMatches(c,source,end))
-                send(task->task.translate(prefs,source,1),null,t->replaceSpeech(c,source,end,t));
-            return;
-        }
-        String next=index==0?"":index==1?SpeechText.cycle(source):SpeechText.clean(source);
-        if(next.equals(source)) { notice("没有可精简的语气词"); rememberSpeech(c,source); refreshTools(); }
-        else replaceSpeech(c,source,end,next);
+        speech.handleReceiptAction(prefs,index);
     }
-    private InputConnection voiceEditor;
-    private String provisional="";
-    private int voiceAnchor=-1;
-    private boolean voiceCleared;
-    boolean editableSpeech(){return clip!=null && clip.live!=null && !clip.released;}
-    boolean waitingVoice(){ return clip!=null && clip.released; }
-    boolean cancellingVoice(){ return clip!=null && clip.cancelHint; }
-    boolean activeSpaceSpeech(){ return clip!=null && clip.fromSpace && !clip.released && !clip.cancelled; }
-    int[] voiceLanguages() {
-        if(!prefs.contains("secret")) return new int[]{-1};
-        int mask=prefs.getInt("speechLangs",3);
-        return java.util.stream.IntStream.range(-1,Cloud.LANG.length-1)
-            .filter(i->i<0 || (mask&(1<<i))!=0).toArray();
-    }
-    int voiceLanguage() {
-        int saved=prefs.getInt("speechLang",-1);
-        for(int id:voiceLanguages()) if(id==saved) return id;
-        return -1;
-    }
-    void voiceLanguage(int id){prefs.edit().putInt("speechLang",id).apply();}
-    void cancelHint(boolean cancel) {
-        if(clip==null || clip.released) return;
-        clip.cancelHint=cancel;
-        if(board!=null) {
-            board.voiceState();
-            board.audio(0,cancel?"松开取消":"上滑取消");
-        }
-    }
-    boolean startingSpaceSpeech() { return clip!=null && clip.fromSpace && !clip.ready; }
+    boolean editableSpeech(){ return speech.editable(); }
+    boolean waitingVoice(){ return speech.waiting(); }
+    boolean cancellingVoice(){ return speech.cancelling(); }
+    boolean activeSpaceSpeech(){ return speech.activeSpace(); }
+    int[] voiceLanguages() { return speech.languages(prefs); }
+    int voiceLanguage() { return speech.language(prefs); }
+    void voiceLanguage(int id) { speech.setLanguage(prefs,id); }
+    void cancelHint(boolean cancel) { speech.cancelHint(cancel); }
+    boolean startingSpaceSpeech() { return speech.startingSpace(); }
     boolean spaceSpeech() {
         return !numeric && !symbols && prefs.getBoolean("spaceSpeech",true) && canSpeak();
     }
     int speechDelay(long start,long lastLetter) {
         return SpaceHold.delay(prefs.getInt("holdMode",1),start,lastLetter);
     }
-    void editSpeech(String insert) {
-        if(clip==null) {
-            if(insert==null) key("delete"); else insert(insert);
-            return;
-        }
-        if(clip.live==null || clip.released || voiceEditor==null || privateField ||
-                voiceEditor!=getCurrentInputConnection() || cursor!=selectionEnd) return;
-        String changed=clip.edits.edit(insert);
-        if(!changed.equals(provisional) && voiceEditor.setComposingText(changed,1)) {
-            if(provisional.isEmpty() && !changed.isEmpty() && cursor>=0) voiceAnchor=cursor;
-            voiceCleared=changed.isEmpty();
-            provisional=changed;
-        }
-    }
-    private void clearSpeech() {
-        if(!provisional.isEmpty() && voiceEditor!=null && voiceEditor==getCurrentInputConnection()) {
-            voiceEditor.setComposingText("",1);
-            voiceEditor.finishComposingText();
-        }
-        voiceEditor=null;
-        provisional="";
-        voiceAnchor=-1;
-        voiceCleared=false;
-    }
+    void editSpeech(String insert) { speech.editSpeech(insert); }
     void cancelVoice(){ stopTools(); render(); }
-    boolean beginSpaceSpeech() {
-        voice(true,false,true);
-        return clip!=null && clip.fromSpace;
-    }
-    void voice(boolean down,boolean cancel) { voice(down,cancel,false); }
-    private void voice(boolean down,boolean cancel,boolean fromSpace) {
-        if(!down) {
-            if(clip==null) return;
-            if(cancel) { cancelVoice(); return; }
-            clip.released=true;
-            refreshTools();
-            return;
-        }
-        if(!canSpeak()) return;
-        if(checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)!=0) {
-            startActivity(new android.content.Intent(this,Microphone.class)
-                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK));
-            return;
-        }
-        Microphone.Clip recording=new Microphone.Clip();
-        clip=recording;
-        recording.language=voiceLanguage();
-        if(recording.language<0 && prefs.getBoolean("speechPunctuation",false))
-            recording.pauses=new SpeechText.Pauses();
-        voiceEditor=getCurrentInputConnection();
-        voiceAnchor=cursor==selectionEnd ? cursor : -1;
-        voiceCleared=false;
-        boundary();
-        recording.fromSpace=fromSpace;
-        if(prefs.getInt("speech",0)!=0) {
-            LiveSpeech stream=new LiveSpeech(prefs,text->ui.post(()->{
-                if(clip!=recording || recording.cancelled || privateField || !showing ||
-                        voiceEditor==null || voiceEditor!=getCurrentInputConnection() ||
-                        text.equals(provisional) || text.length()>8000) return;
-                if(provisional.isEmpty() && cursor!=selectionEnd) return;
-                String changed=recording.edits.revise(text);
-                if(!changed.equals(provisional) && voiceEditor.setComposingText(changed,1)) {
-                    if(provisional.isEmpty() && !changed.isEmpty() && cursor>=0) voiceAnchor=cursor;
-                    voiceCleared=changed.isEmpty();
-                    provisional=changed;
-                    if(board!=null) board.voiceTranscript(changed);
-                }
-            }));
-            recording.live=stream;
-        }
-        capture(recording);
-        if(recording.live!=null) recording.live.start();
-        refreshTools();
-    }
-    private void retrySpeech(byte[] pcm,String partial,int lang) {
-        if(!showing || privateField || board==null || !board.isAttachedToWindow()) return;
-        android.app.AlertDialog.Builder prompt=new android.app.AlertDialog.Builder(this)
-            .setTitle("听写未完成")
-            .setMessage(partial.isEmpty()?"可以重试这次录音，无需重新说。":"仅收到部分文字，可能缺少后半句。\n"+partial)
-            .setPositiveButton("重试录音",(d,i)->{
-                if(!canSpeak()) return;
-                Microphone.Clip retry=new Microphone.Clip();
-                retry.released=true;
-                clip=retry;
-                voiceEditor=getCurrentInputConnection();
-                if(prefs.getInt("speech",0)!=0) retry.live=new LiveSpeech(prefs,t->{});
-                refreshTools();
-                new Thread(()->recognize(retry,pcm,lang,true),"ink-retry").start();
-            }).setNegativeButton("放弃",null);
-        if(!partial.isEmpty()) prompt.setNeutralButton("保留文字",(d,i)->{ if(canSpeak()) commitSpeech(partial); });
-        recovery=prompt.create();
-        recovery.setOnDismissListener(d->{ if(recovery==d) recovery=null; });
-        Starter.show(recovery,board);
-    }
-    private void translateSpeech(String text,int lang) {
-        send(task->task.translate(prefs,text,lang),()->{
-            if(!showing || privateField) return;
-            if(board!=null) board.closePanel();
-            draft=text;
-            language=lang;
-            render();
-            notice("翻译失败，已保留听写草稿");
-        });
-    }
-    private void recognize(Microphone.Clip recording,byte[] pcm,int lang,boolean retry) {
-        if(recording.cancelled) return;
-        try {
-            String text=recording.live==null?null:retry?recording.live.replay(pcm):recording.live.finish(pcm);
-            ui.post(()->{
-                if(clip!=recording || privateField || !showing || recording.cancelled) return;
-                clip=null;
-                if(text==null) {
-                    voiceEditor=null;
-                    send(task->task.transcribe(prefs,pcm),()->retrySpeech(pcm,"",lang),
-                        t->{if(lang<0) commitSpeech(t); else translateSpeech(t,lang);});
-                } else if(lang<0) {
-                    String chosen=recording.edits.revise(text);
-                    if(recording.pauses!=null && !recording.edits.edited())
-                        chosen=recording.pauses.format(chosen);
-                    if(chosen.isEmpty()) clearSpeech();
-                    else if(voiceEditor==getCurrentInputConnection()) commitSpeech(chosen);
-                    voiceEditor=null;
-                    provisional="";
-                    render();
-                } else {
-                    clearSpeech();
-                    String chosen=recording.edits.revise(text);
-                    if(!chosen.isEmpty()) translateSpeech(chosen,lang); else render();
-                }
-            });
-        } catch(Exception e) {
-            ui.post(()->{
-                if(clip!=recording || recording.cancelled) return;
-                clip=null;
-                String partial=provisional;
-                clearSpeech();
-                render();
-                retrySpeech(pcm,partial,lang);
-            });
-        }
-    }
-    // One microphone owner even when two presses overlap during hardware startup.
-    private final java.util.concurrent.ExecutorService microphone=
-        java.util.concurrent.Executors.newSingleThreadExecutor(r->new Thread(r,"ink-mic"));
-    private void capture(Microphone.Clip recording) {
-        microphone.execute(()->{
-            try {
-                byte[] pcm=recording.capture(this,volume->ui.post(()->{
-                    if(clip!=recording || board==null) return;
-                    if(recording.pauses!=null && recording.live!=null)
-                        recording.pauses.meter(volume,provisional);
-                    // First meter update follows the first valid PCM block.
-                    if(recording.fromSpace && !recording.ready && !recording.released && !recording.cancelled) {
-                        recording.ready=true;
-                        tap(board,false);
-                        board.voiceState();
-                        if(!recording.cancelHint) board.audio(volume,"上滑取消");
-                    }
-                    board.audio(volume,null);
-                }));
-                if(recording.cancelled) return;
-                ui.post(()->{if(clip==recording) refreshTools();});
-                new Thread(()->recognize(recording,pcm,recording.language,false),"ink-final").start();
-            } catch(Exception failure) {
-                recording.cancel();
-                ui.post(()->{
-                    if(clip!=recording) return;
-                    clip=null;
-                    clearSpeech();
-                    render();
-                    notice(failure instanceof Microphone.RouteError ? "蓝牙通话占用麦克风，请断开通话音频后重试" : "未能完成听写，请检查麦克风或重试");
-                });
-            }
-        });
-    }
+    boolean beginSpaceSpeech() { return speech.beginSpaceSpeech(prefs); }
+    void voice(boolean down,boolean cancel) { speech.voice(prefs,down,cancel,false); }
 
     @Override public void onCreate() {
         super.onCreate();
@@ -831,8 +526,8 @@ public final class QingyanService extends InputMethodService {
                 android.util.Log.w("Qingyan","English suggestions unavailable");
             }
         },"ink-english").start();
-        clipboard=getSystemService(android.content.ClipboardManager.class);
         prefs=Cloud.prefs(this);
+        clipState.attach(getSystemService(android.content.ClipboardManager.class),prefs);
         pulse=new KeyPulse(this);
         reloadNeural();
         if(prefs.getBoolean("learn",true)) {
@@ -850,7 +545,7 @@ public final class QingyanService extends InputMethodService {
     @Override public View onCreateInputView() {
         starter.dismiss();
         if (board != null) board.cancelPresses();
-        if(clip!=null) stopTools();
+        if(speech.active()) stopTools();
         board = new Keyboard(this);
         rebuild();
         return board;
@@ -870,14 +565,14 @@ public final class QingyanService extends InputMethodService {
     @Override public boolean onEvaluateFullscreenMode() { return false; }
 
     @Override public void onStartInput(EditorInfo info, boolean restarting) {
-        dropReceipt();
+        speech.dropReceipt();
         deleteDrag.finish(getCurrentInputConnection(),false);
         deleteDrag.forget();
         super.onStartInput(info, restarting);
         if(board!=null) board.dismissCandidate();
         starter.dismiss();
         // A new editor may already own the connection.
-        voiceEditor=null;
+        speech.detachEditor();
         if(board!=null) board.closePanel();
         if(draft!=null) { pending.clear(); choices=new String[0]; freezeRanking(); }
         stopTools();
@@ -911,7 +606,7 @@ public final class QingyanService extends InputMethodService {
         privateField = passwordText ||
                 (type==InputType.TYPE_CLASS_NUMBER && variant==InputType.TYPE_NUMBER_VARIATION_PASSWORD)
                 || (info.imeOptions & EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING)!=0;
-        trackClipboard();
+        clipState.track(showing,privateField);
         if (!sameField || restricted) english = restricted || (textType && (
                 variant == InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
                 || variant == InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS));
@@ -950,20 +645,7 @@ public final class QingyanService extends InputMethodService {
     @Override public void onUpdateSelection(int oldStart, int oldEnd, int start, int end,
                                              int composingStart, int composingEnd) {
         super.onUpdateSelection(oldStart, oldEnd, start, end, composingStart, composingEnd);
-        boolean expectedVoiceMove = start==end && (
-                (composingStart>=0 && end==composingEnd) ||
-                (provisional.isEmpty() && (voiceCleared || (voiceAnchor>=0 && start==voiceAnchor)))
-        );
-        if(clip!=null && (oldStart!=start || oldEnd!=end) && !expectedVoiceMove) {
-            // Do not overwrite a new selection after an external cursor move.
-            if(voiceEditor!=null) voiceEditor.finishComposingText();
-            provisional="";
-            cancelVoice();
-        }
-        if(voiceCleared && start==end && composingStart<0) {
-            voiceCleared=false;
-            if(voiceAnchor<0) voiceAnchor=start;
-        }
+        speech.onSelectionChanged(oldStart, oldEnd, start, end, composingStart, composingEnd);
         boolean acknowledgedDelete = deleteSentAt >= 0 && start == end
                 && start < Math.max(oldStart,oldEnd)
                 && android.os.SystemClock.uptimeMillis() - deleteSentAt < 250;
@@ -987,7 +669,7 @@ public final class QingyanService extends InputMethodService {
             forgetInline();
             if(hasPending()) reset();
         }
-        if(start!=cursor || end!=selectionEnd) {
+        if((start!=cursor || end!=selectionEnd) && !speech.active()) {
             if(!deleteDrag.active()) deleteDrag.forget();
             if(draft!=null) cancelTranslation();
             else if(job!=null && !acknowledgedDelete) { job.cancel(); job=null; }
@@ -1024,11 +706,11 @@ public final class QingyanService extends InputMethodService {
         hideTools();
         if (board != null) board.cancelPresses();
         board = null;
-        microphone.shutdownNow();
+        speech.shutdown();
         ui.removeCallbacks(refreshAppearance);
         prefs.unregisterOnSharedPreferenceChangeListener(settings);
         super.onDestroy();
-        clips.clear();
+        clipState.clear();
         DictionaryStore.detach(packs);
         if (staged != null) { retire(staged); staged = null; }
         freezeRanking();
@@ -1200,7 +882,7 @@ public final class QingyanService extends InputMethodService {
         }
         InputConnection c = getCurrentInputConnection();
         if (c != null && !text.isEmpty()) {
-            if (cursor >= 0 && provisional.isEmpty()) expectCursor(cursor + text.length());
+            if (cursor >= 0 && !speech.hasProvisional()) expectCursor(cursor + text.length());
             if (!c.commitText(text, 1)) {
                 acknowledgements.clear();
                 cursor = selectionEnd = -1;
@@ -1294,7 +976,7 @@ public final class QingyanService extends InputMethodService {
             if(job!=null && name.equals("enter")) return;
             cancelTranslation();
         }
-        if(job!=null || clip!=null) {
+        if(job!=null || speech.active()) {
             if(name.equals("delete")) { stopTools(); render(); }
             return;
         }

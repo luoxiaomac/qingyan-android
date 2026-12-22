@@ -17,6 +17,7 @@ final class VoicePanel extends LinearLayout {
     private final TextView language, cancel, hint, punctuation, back, delete, enter;
     private final Orb orb;
     private final Runnable repeat=this::erase;
+    private android.app.AlertDialog langMenu;
     private boolean armed, dragging, active, busy, second, held;
     private float x,y;
     private final Runnable hold=()->{ held=true; refresh(); };
@@ -152,8 +153,11 @@ final class VoicePanel extends LinearLayout {
                     ime.voiceLanguage(ids[(index+ids.length+(dx<0?1:-1))%ids.length]);
                     refresh();
                 } else {
+                    if(langMenu!=null) langMenu.dismiss();
                     android.app.AlertDialog d=new android.app.AlertDialog.Builder(ime).setTitle("语音输出")
                         .setItems(names,(dialog,i)->{ime.voiceLanguage(ids[i]); refresh();}).create();
+                    langMenu=d;
+                    d.setOnDismissListener(dialog->{ if(langMenu==d) langMenu=null; });
                     Starter.show(d,this);
                 }
             }
@@ -198,11 +202,14 @@ final class VoicePanel extends LinearLayout {
         return true;
     }
     void state(boolean listening,boolean waiting) {
+        boolean changed=listening!=active || waiting!=busy;
         active=listening; busy=waiting;
         if(!listening){ armed=held=dragging=false; removeCallbacks(hold); }
-        removeCallbacks(repeat);
-        delete.setPressed(false);
-        punctuation.setPressed(false);
+        if(changed) {
+            removeCallbacks(repeat);
+            delete.setPressed(false);
+            punctuation.setPressed(false);
+        }
         refresh();
         orb.syncAnimation();
     }
@@ -222,6 +229,7 @@ final class VoicePanel extends LinearLayout {
         orb.invalidate();
     }
     @Override protected void onDetachedFromWindow(){
+        if(langMenu!=null) { langMenu.dismiss(); langMenu=null; }
         orb.animate().cancel();
         orb.setScaleX(1); orb.setScaleY(1);
         removeCallbacks(repeat);removeCallbacks(hold);super.onDetachedFromWindow();
