@@ -113,13 +113,16 @@ final class Keyboard extends LinearLayout {
     }
     private VoicePanel voicePanel;
     private VoiceOverlay voiceOverlay;
+    private int voiceHeight() {
+        return Math.min(gridHeight,dp(168));
+    }
     void openVoice() {
         if(!ime.toolsAllowed()) return;
         closePanel();
         cancelPresses();
         rows.setVisibility(GONE);
         idle.setVisibility(GONE);
-        int height=gridHeight+dp(40);
+        int height=voiceHeight();
         voicePanel=new VoicePanel(ime,height,theme,()->settings(MainActivity.SPEAK),()->{
             closePanel();
             ime.render();
@@ -221,7 +224,7 @@ final class Keyboard extends LinearLayout {
         }
         quickTools(allowed && !symbols && deck==null && (voicePanel==null || ime.hasReceipt())?ime.quickLabels():null);
         if(voicePanel!=null) {
-            int h=gridHeight+(quickSet==null?dp(40):0);
+            int h=voiceHeight();
             if(voicePanel.getLayoutParams().height!=h) {
                 voicePanel.getLayoutParams().height=h;
                 voicePanel.requestLayout();

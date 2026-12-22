@@ -146,6 +146,18 @@ final class DeckPanels {
         title.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
         title.setPadding(kb.dp(11), 0, 0, 0);
         header.addView(title, new LayoutParams(0, -1, 1));
+        boolean trad = kb.ime.traditional();
+        TextView tradBtn = kb.text(trad ? "繁" : "简", 13, trad ? theme.accent : theme.muted);
+        tradBtn.setTypeface(kb.medium);
+        tradBtn.setContentDescription(trad ? "切换为简体中文" : "切换为繁体中文");
+        tradBtn.setBackground(new InsetDrawable(
+                kb.pillState(trad ? theme.accentSoft : 0, theme.active, 10, 0), kb.dp(2), kb.dp(5), kb.dp(2), kb.dp(5)));
+        kb.orderedTap(tradBtn, v -> {
+            KeyGrid.feedback(v);
+            kb.ime.toggleTraditional();
+            kb.closePanel();
+        });
+        header.addView(tradBtn, kb.dp(36), -1);
         int mask = kb.shortcutMask();
         if ((mask & Shortcut.TRANSLATE.bit()) == 0) {
             TextView translation = kb.text("文A", 13, theme.accent);

@@ -284,6 +284,8 @@ public final class QingyanService extends InputMethodService {
 
     private void boundary() {
         speech.dropReceipt();
+        clearCalc();
+        clearSelectionTools();
         clearEnglish();
         generation++;
         contextTicket++;
@@ -538,8 +540,36 @@ public final class QingyanService extends InputMethodService {
     }
 
     boolean hasReceipt() { return speech.hasReceipt(); }
+    private String calcResult;
+    private String[] calcLabels;
+    private String selectedText;
+    private InputConnection selectedEditor;
+    private String[] selLabels;
+    void clearCalc() { calcResult=null; calcLabels=null; }
+    private void clearSelectionTools() { selectedText=null; selectedEditor=null; selLabels=null; }
+    private void syncSelectionTools() {
+        if(cursor>=0 && selectionEnd>cursor && toolsAllowed() && prefs.contains("secret")
+                && !hasPending() && !speech.active() && draft==null && !deleteDrag.active()) {
+            InputConnection c=getCurrentInputConnection();
+            CharSequence sel=c==null?null:c.getSelectedText(0);
+            if(sel!=null && sel.length()>=2 && sel.length()<=800 && !sel.toString().trim().isEmpty()) {
+                selectedText=sel.toString();
+                selectedEditor=c;
+                String target=Cloud.LANG[prefs.getInt("language",1)].split("（")[0];
+                selLabels=new String[]{"润色","精简","译成"+target};
+                refreshTools();
+                return;
+            }
+        }
+        if(selLabels!=null) {
+            clearSelectionTools();
+            refreshTools();
+        }
+    }
     void dismissQuick() {
         if(speech.hasReceipt()) speech.dropReceipt();
+        else if(calcLabels!=null) clearCalc();
+        else if(selLabels!=null) clearSelectionTools();
         else clipState.dismissSmart();
         refreshTools();
     }
@@ -547,10 +577,37 @@ public final class QingyanService extends InputMethodService {
         if(!toolsAllowed()) return null;
         String[] receiptLabels=speech.receiptLabels(prefs);
         if(receiptLabels!=null) return receiptLabels;
+        if(calcLabels!=null) return calcLabels;
+        if(selLabels!=null && !hasPending()) return selLabels;
         return clipState.smartLabels();
     }
     void quickAction(String[] labels,int index) {
         if(labels==null || labels!=quickLabels() || index<0 || index>=labels.length) return;
+        if(calcLabels!=null && labels==calcLabels) {
+            String ans=calcResult;
+            clearCalc();
+            if(ans!=null) commit(ans);
+            return;
+        }
+        if(selLabels!=null && labels==selLabels) {
+            String source=selectedText;
+            InputConnection ed=selectedEditor;
+            int sStart=cursor, lang=prefs.getInt("language",1);
+            clearSelectionTools();
+            refreshTools();
+            if(source==null || ed==null) return;
+            sendCloud(task -> index==0 ? task.rewrite(prefs,source,0)
+                    : index==1 ? task.rewrite(prefs,source,1)
+                    : task.translate(prefs,source,lang),
+                null, next -> {
+                    if(!toolsAllowed() || ed!=getCurrentInputConnection()) return;
+                    CharSequence cur=ed.getSelectedText(0);
+                    if(cur==null || !source.contentEquals(cur)) { notice("选区已改变，保留原文"); return; }
+                    if(ed.commitText(next,1) && sStart>=0) expectCursor(sStart+next.length());
+                    refreshTools();
+                });
+            return;
+        }
         if(!speech.hasReceipt()) {
             String value=clipState.consumeSmart(index);
             if(value!=null) commit(value);
@@ -590,6 +647,11 @@ public final class QingyanService extends InputMethodService {
                 }
             } catch(java.io.IOException | IllegalArgumentException failure) {
                 android.util.Log.w("Qingyan","English suggestions unavailable");
+            }
+            try(java.io.InputStream s2t=getAssets().open("zh_s2t.tsv")) {
+                Traditional.load(s2t);
+            } catch(java.io.IOException failure) {
+                android.util.Log.w("Qingyan","Traditional table unavailable");
             }
         },"ink-english").start();
         prefs=Cloud.prefs(this);
@@ -779,6 +841,7 @@ public final class QingyanService extends InputMethodService {
         selectionEnd = Math.max(start,end);
         if (!acknowledgedDelete && pending.length() > 0 && (oldStart != start || oldEnd != end)) reset();
         if(oldStart!=start || oldEnd!=end) warmContext();
+        syncSelectionTools();
     }
 
     @Override public void onWindowHidden() {
@@ -878,6 +941,14 @@ public final class QingyanService extends InputMethodService {
 
     float touchBiasX(char c) { return learning() ? touchBias.biasX(c) : 0f; }
     float touchBiasY(char c) { return learning() ? touchBias.biasY(c) : 0f; }
+    boolean dynamicHitbox() { return !english && !restricted && !nine && prefs.getBoolean("dynamicHitbox",true); }
+    String pendingTail() { return pending.tail(); }
+    boolean traditional() { return prefs.getBoolean("traditional",false); }
+    void toggleTraditional() {
+        boolean next=!traditional();
+        prefs.edit().putBoolean("traditional",next).apply();
+        update();
+    }
     void calibrateTouch(char c,float dx,float dy) {
         if(learning() && !privateField && touchBias.record(c,dx,dy))
             prefs.edit().putString("touchBias",touchBias.save()).apply();
@@ -903,11 +974,15 @@ public final class QingyanService extends InputMethodService {
             String phrase=phrases.optString(raw,"");
             if(!phrase.isEmpty()) items=RepairPolicy.front(items,phrase);
         }
+        if(!privateField && !readings.locked() && !pending.moving() && prefs.getBoolean("smartCalc",true)) {
+            items=SmartCandidate.injectDateTime(raw,items);
+        }
         if(!privateField) {
             items=EmojiSuggest.inject(items,
                     prefs.getBoolean("emojiSuggest",true),
                     prefs.getBoolean("emoticonSuggest",true));
         }
+        if(traditional()) items=Traditional.convertCandidates(items);
         return items;
     }
 
@@ -974,7 +1049,15 @@ public final class QingyanService extends InputMethodService {
 
     private void commit(String text) {
         boundary();
+        clearCalc();
         write(text);
+        if(text!=null && text.endsWith("=") && toolsAllowed() && prefs.getBoolean("smartCalc",true)) {
+            InputConnection c=getCurrentInputConnection();
+            if(c!=null) {
+                String ans=SmartCandidate.evaluateBeforeCursor(c.getTextBeforeCursor(56,0));
+                if(ans!=null) { calcResult=ans; calcLabels=new String[]{"= "+ans}; }
+            }
+        }
         refreshTools();
     }
     private boolean write(String text) {
@@ -997,6 +1080,7 @@ public final class QingyanService extends InputMethodService {
     }
 
     private void sendChoice(String value,boolean explicit) {
+        if(traditional() && !english && !restricted) value=Traditional.convert(value);
         String keys=pending.all(),last=previousPick,prior=localTail();
         boolean eligible=plainField() && HAN.matcher(value).matches();
         // commitText replaces the composing span in one edit.

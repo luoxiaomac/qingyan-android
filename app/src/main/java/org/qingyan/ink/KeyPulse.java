@@ -15,13 +15,13 @@ final class KeyPulse {
     static final String[] LABELS = {
         "震动 · 关闭",
         "震动 · 1 档 很轻 (35%)",
-        "震动 · 2 档 轻柔 (50%)",
-        "震动 · 3 档 适中 (65%)",
-        "震动 · 4 档 清脆 (80%)",
-        "震动 · 5 档 扎实 (90%)",
-        "震动 · 6 档 满格 (100%)"
+        "震动 · 2 档 轻柔 (55%)",
+        "震动 · 3 档 适中 (75%)",
+        "震动 · 4 档 清脆 (92%)",
+        "震动 · 5 档 硬件清脆",
+        "震动 · 6 档 扎实（系统原生）"
     };
-    private static final float[] SCALES = {0f, 0.35f, 0.50f, 0.65f, 0.80f, 0.90f, 1.00f};
+    private static final float[] SCALES = {0f, 0.35f, 0.55f, 0.75f, 0.92f, 1.00f, 1.00f};
     private static final long[] FALLBACK_MS = {0L, 8L, 9L, 10L, 11L, 13L, 15L};
 
     static int level(SharedPreferences prefs) {
@@ -44,10 +44,9 @@ final class KeyPulse {
         motor = ime.getSystemService(Vibrator.class);
         if (motor == null || !motor.hasVibrator()) return;
         usable = true;
-        boolean hasThud = false, hasClick = false, hasLowTick = false, hasTick = false;
+        boolean hasClick = false, hasLowTick = false, hasTick = false;
         if (Build.VERSION.SDK_INT >= 31) {
             try {
-                hasThud = motor.areAllPrimitivesSupported(VibrationEffect.Composition.PRIMITIVE_THUD);
                 hasClick = motor.areAllPrimitivesSupported(VibrationEffect.Composition.PRIMITIVE_CLICK);
                 hasLowTick = motor.areAllPrimitivesSupported(VibrationEffect.Composition.PRIMITIVE_LOW_TICK);
                 hasTick = motor.areAllPrimitivesSupported(VibrationEffect.Composition.PRIMITIVE_TICK);
@@ -59,25 +58,28 @@ final class KeyPulse {
             int amp = ampControl ? Math.max(25, Math.min(255, Math.round(scale * 255f)))
                     : VibrationEffect.DEFAULT_AMPLITUDE;
             try {
-                if (Build.VERSION.SDK_INT >= 31 && (hasThud || hasClick)) {
-                    int prim = (i >= 5 && hasThud) ? VibrationEffect.Composition.PRIMITIVE_THUD
-                            : (hasClick ? VibrationEffect.Composition.PRIMITIVE_CLICK : VibrationEffect.Composition.PRIMITIVE_THUD);
-                    primary[i] = VibrationEffect.startComposition().addPrimitive(prim, scale, 0).compose();
-                    int rapidPrim = hasClick ? VibrationEffect.Composition.PRIMITIVE_CLICK : prim;
-                    rapidFx[i] = VibrationEffect.startComposition().addPrimitive(rapidPrim, scale, 0).compose();
-                    int tickPrim = hasLowTick ? VibrationEffect.Composition.PRIMITIVE_LOW_TICK
-                            : (hasTick ? VibrationEffect.Composition.PRIMITIVE_TICK : rapidPrim);
+                if (i == 5 && Build.VERSION.SDK_INT >= 29) {
+                    primary[i] = VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK);
+                    rapidFx[i] = primary[i];
+                    tickFx[i] = VibrationEffect.createPredefined(VibrationEffect.EFFECT_TICK);
+                } else if (Build.VERSION.SDK_INT >= 31 && hasClick) {
+                    primary[i] = VibrationEffect.startComposition()
+                            .addPrimitive(VibrationEffect.Composition.PRIMITIVE_CLICK, scale, 0).compose();
+                    rapidFx[i] = primary[i];
+                    int tickPrim = hasTick ? VibrationEffect.Composition.PRIMITIVE_TICK
+                            : (hasLowTick ? VibrationEffect.Composition.PRIMITIVE_LOW_TICK
+                                    : VibrationEffect.Composition.PRIMITIVE_CLICK);
                     tickFx[i] = VibrationEffect.startComposition()
-                            .addPrimitive(tickPrim, Math.max(0.18f, scale * 0.78f), 0).compose();
-                } else if (ampControl) {
-                    primary[i] = VibrationEffect.createOneShot(FALLBACK_MS[i], amp);
-                    rapidFx[i] = VibrationEffect.createOneShot(Math.max(6L, FALLBACK_MS[i] - 3L), amp);
-                    tickFx[i] = VibrationEffect.createOneShot(7L, Math.max(20, Math.round(amp * 0.75f)));
-                } else if (Build.VERSION.SDK_INT >= 29) {
+                            .addPrimitive(tickPrim, Math.max(0.22f, scale * 0.78f), 0).compose();
+                } else if (Build.VERSION.SDK_INT >= 29 && i >= 4) {
                     primary[i] = VibrationEffect.createPredefined(
                             i >= 5 ? VibrationEffect.EFFECT_HEAVY_CLICK : VibrationEffect.EFFECT_CLICK);
                     rapidFx[i] = VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK);
                     tickFx[i] = VibrationEffect.createPredefined(VibrationEffect.EFFECT_TICK);
+                } else if (ampControl) {
+                    primary[i] = VibrationEffect.createOneShot(FALLBACK_MS[i], amp);
+                    rapidFx[i] = VibrationEffect.createOneShot(Math.max(6L, FALLBACK_MS[i] - 3L), amp);
+                    tickFx[i] = VibrationEffect.createOneShot(7L, Math.max(20, Math.round(amp * 0.75f)));
                 } else {
                     primary[i] = VibrationEffect.createOneShot(FALLBACK_MS[i], VibrationEffect.DEFAULT_AMPLITUDE);
                     rapidFx[i] = primary[i];
@@ -102,6 +104,11 @@ final class KeyPulse {
     void play(View v, int mode, boolean tick, boolean rapid) {
         if (mode <= 0 || !v.isHapticFeedbackEnabled() || !v.isShown()) return;
         int tier = Math.min(mode, SCALES.length - 1);
+        if (tier == DEFAULT_LEVEL) {
+            v.performHapticFeedback(Build.VERSION.SDK_INT >= 27 ?
+                    HapticFeedbackConstants.KEYBOARD_PRESS : HapticFeedbackConstants.KEYBOARD_TAP);
+            return;
+        }
         VibrationEffect effect = tick ? tickFx[tier] : (rapid ? rapidFx[tier] : primary[tier]);
         if (usable && effect != null && customAllowed(v)) {
             try {
@@ -116,7 +123,7 @@ final class KeyPulse {
                 return;
             } catch (RuntimeException ignored) { usable = false; }
         }
-        v.performHapticFeedback(Build.VERSION.SDK_INT >= 35 || tick ?
-                HapticFeedbackConstants.KEYBOARD_PRESS : HapticFeedbackConstants.VIRTUAL_KEY);
+        v.performHapticFeedback(Build.VERSION.SDK_INT >= 27 ?
+                HapticFeedbackConstants.KEYBOARD_PRESS : HapticFeedbackConstants.KEYBOARD_TAP);
     }
 }

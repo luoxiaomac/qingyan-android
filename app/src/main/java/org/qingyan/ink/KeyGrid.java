@@ -235,11 +235,27 @@ final class KeyGrid extends android.widget.FrameLayout {
         p.normDy=rawDy;
         float dx=rawDx-bx;
         float dy=rawDy-by;
-        if(Math.max(Math.abs(dx),Math.abs(dy))<.36f) return p;
-        if(Math.abs(dx)>Math.abs(dy)) x=dx<0?r.left-1:r.right+1;
-        else y=dy<0?r.top-1:r.bottom+1;
-        Press other=hitChild(this,0,0,id,x,y);
-        if(other!=null && (t9?digit(other.key):letter(other.key))) p.adjacent=((String)other.key.getTag()).charAt(0);
+        float absDx=Math.abs(dx), absDy=Math.abs(dy);
+        float edge=Math.max(absDx,absDy);
+        boolean dyn=alpha && letter(p.key) && ime.dynamicHitbox();
+        if(edge<(dyn ? .20f : .36f)) return p;
+        float probeX=x, probeY=y;
+        if(absDx>absDy) probeX=dx<0?r.left-1:r.right+1;
+        else probeY=dy<0?r.top-1:r.bottom+1;
+        Press other=hitChild(this,0,0,id,probeX,probeY);
+        if(other!=null && (t9?digit(other.key):letter(other.key))) {
+            char adjChar=((String)other.key.getTag()).charAt(0);
+            if(dyn) {
+                char hitChar=((String)p.key.getTag()).charAt(0);
+                if(Hitbox.shouldSnap(ime.pendingTail(),hitChar,adjChar,absDx,absDy)) {
+                    other.origin=x;
+                    other.startY=y;
+                    other.adjacent=hitChar;
+                    return other;
+                }
+            }
+            if(edge>=.36f) p.adjacent=adjChar;
+        }
         return p;
     }
     private static boolean letter(View v) {

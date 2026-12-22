@@ -13,7 +13,7 @@ import java.util.stream.IntStream;
 /** Owns voice capture, live transcript composing, recovery prompts, and 3s post-speech actions. */
 final class SpeechController {
     private static final String[] SPEECH_ACTIONS = {"撤回", "标点", "精简"};
-    private static final String[] TRANSLATE_ACTIONS = {"撤回", "标点", "精简", "译成英文"};
+    private static final String[] TRANSLATE_ACTIONS = {"撤回", "标点", "润色", "译成英文"};
 
     private final QingyanService ime;
     private final Handler ui;
@@ -240,6 +240,11 @@ final class SpeechController {
         InputConnection c = receiptEditor;
         dropReceipt();
         ime.refreshTools();
+        if (index == 2 && prefs.contains("secret")) {
+            if (speechMatches(c, source, end))
+                ime.sendCloud(task -> task.rewrite(prefs, source, 0), null, t -> replaceSpeech(c, source, end, t));
+            return;
+        }
         if (index == 3) {
             if (speechMatches(c, source, end))
                 ime.sendCloud(task -> task.translate(prefs, source, 1), null, t -> replaceSpeech(c, source, end, t));
@@ -275,7 +280,7 @@ final class SpeechController {
         receiptEditor = c;
         receipt = text;
         receiptEnd = ime.cursorPos();
-        ui.postDelayed(doneSpeech, 3000);
+        ui.postDelayed(doneSpeech, 5000);
     }
 
     private boolean speechMatches(InputConnection c, String source, int end) {

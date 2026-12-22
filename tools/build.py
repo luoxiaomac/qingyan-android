@@ -65,7 +65,7 @@ def apk():
         "engine/decoder.cpp", "engine/lexicon.cpp", app/"cpp/session.cpp", "-o", native)
     with zipfile.ZipFile(work/"base.apk", "a", compression=zipfile.ZIP_DEFLATED) as package:
         package.write(work/"dex/classes.dex", "classes.dex")
-        for name in ("en_words.tsv","en_shortcuts.tsv","en_mixed.tsv"):
+        for name in ("en_words.tsv","en_shortcuts.tsv","en_mixed.tsv","zh_s2t.tsv"):
             package.write(root/"data"/name,"assets/"+name,compress_type=zipfile.ZIP_DEFLATED)
         package.write(dest/"ink.qyd","assets/ink.qyd",compress_type=zipfile.ZIP_STORED)
         package.write(native, "lib/arm64-v8a/libink.so")

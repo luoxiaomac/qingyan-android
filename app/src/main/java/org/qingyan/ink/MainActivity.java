@@ -44,7 +44,81 @@ public class MainActivity extends Activity {
             else if(section==PACKS) packUi.refreshNeuralState();
         }
     }
+    private Cloud.Job aiJob;
+    private void openAiCustomize() {
+        android.content.SharedPreferences p=Cloud.prefs(this);
+        if(!p.contains("secret") || p.getString("base","").isEmpty()) {
+            showDialog(new AlertDialog.Builder(this).setTitle("请先配置大模型")
+                .setMessage("AI 一句话定制复用「文A 翻译」的大模型接口与密钥，配置一次即可使用。")
+                .setNegativeButton("取消",null)
+                .setPositiveButton("去配置",(d,w)->startActivity(new Intent(this,getClass()).putExtra("section",TRANSLATE))).create());
+            return;
+        }
+        LinearLayout box=new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(20),dp(12),dp(20),dp(4));
+        EditText input=field("例如：黑金赛博朋克配色 / 发 X 吐槽人设",InputType.TYPE_CLASS_TEXT);
+        input.setSingleLine(false);
+        input.setMaxLines(3);
+        box.addView(input,-1,-2);
+        String[] presets={"黑金赛博朋克配色","护眼暖羊皮纸浅色皮肤","发 X 吐槽专用英文人设"};
+        LinearLayout chips=new LinearLayout(this);
+        chips.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams clp=new LinearLayout.LayoutParams(-1,-2);
+        clp.topMargin=dp(8);
+        box.addView(chips,clp);
+        for(String ex:presets) {
+            TextView tip=label("试试："+ex,13,accentColor,false);
+            tip.setPadding(0,dp(5),0,dp(5));
+            tip.setOnClickListener(v->input.setText(ex));
+            chips.addView(tip);
+        }
+        showDialog(new AlertDialog.Builder(this).setTitle("AI 一句话定制")
+            .setMessage("描述想要的键盘皮肤配色、翻译人设或快捷短语，生成后会先预览再由你确认应用。")
+            .setView(box)
+            .setNegativeButton("取消",null)
+            .setPositiveButton("生成",(d,w)->{
+                String req=input.getText().toString().trim();
+                if(req.isEmpty()) return;
+                runAiCustomize(p,req);
+            }).create());
+    }
+    private void runAiCustomize(android.content.SharedPreferences p,String request) {
+        if(aiJob!=null) aiJob.cancel();
+        Cloud.Job job=new Cloud.Job();
+        aiJob=job;
+        AlertDialog loading=new AlertDialog.Builder(this).setTitle("正在生成配置…")
+            .setMessage("请求大模型生成皮肤或人设，请稍候。")
+            .setNegativeButton("取消",(d,w)->job.cancel())
+            .setOnCancelListener(d->job.cancel()).create();
+        showDialog(loading);
+        new Thread(()->{
+            try {
+                String json=job.generateProfile(p,request);
+                Profile profile=Profile.read(new java.io.ByteArrayInputStream(json.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+                String preview=profile.preview();
+                runOnUiThread(()->{
+                    if(isFinishing() || isDestroyed()) return;
+                    showDialog(new AlertDialog.Builder(this).setTitle("应用 AI 生成的配置？")
+                        .setMessage("已通过安全校验，确认后立即生效：\n\n"+preview)
+                        .setNegativeButton("取消",null)
+                        .setPositiveButton("应用",(d,w)->{
+                            try { profile.apply(p); recreate(); }
+                            catch(Exception ignored) { Toast.makeText(this,"配置未应用",Toast.LENGTH_SHORT).show(); }
+                        }).create());
+                });
+            } catch(Exception e) {
+                runOnUiThread(()->{
+                    if(isFinishing() || isDestroyed()) return;
+                    if(confirmDialog==loading) { loading.dismiss(); confirmDialog=null; }
+                    Toast.makeText(this,e instanceof Cloud.Status ? e.getMessage() : "生成失败，请重试或换一种描述",Toast.LENGTH_SHORT).show();
+                });
+            }
+        },"ink-ai-profile").start();
+    }
+
     @Override protected void onDestroy() {
+        if(aiJob!=null) { aiJob.cancel(); aiJob=null; }
         starter.dismiss();
         if(confirmDialog!=null) { confirmDialog.dismiss(); confirmDialog=null; }
         super.onDestroy();
@@ -411,11 +485,23 @@ public class MainActivity extends Activity {
                 speedWrap.setVisibility(on?View.VISIBLE:View.GONE);
             });
             note(appearance,"连打时会延后触发，震动表示录音已就绪。");
-            LinearLayout profiles=card(body,"分享与定制");
-            note(profiles,"用 JSON 调整配色、键高、九键标点和翻译风格。密钥、热词、剪贴板和学习记录不导出。");
+            LinearLayout profiles=card(body,"分享与 AI 定制");
+            note(profiles,"用自然语言或 JSON 调整配色、键高、九键标点和翻译人设。密钥、热词、剪贴板和学习记录不导出。");
+            LinearLayout.LayoutParams aiLp=new LinearLayout.LayoutParams(-1,dp(48));
+            aiLp.topMargin=dp(10);
+            profiles.addView(action("AI 一句话定制皮肤 / 人设",true,v->openAiCustomize()),aiLp);
+            if(p.contains("palette")) {
+                LinearLayout.LayoutParams resetLp=new LinearLayout.LayoutParams(-1,dp(44));
+                resetLp.topMargin=dp(8);
+                profiles.addView(action("恢复默认配色",false,v->{
+                    p.edit().remove("palette").apply();
+                    Toast.makeText(this,"已恢复预设配色",Toast.LENGTH_SHORT).show();
+                    recreate();
+                }),resetLp);
+            }
             LinearLayout pair=new LinearLayout(this);
             LinearLayout.LayoutParams pairLp=new LinearLayout.LayoutParams(-1,dp(48));
-            pairLp.topMargin=dp(10);
+            pairLp.topMargin=dp(8);
             profiles.addView(pair,pairLp);
             pair.addView(action("导入配置",false,v->profileFile(IMPORT_PROFILE)),new LinearLayout.LayoutParams(0,-1,1));
             pair.addView(new View(this),dp(10),1);
@@ -433,6 +519,9 @@ public class MainActivity extends Activity {
         toggle(appearance,"剪贴板历史","clips",false);
         note(appearance,"键盘打开时保留最近 12 条，关闭即清空。跳过已识别的验证码和敏感内容。");
         appearance=card(body,"拼音与联想");
+        toggle(appearance,"输出繁体中文（离线简繁转换）","traditional",false);
+        toggle(appearance,"概率动态热区（全拼隐形纠偏）","dynamicHitbox",true);
+        toggle(appearance,"本地算式与日期时间候选（rq / sj / 12*3=）","smartCalc",true);
         toggle(appearance,"Emoji 联想","emojiSuggest",true);
         toggle(appearance,"颜文字表情联想","emoticonSuggest",true);
         note(appearance,"输入常用词或在选词后自动联想 Emoji 和颜文字，可分别关闭。");

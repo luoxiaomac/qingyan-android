@@ -37,9 +37,9 @@ def snapshot():
             raise SystemExit("Sources changed since assembly. Rebuild before packaging.")
         if package.read("assets/legal/MITNC-1.0.txt") != (root/"LICENSE").read_bytes():
             raise SystemExit("License mismatch")
-        for path in (root/"data").glob("en_*.tsv"):
+        for path in list((root/"data").glob("en_*.tsv")) + [root/"data/zh_s2t.tsv"]:
             if package.read("assets/"+path.name)!=path.read_bytes():
-                raise ValueError("English table mismatch: "+path.name)
+                raise ValueError("Asset table mismatch: "+path.name)
         if package.read("assets/ink.qyd") != (build/"ink.qyd").read_bytes():
             raise SystemExit("Dictionary mismatch")
         for path in (root/"data/licenses").glob("*.txt"):
