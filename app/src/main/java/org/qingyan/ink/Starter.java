@@ -31,7 +31,10 @@ final class Starter {
             params.type=WindowManager.LayoutParams.TYPE_APPLICATION_ATTACHED_DIALOG;
             dialog.getWindow().setAttributes(params);
         }
-        try { dialog.show(); } catch(WindowManager.BadTokenException ignored) {}
+        try {
+            dialog.show();
+            DialogStyle.polish(dialog, anchor != null ? anchor.getContext() : dialog.getContext());
+        } catch(WindowManager.BadTokenException ignored) {}
     }
     void keyboard(Context context,View view) {
         if(!PackSources.hasDictionary() || !view.isShown() || pending!=null) return;

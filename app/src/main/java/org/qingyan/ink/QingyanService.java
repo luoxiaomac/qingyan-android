@@ -521,13 +521,13 @@ public final class QingyanService extends InputMethodService {
             language=prefs.getInt("language",1);
         } else if(id.equals("target") && draft!=null) {
             if(options!=null) options.dismiss();
-            options=new android.app.AlertDialog.Builder(this)
-                .setTitle("译成").setSingleChoiceItems(Cloud.LANG,language,(d,i) -> {
-                    d.dismiss();
-                    language=i;
-                    prefs.edit().putInt("language",i).apply();
-                    draftChanged();
-                }).create();
+            String[] langs=new String[Cloud.LANG.length];
+            for(int k=0;k<Cloud.LANG.length;k++) langs[k]=k==language ? Cloud.LANG[k]+"  ✓" : Cloud.LANG[k];
+            options=DialogStyle.menu(this,"译成",langs,i->{
+                language=i;
+                prefs.edit().putInt("language",i).apply();
+                draftChanged();
+            });
             options.setOnDismissListener(d->{ if(options==d) options=null; });
             Starter.show(options,board);
         } else if(id.equals("translate") && draft!=null) {

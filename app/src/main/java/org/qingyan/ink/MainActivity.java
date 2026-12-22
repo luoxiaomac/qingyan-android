@@ -36,6 +36,7 @@ public class MainActivity extends Activity {
         confirmDialog=dialog;
         dialog.setOnDismissListener(d->{ if(confirmDialog==d) confirmDialog=null; });
         dialog.show();
+        DialogStyle.polish(dialog,this);
     }
     private final android.content.SharedPreferences.OnSharedPreferenceChangeListener neuralWatch=this::onNeuralPrefChanged;
     private void onNeuralPrefChanged(android.content.SharedPreferences p,String k) {
@@ -49,48 +50,141 @@ public class MainActivity extends Activity {
         android.content.SharedPreferences p=Cloud.prefs(this);
         if(!p.contains("secret") || p.getString("base","").isEmpty()) {
             showDialog(new AlertDialog.Builder(this).setTitle("请先配置大模型")
-                .setMessage("AI 一句话定制复用「文A 翻译」的大模型接口与密钥，配置一次即可使用。")
+                .setMessage("AI 一句话定制复用「AI 与翻译」的大模型接口与密钥，配置一次即可使用。")
                 .setNegativeButton("取消",null)
                 .setPositiveButton("去配置",(d,w)->startActivity(new Intent(this,getClass()).putExtra("section",TRANSLATE))).create());
             return;
         }
-        LinearLayout box=new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(20),dp(12),dp(20),dp(4));
-        EditText input=field("例如：黑金赛博朋克配色 / 发 X 吐槽人设",InputType.TYPE_CLASS_TEXT);
+        DialogStyle.Palette pal=new DialogStyle.Palette(this);
+        LinearLayout outer=new LinearLayout(this);
+        outer.setOrientation(LinearLayout.VERTICAL);
+        outer.setPadding(dp(18),dp(12),dp(18),dp(12));
+
+        LinearLayout card=new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(DialogStyle.round(pal.card,dp(26),pal.border,Math.max(1,dp(1))));
+        card.setPadding(dp(20),dp(18),dp(20),dp(18));
+        card.setElevation(dp(12));
+
+        // Top badge + close row
+        LinearLayout topRow=new LinearLayout(this);
+        topRow.setGravity(Gravity.CENTER_VERTICAL);
+        TextView badge=label("AI STUDIO",10,pal.accent,true);
+        badge.setLetterSpacing(.14f);
+        badge.setBackground(DialogStyle.round(pal.accentSoft,dp(10),0,0));
+        badge.setPadding(dp(9),dp(4),dp(9),dp(4));
+        topRow.addView(badge,-2,-2);
+        topRow.addView(new View(this),new LinearLayout.LayoutParams(0,1,1));
+        AlertDialog[] holder=new AlertDialog[1];
+        TextView close=label("×",20,pal.muted,false);
+        close.setGravity(Gravity.CENTER);
+        close.setBackground(DialogStyle.pill(pal.field,pal.active,dp(15),0,0));
+        close.setOnClickListener(v->{ if(holder[0]!=null) holder[0].dismiss(); });
+        topRow.addView(close,dp(30),dp(30));
+        card.addView(topRow,-1,-2);
+
+        TextView title=label("一句话定制",20,pal.ink,true);
+        title.setPadding(0,dp(10),0,dp(4));
+        card.addView(title);
+        TextView sub=label("描述想要的键盘配色、翻译人设或快捷短语，生成后自动应用并加入主题列表。",13,pal.muted,false);
+        sub.setLineSpacing(dp(2),1f);
+        sub.setPadding(0,0,0,dp(14));
+        card.addView(sub);
+
+        EditText input=field("例如：黑金赛博朋克配色、暖羊皮纸浅色、发 X 吐槽人设…",InputType.TYPE_CLASS_TEXT);
         input.setSingleLine(false);
-        input.setMaxLines(3);
-        box.addView(input,-1,-2);
-        String[] presets={"黑金赛博朋克配色","护眼暖羊皮纸浅色皮肤","发 X 吐槽专用英文人设"};
-        LinearLayout chips=new LinearLayout(this);
-        chips.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout.LayoutParams clp=new LinearLayout.LayoutParams(-1,-2);
-        clp.topMargin=dp(8);
-        box.addView(chips,clp);
-        for(String ex:presets) {
-            TextView tip=label("试试："+ex,13,accentColor,false);
-            tip.setPadding(0,dp(5),0,dp(5));
-            tip.setOnClickListener(v->input.setText(ex));
-            chips.addView(tip);
+        input.setMinLines(2);
+        input.setMaxLines(4);
+        input.setGravity(Gravity.TOP | Gravity.START);
+        input.setBackground(DialogStyle.round(pal.field,dp(16),pal.border,Math.max(1,dp(1))));
+        input.setPadding(dp(14),dp(12),dp(14),dp(12));
+        card.addView(input,-1,dp(82));
+
+        TextView chipHead=label("灵感速选",12,pal.muted,true);
+        chipHead.setPadding(dp(2),dp(14),0,dp(8));
+        card.addView(chipHead);
+
+        String[][] presets={
+            {"⚡ 黑金赛博","黑金赛博朋克深色皮肤配色"},
+            {"📜 暖羊皮纸","护眼暖羊皮纸浅色皮肤配色"},
+            {"🌸 樱花粉白","温柔樱花粉白浅色皮肤配色"},
+            {"💬 发X吐槽人设","发 X 吐槽专用英文翻译人设，幽默犀利接地气"}
+        };
+        for(int r=0;r<2;r++) {
+            LinearLayout row=new LinearLayout(this);
+            LinearLayout.LayoutParams rlp=new LinearLayout.LayoutParams(-1,-2);
+            if(r>0) rlp.topMargin=dp(8);
+            for(int c=0;c<2;c++) {
+                String tag=presets[r*2+c][0], promptText=presets[r*2+c][1];
+                TextView chip=label(tag,13,pal.accent,true);
+                chip.setGravity(Gravity.CENTER);
+                chip.setSingleLine(true);
+                chip.setBackground(DialogStyle.pill(pal.accentSoft,pal.active,dp(13),0,0));
+                chip.setPadding(dp(10),dp(9),dp(10),dp(9));
+                chip.setOnClickListener(v->{ input.setText(promptText); input.setSelection(promptText.length()); });
+                LinearLayout.LayoutParams clp=new LinearLayout.LayoutParams(0,-2,1);
+                if(c>0) clp.leftMargin=dp(8);
+                row.addView(chip,clp);
+            }
+            card.addView(row,rlp);
         }
-        showDialog(new AlertDialog.Builder(this).setTitle("AI 定制皮肤 / 人设")
-            .setMessage("输入一句描述，生成后自动生效并加入你的主题列表。")
-            .setView(box)
-            .setNegativeButton("取消",null)
-            .setPositiveButton("生成",(d,w)->{
-                String req=input.getText().toString().trim();
-                if(req.isEmpty()) return;
-                runAiCustomize(p,req);
-            }).create());
+
+        TextView go=label("✨ 生成并自动应用",15,0xffffffff,true);
+        go.setGravity(Gravity.CENTER);
+        int pressedAccent=(pal.accent & 0x00ffffff) | 0xcc000000;
+        go.setBackground(DialogStyle.pill(pal.accent,pressedAccent,dp(15),0,0));
+        go.setOnClickListener(v->{
+            String req=input.getText().toString().trim();
+            if(req.isEmpty()) { Toast.makeText(this,"请先输入一句描述或点上方灵感",Toast.LENGTH_SHORT).show(); return; }
+            if(holder[0]!=null) holder[0].dismiss();
+            runAiCustomize(p,req);
+        });
+        LinearLayout.LayoutParams goLp=new LinearLayout.LayoutParams(-1,dp(48));
+        goLp.topMargin=dp(16);
+        card.addView(go,goLp);
+
+        outer.addView(card,-1,-2);
+        AlertDialog dialog=DialogStyle.custom(this,outer);
+        holder[0]=dialog;
+        showDialog(dialog);
     }
     private void runAiCustomize(android.content.SharedPreferences p,String request) {
         if(aiJob!=null) aiJob.cancel();
         Cloud.Job job=new Cloud.Job();
         aiJob=job;
-        AlertDialog loading=new AlertDialog.Builder(this).setTitle("AI 生成中…")
-            .setMessage("完成后将自动生效。")
-            .setNegativeButton("取消",(d,w)->{ if(aiJob==job) aiJob=null; job.cancel(); })
-            .setOnCancelListener(d->{ if(aiJob==job) aiJob=null; job.cancel(); }).create();
+        DialogStyle.Palette pal=new DialogStyle.Palette(this);
+        LinearLayout outer=new LinearLayout(this);
+        outer.setOrientation(LinearLayout.VERTICAL);
+        outer.setPadding(dp(28),dp(12),dp(28),dp(12));
+        LinearLayout card=new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setGravity(Gravity.CENTER_HORIZONTAL);
+        card.setBackground(DialogStyle.round(pal.card,dp(24),pal.border,Math.max(1,dp(1))));
+        card.setPadding(dp(22),dp(24),dp(22),dp(18));
+        android.widget.ProgressBar spin=new android.widget.ProgressBar(this);
+        spin.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(pal.accent));
+        card.addView(spin,dp(38),dp(38));
+        TextView head=label("AI 正在调色与生成…",16,pal.ink,true);
+        head.setPadding(0,dp(14),0,dp(4));
+        card.addView(head);
+        TextView hint=label("完成后自动生效并加入主题列表",13,pal.muted,false);
+        card.addView(hint);
+        AlertDialog[] loadHolder=new AlertDialog[1];
+        TextView cancelBtn=label("取消",14,pal.muted,true);
+        cancelBtn.setGravity(Gravity.CENTER);
+        cancelBtn.setBackground(DialogStyle.pill(pal.field,pal.active,dp(12),0,0));
+        cancelBtn.setOnClickListener(v->{
+            if(aiJob==job) aiJob=null;
+            job.cancel();
+            if(loadHolder[0]!=null) loadHolder[0].dismiss();
+        });
+        LinearLayout.LayoutParams cLp=new LinearLayout.LayoutParams(dp(110),dp(40));
+        cLp.topMargin=dp(16);
+        card.addView(cancelBtn,cLp);
+        outer.addView(card,-1,-2);
+        AlertDialog loading=DialogStyle.custom(this,outer);
+        loadHolder[0]=loading;
+        loading.setOnCancelListener(d->{ if(aiJob==job) aiJob=null; job.cancel(); });
         showDialog(loading);
         new Thread(()->{
             try {

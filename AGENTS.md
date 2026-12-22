@@ -9,7 +9,7 @@
 | 目标 | 入口 | 容易漏掉的事 |
 | --- | --- | --- |
 | 翻译、润色与 AI 定制 | Cloud.java（translate、rewrite、generateProfile），ServiceSettings.java，QingyanService.java 的草稿与选区改写流程 | 保持已有语言下标与用户选项一致。原文按数据处理，保留名字、语气、换行和链接，输出只有正文；AI 生成的配置必须过 Profile.read 严格校验并由用户确认。 |
-| 外观、键位、面板与配置分享 | Appearance.java、Keyboard.java、DeckPanels.java、KeyArt.java、NineRail.java、Profile.java | 检查浅色、深色、拟态、横屏、系统底栏和窄屏。图标变小也要保留足够的触控范围。导出配置严禁包含密钥或隐私数据。 |
+| 外观、键位、面板与配置分享 | Appearance.java、Keyboard.java、DeckPanels.java、DialogStyle.java、KeyArt.java、NineRail.java、Profile.java | 检查浅色、深色、拟态、横屏、系统底栏和窄屏。图标变小也要保留足够的触控范围。导出配置严禁包含密钥或隐私数据。 |
 | 滑动、震动、音效、剪贴板与热区 | KeyGrid.java、Hitbox.java、KeyPulse.java、KeySound.java、SpaceHold.java、DeleteDrag.java、TouchCalibrator.java、ClipboardController.java | 选词优先，横滑移光标，左滑删词先预选再删，默认长按才开麦且按下即预录（可关），确认长按前不发送音频，首帧就绪再给提示。测试多指、取消和切换输入框。 |
 | 语音链路与后处理 | SpeechController.java、Microphone.java、SpeechFrames.java、LiveSpeech.java、TencentSentence.java、Dictation.java、SpeechText.java、VoicePanel.java、VoiceOverlay.java | 保留首帧，取消和切换输入框后丢弃迟到的结果。真实录音与云端测试须由用户授权。 |
 | 中文词、简繁、排版、算式、学习与表情 | data/chat.tsv、readings.tsv、keypad.tsv、zh_s2t.tsv，Personal.java、EmojiSuggest.java、SmartCandidate.java、Traditional.java、TextPolish.java、RepairPolicy.java，tools/builtin.py | 一个词的多种读音可共存。别用整句硬编码修一条测试。词库更新先保留原始频次，改读音时指定旧音。 |

@@ -163,8 +163,10 @@ final class VoicePanel extends LinearLayout {
                     refresh();
                 } else {
                     if(langMenu!=null) langMenu.dismiss();
-                    android.app.AlertDialog d=new android.app.AlertDialog.Builder(ime).setTitle("语音输出")
-                        .setItems(names,(dialog,i)->{ime.voiceLanguage(ids[i]); refresh();}).create();
+                    android.app.AlertDialog d=DialogStyle.menu(ime,"语音输出",names,i->{
+                        ime.voiceLanguage(ids[i]);
+                        refresh();
+                    });
                     langMenu=d;
                     d.setOnDismissListener(dialog->{ if(langMenu==d) langMenu=null; });
                     Starter.show(d,this);

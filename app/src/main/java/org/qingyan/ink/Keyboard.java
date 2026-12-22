@@ -685,11 +685,9 @@ final class Keyboard extends LinearLayout {
             String code=ime.pending.all();
             String[] labels=new String[parts.length];
             for(int i=0;i<parts.length;i++) labels[i]="第 "+(i+1)+" 音　"+parts[i];
-            android.app.AlertDialog d=new android.app.AlertDialog.Builder(ime)
-                    .setTitle("从哪里开始改读音？")
-                    .setItems(labels,(dialog,i)->{
-                        if(code.equals(ime.pending.all())) ime.editSound(parts,i);
-                    }).create();
+            android.app.AlertDialog d=DialogStyle.menu(ime,"从哪里开始改读音？",labels,i->{
+                if(code.equals(ime.pending.all())) ime.editSound(parts,i);
+            });
             if(wordMenu!=null) wordMenu.dismiss();
             wordMenu=d;
             d.setOnDismissListener(dialog->{ if(wordMenu==d) wordMenu=null; });
@@ -771,13 +769,11 @@ final class Keyboard extends LinearLayout {
                 String[] options=canForget
                         ? new String[]{"置顶该词（设为首选）", "忘记该词（清除学习记录）"}
                         : new String[]{"置顶该词（设为首选）"};
-                android.app.AlertDialog d = new android.app.AlertDialog.Builder(ime)
-                        .setTitle(word)
-                        .setItems(options, (dialog, which) -> {
-                            if(!code.equals(ime.pending.all())) return;
-                            if (which == 0) ime.pinCandidate(word);
-                            else ime.forgetCandidate(word);
-                        }).create();
+                android.app.AlertDialog d = DialogStyle.menu(ime, word, options, which -> {
+                    if(!code.equals(ime.pending.all())) return;
+                    if (which == 0) ime.pinCandidate(word);
+                    else ime.forgetCandidate(word);
+                });
                 if(wordMenu!=null) wordMenu.dismiss();
                 wordMenu=d;
                 d.setOnDismissListener(dialog->{ if(wordMenu==d) wordMenu=null; });
