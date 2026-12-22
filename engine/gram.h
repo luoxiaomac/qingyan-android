@@ -181,6 +181,137 @@ public:
     Gram& operator=(const Gram&)=delete;
     ~Gram() { if(mapping!=MAP_FAILED) munmap(mapping,bytes); }
     const LanguageModel* model() const { return table ? &adapter : nullptr; }
+    // Fast, allocation-free next-word association from the Rime::Grammar/1.0 trie.
+    // Enumerates 2-3 char Han continuations that are also valid independent words at root.
+    int predict(const uint16_t* tail,int tailLen,uint16_t out[][3],uint8_t outLen[],int maxOut) const {
+        if(!table || !tail || tailLen<=0 || maxOut<=0) return 0;
+        if(maxOut>8) maxOut=8;
+        auto isJunkStart=[](uint16_t c) {
+            switch(c) {
+                case 0x7684: case 0x4E86: case 0x7740: case 0x8FC7: case 0x5730: case 0x5F97:
+                case 0x4E0E: case 0x548C: case 0x6216: case 0x53CA: case 0x628A: case 0x88AB:
+                case 0x5728: case 0x5411: case 0x5BF9: case 0x4ECE: case 0x4E4B: case 0x662F:
+                case 0x4E5F: case 0x90FD: case 0x5C31: case 0x800C: case 0x4F46: case 0x5374:
+                    return true;
+                default: return false;
+            }
+        };
+        auto isJunkEnd=[](uint16_t c) {
+            switch(c) {
+                case 0x7684: case 0x5730: case 0x5F97: case 0x4E0E: case 0x548C: case 0x6216:
+                case 0x53CA: case 0x628A: case 0x88AB: case 0x5728: case 0x5411: case 0x5BF9:
+                case 0x4ECE: case 0x4E4B: case 0x4E00: case 0x4E2A:
+                    return true;
+                default: return false;
+            }
+        };
+        struct Cand { uint16_t ch[3]; uint8_t len; int score; };
+        Cand best[8];
+        int found=0;
+        auto offer=[&](uint16_t c0,uint16_t c1,uint16_t c2,uint8_t len,int sc) {
+            // Skip exact repetition of tail
+            if(len<=tailLen) {
+                bool dup=true;
+                for(int i=0;i<len;i++) if(tail[tailLen-len+i]!=(i==0?c0:i==1?c1:c2)) { dup=false; break; }
+                if(dup) return;
+            }
+            for(int i=0;i<found;i++) {
+                if(best[i].len==len && best[i].ch[0]==c0 && best[i].ch[1]==c1 && (len<3 || best[i].ch[2]==c2)) {
+                    if(sc>best[i].score) best[i].score=sc;
+                    return;
+                }
+            }
+            if(found<maxOut) {
+                best[found++]={{c0,c1,c2},len,sc};
+            } else {
+                int low=0;
+                for(int i=1;i<found;i++) if(best[i].score<best[low].score) low=i;
+                if(sc>best[low].score) best[low]={{c0,c1,c2},len,sc};
+            }
+        };
+        struct Child { uint16_t ch; uint32_t node; int score; };
+        auto enumChildren=[&](uint32_t parent,Child* dst,int cap,bool filterStart) -> int {
+            int n=0;
+            uint32_t zeroMid=step(parent,225);
+            for(uint32_t h=0x4E;h<=0x9F;h++) {
+                uint32_t key=64+h;
+                if(zeroMid!=absent) {
+                    uint32_t leafNode=step(zeroMid,key);
+                    if(leafNode!=absent) {
+                        uint16_t ch=uint16_t(h<<8);
+                        int w=weight(leafNode,80000);
+                        if(w>0 && (!filterStart || !isJunkStart(ch))) {
+                            if(n<cap) dst[n++]={ch,leafNode,w};
+                            else {
+                                int low=0;
+                                for(int i=1;i<n;i++) if(dst[i].score<dst[low].score) low=i;
+                                if(w>dst[low].score) dst[low]={ch,leafNode,w};
+                            }
+                        }
+                    }
+                }
+                uint32_t mid=step(parent,key);
+                if(mid==absent) continue;
+                for(uint32_t lo=1;lo<=255;lo++) {
+                    uint32_t leafNode=step(mid,lo);
+                    if(leafNode==absent) continue;
+                    uint16_t ch=uint16_t((h<<8)|lo);
+                    if(filterStart && isJunkStart(ch)) continue;
+                    int w=weight(leafNode,80000);
+                    if(w<=0) continue;
+                    if(n<cap) dst[n++]={ch,leafNode,w};
+                    else {
+                        int low=0;
+                        for(int i=1;i<n;i++) if(dst[i].score<dst[low].score) low=i;
+                        if(w>dst[low].score) dst[low]={ch,leafNode,w};
+                    }
+                }
+            }
+            // Sort descending by score
+            for(int i=1;i<n;i++) {
+                Child cur=dst[i]; int j=i-1;
+                while(j>=0 && dst[j].score<cur.score) { dst[j+1]=dst[j]; j--; }
+                dst[j+1]=cur;
+            }
+            return n;
+        };
+
+        int maxLeft=tailLen<2 ? tailLen : 2;
+        for(int left=maxLeft;left>=1;left--) {
+            uint32_t pnode=0;
+            for(int i=tailLen-left;i<tailLen && pnode!=absent;i++) pnode=follow(pnode,tail[i]);
+            if(pnode==absent) continue;
+            int ctxBonus=left==2 ? 14 : 0;
+            Child c1s[8];
+            int n1=enumChildren(pnode,c1s,8,true);
+            for(int i=0;i<n1;i++) {
+                uint32_t r1=follow(0,c1s[i].ch);
+                if(r1==absent) continue;
+                Child c2s[6];
+                int n2=enumChildren(c1s[i].node,c2s,6,false);
+                for(int j=0;j<n2;j++) {
+                    uint16_t a=c1s[i].ch, b=c2s[j].ch;
+                    if(isJunkEnd(b)) continue;
+                    int rootW=weight(follow(r1,b),80000);
+                    if(rootW>=18) offer(a,b,0,2,c2s[j].score+ctxBonus+(rootW/3));
+                }
+            }
+            if(found>=maxOut) break;
+        }
+        // Sort final results descending
+        for(int i=1;i<found;i++) {
+            Cand cur=best[i]; int j=i-1;
+            while(j>=0 && best[j].score<cur.score) { best[j+1]=best[j]; j--; }
+            best[j+1]=cur;
+        }
+        for(int i=0;i<found;i++) {
+            out[i][0]=best[i].ch[0];
+            out[i][1]=best[i].ch[1];
+            out[i][2]=best[i].ch[2];
+            outLen[i]=best[i].len;
+        }
+        return found;
+    }
     bool load(const char* path) {
         if(!path || table) return false;
         int fd=open(path,O_RDONLY|O_CLOEXEC);

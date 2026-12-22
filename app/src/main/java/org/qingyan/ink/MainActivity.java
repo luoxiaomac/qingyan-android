@@ -702,6 +702,7 @@ public class MainActivity extends Activity {
         toggle(appearance,"动态热区纠偏","dynamicHitbox",true);
         toggle(appearance,"算式与日期候选","smartCalc",true);
         note(appearance,"输入 rq / sj / xq 或 12*3= 即出结果。");
+        toggle(appearance,"词语联想","wordAssoc",true);
         toggle(appearance,"Emoji 联想","emojiSuggest",true);
         toggle(appearance,"颜文字联想","emoticonSuggest",true);
         toggle(appearance,"英文选词补空格","englishSpace",true);

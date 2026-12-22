@@ -72,6 +72,13 @@ final class Session implements AutoCloseable {
         } finally { lock.readLock().unlock(); }
     }
     private static native String[] lookup(long handle,boolean digits,String raw);
+    private static native String[] predict(long handle,String tail);
+    String[] predictNext(String tail) {
+        if(tail==null || tail.isEmpty()) return null;
+        lock.readLock().lock();
+        try { return handle==0 || !model ? null : predict(handle,tail); }
+        finally { lock.readLock().unlock(); }
+    }
     String[] variants(boolean digits,String raw) {
         lock.readLock().lock();
         try { return handle==0 ? null : lookup(handle,digits,raw); }

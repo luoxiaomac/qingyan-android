@@ -323,8 +323,56 @@ public final class QingyanService extends InputMethodService {
         clearNeuralContext();
         contextTicket++;
         previousPick=previousTail="";
+        recentCommitted="";
+        assocTicket++;
+        assocWords=NONE;
         cursorTail=null;
         personal.forgetUndo();
+    }
+    private String recentCommitted="";
+    private String[] assocWords=NONE;
+    String[] associations() {
+        if(hasPending() || restricted || privateField || !prefs.getBoolean("wordAssoc",true)) return NONE;
+        return assocWords;
+    }
+    void acceptAssociation(String text) {
+        if(text==null || text.isEmpty() || hasPending() || restricted || privateField) return;
+        for(String w:assocWords) if(text.equals(w)) { commit(text); return; }
+    }
+    void dismissAssociation() {
+        assocTicket++;
+        if(assocWords.length==0) return;
+        assocWords=NONE;
+        refreshTools();
+    }
+    private int assocTicket;
+    private void refreshAssociations() {
+        int ticket = ++assocTicket;
+        if(hasPending() || restricted || privateField || !prefs.getBoolean("wordAssoc",true)) {
+            assocWords=NONE;
+            return;
+        }
+        String tail=localTail();
+        if(tail==null || tail.isEmpty()) { assocWords=NONE; return; }
+        // Instant synchronous fast path when no .gram; run .gram trie scan off UI thread!
+        if(!session.hasModel()) {
+            assocWords=NextWord.suggest(null,personal,learning(),previousPick,tail,recentCommitted,
+                    prefs.getBoolean("emojiSuggest",true),prefs.getBoolean("emoticonSuggest",true));
+            return;
+        }
+        final Session curSession=session;
+        final boolean learn=learning();
+        final String prev=previousPick, recent=recentCommitted;
+        final boolean emj=prefs.getBoolean("emojiSuggest",true), emo=prefs.getBoolean("emoticonSuggest",true);
+        scorer.execute(()->{
+            if(ticket!=assocTicket) return;
+            String[] res=NextWord.suggest(curSession,personal,learn,prev,tail,recent,emj,emo);
+            ui.post(()->{
+                if(ticket!=assocTicket || hasPending() || restricted || privateField) return;
+                assocWords=res;
+                refreshTools();
+            });
+        });
     }
     String prediction() {
         if(hasPending() || restricted || privateField) return "";
@@ -1272,6 +1320,12 @@ public final class QingyanService extends InputMethodService {
                 previousPick=value;
                 persist();
             }
+            recentCommitted=recentCommitted.length()+value.length()>12
+                    ? (recentCommitted+value).substring(recentCommitted.length()+value.length()-12)
+                    : recentCommitted+value;
+            refreshAssociations();
+        } else {
+            assocWords=NONE;
         }
         refreshTools();
     }

@@ -36,6 +36,10 @@ final class Keyboard extends LinearLayout {
     private final int candidateSp;
     private int selectedTab=-1;
     private final TextView[] completions=new TextView[3];
+    private HorizontalScrollView assocScroll;
+    private final TextView[] assocViews=new TextView[7];
+    private TextView assocClose;
+    private String[] lastAssoc;
     private LinearLayout quickBar;
     private String[] quickSet;
     private void quickTools(String[] labels) {
@@ -321,31 +325,48 @@ final class Keyboard extends LinearLayout {
         for(int i=0;i<completions.length;i++) {
             TextView v=completions[i];
             boolean show=suggesting && i<tips.length;
-            v.setVisibility(show?VISIBLE:GONE);
+            setVis(v, show?VISIBLE:GONE);
             if(show && !tips[i].contentEquals(v.getText())) v.setText(tips[i]);
+        }
+        boolean allowedTools=allowed && !writing && !voice && !recording && !symbols;
+        String[] assoc=allowedTools && !hint && !suggesting ? ime.associations() : null;
+        boolean associating=assoc!=null && assoc.length>0;
+        setVis(assocScroll, associating?VISIBLE:GONE);
+        setVis(assocClose, associating?VISIBLE:GONE);
+        if(associating) {
+            boolean changed = lastAssoc != assoc;
+            lastAssoc = assoc;
+            for(int i=0;i<assocViews.length;i++) {
+                TextView v=assocViews[i];
+                boolean show=i<assoc.length;
+                setVis(v, show?VISIBLE:GONE);
+                if(show && !assoc[i].contentEquals(v.getText())) v.setText(assoc[i]);
+            }
+            if(changed && assocScroll.getScrollX()!=0) assocScroll.scrollTo(0,0);
+        } else {
+            lastAssoc = null;
         }
         int count=0;
         for(java.util.Map.Entry<Shortcut,TextView> entry:buttons.entrySet()) {
             Shortcut item=entry.getKey();
-            boolean visible=(!suggesting || item==Shortcut.HIDE) && (mask&item.bit())!=0 && !hint && !recording &&
+            boolean visible=(!suggesting || item==Shortcut.HIDE) && !associating && (mask&item.bit())!=0 && !hint && !recording &&
                     (allowed || item==Shortcut.HIDE);
             if(visible) count++;
-            entry.getValue().setVisibility(visible?VISIBLE:GONE);
+            setVis(entry.getValue(), visible?VISIBLE:GONE);
         }
-        boolean allowedTools=allowed && !writing && !voice && !recording && !symbols;
         boolean menu=ime.layoutAllowed() && !symbols;
         if(!menu || hint) closePanel();
         String toolLabel=allowedTools?"工具":"轻言";
         if(!toolLabel.contentEquals(mark.getText())) mark.setText(toolLabel);
         mark.setClickable(menu);
-        mark.setVisibility(hint || (!menu && narrow && hasMic)?GONE:VISIBLE);
-        pill.setVisibility(hint?VISIBLE:GONE);
+        setVis(mark, hint || (!menu && narrow && hasMic)?GONE:VISIBLE);
+        setVis(pill, hint?VISIBLE:GONE);
         if(hint) pill.setText("验证码  "+otp);
         else if(pill.length()>0) pill.setText("");
-        
-        String next=allowedTools && !hint ? ime.prediction() : "";
+
+        String next=allowedTools && !hint && !associating ? ime.prediction() : "";
         boolean layouts=buttons.get(Shortcut.LAYOUT).getVisibility()==VISIBLE;
-        status.setVisibility(hint || suggesting?GONE:VISIBLE);
+        setVis(status, hint || suggesting || associating ? GONE : VISIBLE);
         status.setClickable(!next.isEmpty());
         if(!next.isEmpty()) status.setText("接 "+next);
         else {
@@ -684,6 +705,27 @@ final class Keyboard extends LinearLayout {
             orderedTap(v,key->ime.completeEnglish(v.getText().toString()));
             idle.addView(v,new LayoutParams(0,-1,1));
         }
+        assocScroll = new HorizontalScrollView(ime);
+        assocScroll.setHorizontalScrollBarEnabled(false);
+        assocScroll.setOverScrollMode(OVER_SCROLL_NEVER);
+        assocScroll.setVisibility(GONE);
+        LinearLayout assocRow = line();
+        int assocSp = Math.min(candidateSp, 18);
+        for(int i=0;i<assocViews.length;i++) {
+            TextView v = assocViews[i] = text("", assocSp, i==0 ? accent : ink);
+            if(i==0) v.setTypeface(medium);
+            v.setPadding(dp(12),0,dp(12),0);
+            v.setVisibility(GONE);
+            orderedTap(v, key -> { KeyGrid.feedback(key); ime.acceptAssociation(v.getText().toString()); });
+            assocRow.addView(v, -2, -1);
+        }
+        assocScroll.addView(assocRow, -2, -1);
+        idle.addView(assocScroll, new LayoutParams(0, -1, 1));
+        assocClose = text("×", 17, muted);
+        assocClose.setContentDescription("关闭联想");
+        assocClose.setVisibility(GONE);
+        orderedTap(assocClose, key -> { KeyGrid.feedback(key); ime.dismissAssociation(); });
+        idle.addView(assocClose, dp(36), -1);
         toolbar(barHeight);
         addView(idle,-1,dp(barHeight));
         quickBar=line();

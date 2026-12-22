@@ -670,6 +670,39 @@ Java_org_qingyan_ink_Session_repairSentence(JNIEnv* env,jclass,jlong handle,jboo
     return list;
 }
 
+extern "C" JNIEXPORT jobjectArray JNICALL
+Java_org_qingyan_ink_Session_predict(JNIEnv* env,jclass,jlong handle,jstring tail) {
+    if(!handle || !tail || !strings) return nullptr;
+    auto* local=reinterpret_cast<Local*>(handle);
+    if(!local->gram.model()) return nullptr;
+    jsize len=env->GetStringLength(tail);
+    if(len<=0) return nullptr;
+    jchar buf[16];
+    int start=len>16 ? len-16 : 0;
+    int take=len-start;
+    env->GetStringRegion(tail,start,take,buf);
+    if(env->ExceptionCheck()) return nullptr;
+    uint16_t han[4];
+    int n=0;
+    for(int i=take-1;i>=0 && n<4;i--) {
+        if(buf[i]<0x4e00 || buf[i]>0x9fff) break;
+        han[n++]=buf[i];
+    }
+    if(!n) return nullptr;
+    for(int i=0;i<n/2;i++) { uint16_t tmp=han[i]; han[i]=han[n-1-i]; han[n-1-i]=tmp; }
+    uint16_t out[8][3];
+    uint8_t outLen[8];
+    int count=local->gram.predict(han,n,out,outLen,8);
+    if(count<=0) return nullptr;
+    auto list=env->NewObjectArray(count,strings,nullptr);
+    if(!list) return nullptr;
+    for(int i=0;i<count;i++) {
+        jchar w[3]={out[i][0],out[i][1],out[i][2]};
+        if(!put(env,list,i,w,outLen[i])) return nullptr;
+    }
+    return list;
+}
+
 #include "neural.h"
 extern "C" JNIEXPORT jfloat JNICALL
 Java_org_qingyan_ink_SentenceRanker_difference(JNIEnv* env,jclass,jobject weights,jintArray tokens,jboolean follow) {
