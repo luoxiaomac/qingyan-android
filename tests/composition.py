@@ -6,7 +6,7 @@ import os, platform, subprocess, tempfile, sys, struct
 root = Path(__file__).resolve().parents[1]
 os.chdir(root)
 sys.path.insert(0,str(root/"tools"))
-import binary
+import binary, builtin
 import pack
 osname = platform.system()
 app = root/"app/src/main"
@@ -19,8 +19,9 @@ jdk = Path(jdk)
 with tempfile.TemporaryDirectory() as folder:
     def run(*args):
         subprocess.run(list(map(str,args)),check=True)
+    builtin.triples(builtin.words(),Path(folder)/"triples.inc")
     lib = Path(folder)/("libink.dylib" if osname == "Darwin" else "libink.so")
-    run(os.getenv("CXX","c++"),"-std=c++17","-O2","-shared","-fPIC","-Iengine","-Ibuild",
+    run(os.getenv("CXX","c++"),"-std=c++17","-O2","-shared","-fPIC","-Iengine","-I"+folder,"-Ibuild",
         "-I"+str(jdk/"include"),"-I"+str(jdk/"include"/osname.lower()),"engine/decoder.cpp",
         "engine/lexicon.cpp",app/"cpp/session.cpp","-o",lib)
     run(jdk/"bin/javac","-encoding","UTF-8","-d",folder,"tests/CompositionTest.java",
@@ -61,6 +62,32 @@ with tempfile.TemporaryDirectory() as folder:
     java=[jdk/"bin/java","-ea","-Xcheck:jni","-Djava.library.path="+folder,"-cp",folder,
           "org.qingyan.ink.CompositionTest"]
     run(*java,"--builtin")
+    # Small branching XOR trie. The high-scoring out-of-vocabulary continuation
+    # must lose to a verified triple, and the original two-character lead stays.
+    tree={}
+    for phrase in ("我不","我不知","不知","不知道","我不知道","不知墨","我不知墨"):
+        node=tree
+        for ch in phrase:
+            for byte in (64+(ord(ch)>>8),ord(ch)&255):
+                node=node.setdefault(byte,{})
+        node[0]=225000 if phrase.endswith("墨") else 150000
+    units=[0]*1024
+    used={0}
+    def emit(node,at):
+        base=next(b for b in range(1,1024) if b not in used and
+                  all((b^byte) not in used for byte in node))
+        used.add(base)
+        used.update(base^byte for byte in node)
+        units[at]|=((at^base)<<10) | (256 if 0 in node else 0)
+        for byte,child in node.items():
+            if byte==0: units[base]=0x80000000|child
+            else:
+                units[base^byte]=byte
+                emit(child,base^byte)
+    emit(tree,0)
+    assoc=Path(folder)/"association.gram"
+    assoc.write_bytes(struct.pack("<32sIII1024I",b"Rime::Grammar/1.0",0,1024,4,*units))
+    run(*java,"--association",assoc)
     if os.getenv("QY_PAIR_REPLAY"):
         run(jdk/"bin/javac","-encoding","UTF-8","-cp",folder,"-d",folder,"tests/PairReplay.java",
             *(package/(n+".java") for n in ("RepairPolicy","Mixed","English")))

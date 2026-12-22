@@ -45,6 +45,12 @@ public final class ToolsTest {
         assert SpeechText.punctuate("真的？").equals("真的？");
         assert SpeechText.cycle("好。").equals("好？");
         assert SpeechText.cycle("好，").equals("好");
+        assert NextWord.suggest(null,"","","哈哈","哈哈",true,true)[0].equals("😄");
+        assert NextWord.suggest(null,"","","笑死","笑死",true,false)[0].equals("🤣");
+        assert NextWord.suggest(null,"","","谢谢","谢谢",true,false)[0].equals("🙏");
+        assert NextWord.suggest(null,"朋友","","谢谢","谢谢",true,true)[1].equals("🙏");
+        assert NextWord.suggest(null,"","","哈哈","哈哈",false,true)[0].equals("(≧ω≦)");
+        assert NextWord.suggest(null,"","","哈哈","哈哈",false,false).length==0;
         assert EmojiSuggest.keywordCount()>=400;
         assert EmojiSuggest.afterCommit("谢谢你啦",true,false).equals(EmojiSuggest.afterCommit("谢谢",true,false));
         assert EmojiSuggest.afterCommit("早上好",false,false).isEmpty();
@@ -186,6 +192,11 @@ public final class ToolsTest {
         assert Mixed.add(py->"kuan".equals(py)?"款":null,"tuikuan",new String[]{"退款","tui'kuan"})[0].equals("退款");
         assert Mixed.add(py->"tai".equals(py)?"太":null,"taigui",new String[]{"太贵","tai'gui"})[0].equals("太贵");
         assert Mixed.add("claud",new String[0])[0].equals("Claude");
+        String[] strip={"一","二","三","四","五",null,null};
+        String[] gramWords={"可以","不知道"};
+        assert NextWord.appendModel(strip,5,gramWords,"","")==6 && strip[5].equals("不知道");
+        assert NextWord.appendModel(strip,5,gramWords,"","不知道")==6 && strip[5].equals("可以");
+        assert NextWord.appendModel(strip,0,gramWords,"","")==2 && strip[0].equals("可以");
         // Old counts remain readable. Multi-character segments still need confirmation.
         Personal dyn=new Personal();
         dyn.load("nihao 2你好\n");
@@ -225,10 +236,10 @@ public final class ToolsTest {
         assert !dyn.known("你好") && !dyn.known("好的") && dyn.known("这些");
         assert dyn.words().length==1;
         dyn.load(">好的 2:谢谢\n943943 2:谢谢\nxiexie 2:谢谢\n>星桥 2:墨雀\n");
-        assert NextWord.suggest(null,dyn,true,"星桥","星桥","星桥",false,false)[0].equals("墨雀");
-        assert !java.util.Arrays.asList(NextWord.suggest(null,dyn,false,"星桥","星桥","星桥",false,false)).contains("墨雀");
+        assert NextWord.suggest(null,NextWord.learned(dyn,true,"星桥"),"星桥","星桥","星桥",false,false)[0].equals("墨雀");
+        assert !java.util.Arrays.asList(NextWord.suggest(null,NextWord.learned(dyn,false,"星桥"),"星桥","星桥","星桥",false,false)).contains("墨雀");
         assert dyn.forgetWord("墨雀");
-        assert !java.util.Arrays.asList(NextWord.suggest(null,dyn,true,"星桥","星桥","星桥",false,false)).contains("墨雀");
+        assert !java.util.Arrays.asList(NextWord.suggest(null,NextWord.learned(dyn,true,"星桥"),"星桥","星桥","星桥",false,false)).contains("墨雀");
         assert dyn.pin("943943","谢谢") && dyn.forgetWord("谢谢");
         assert dyn.save().isEmpty() && dyn.promote("943943",bare,"好的")==bare;
         assert dyn.pin("linmo","林默");

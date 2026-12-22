@@ -271,6 +271,16 @@ final class CompositionTest {
     }
 
     public static void main(String[] args) throws Exception {
+        if(args.length==2 && args[0].equals("--association")) {
+            try(Session s=new Session(null,args[1])) {
+                assert s.hasModel();
+                String[] words=s.predictNext("我");
+                assert java.util.Arrays.equals(words,new String[]{"不知","不知道"}) : java.util.Arrays.toString(words);
+                assert s.predictNext("。")==null;
+                System.out.println("Two-character lead, verified triple and boundary OK");
+            }
+            return;
+        }
         if(args.length==1 && args[0].equals("--builtin")) {
             try(Session s=new Session()) {
                 assert s.size()>81000;

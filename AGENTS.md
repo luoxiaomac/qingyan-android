@@ -12,7 +12,7 @@
 | 外观、键位、面板与配置分享 | Appearance.java、Keyboard.java、DeckPanels.java、DialogStyle.java、KeyArt.java、NineRail.java、Profile.java | 检查浅色、深色、拟态、横屏、系统底栏和窄屏。图标变小也要保留足够的触控范围。导出配置严禁包含密钥或隐私数据。 |
 | 滑动、震动、音效、剪贴板与热区 | KeyGrid.java、Hitbox.java、KeyPulse.java、KeySound.java、SpaceHold.java、DeleteDrag.java、TouchCalibrator.java、ClipboardController.java | 选词优先，横滑移光标，左滑删词先预选再删，默认长按才开麦且按下即预录（可关），确认长按前不发送音频，首帧就绪再给提示。测试多指、取消和切换输入框。 |
 | 语音链路与后处理 | SpeechController.java、Microphone.java、SpeechFrames.java、LiveSpeech.java、TencentSentence.java、Dictation.java、SpeechText.java、VoicePanel.java、VoiceOverlay.java | 保留首帧，取消和切换输入框后丢弃迟到的结果。真实录音与云端测试须由用户授权。 |
-| 中文词、简繁、排版、算式、学习与表情 | data/chat.tsv、readings.tsv、keypad.tsv、zh_s2t.tsv，Personal.java、EmojiSuggest.java、SmartCandidate.java、Traditional.java、TextPolish.java、RepairPolicy.java，tools/builtin.py | 一个词的多种读音可共存。别用整句硬编码修一条测试。词库更新先保留原始频次，改读音时指定旧音。 |
+| 中文词、简繁、排版、算式、学习与表情 | data/chat.tsv、readings.tsv、keypad.tsv、zh_s2t.tsv，Personal.java、LearningStore.java、NextWord.java、EmojiSuggest.java、SmartCandidate.java、Traditional.java、TextPolish.java、RepairPolicy.java，tools/builtin.py | 一个词的多种读音可共存。别用整句硬编码修一条测试。词库更新先保留原始频次，改读音时指定旧音。 |
 | 英文补全与混输 | data/en_*.tsv、English.java、Mixed.java | 词表按小写键排序，检查中文简拼与完整读音冲突。补全要点选，空格不代替用户改词。 |
 | 拼音切分、重排与候选 | engine/decoder.cpp、keypad.h、ranking.h、gram.h、neural.h，app/src/main/cpp/session.cpp，Neural.java、SentenceRanker.java | 分开测全拼、九键。比较开关语法模型与 4M 重排前后的首选、前五和尾延迟。 |
 | 包导入与构建 | PackSettings.java、DictionaryStore.java、PackDownload.java、PackSources.java、tools/build.py、tools/snapshot.py | 验证、索引和下载放后台。新增源码或资源后检查源码归档白名单。 |
@@ -27,7 +27,7 @@
 
 - 应用用 Android SDK、Java 和 C++17，构建用 Python 标准库。保留直接构建流程。不要引入旧工程源码或不明来源的数据。
 - 不把输入框内容、剪贴板、音频、密钥、签名文件写进日志、样例或提交。测试使用虚构文本与临时凭据。没有用户指令时不联网发送内容。
-- 改引擎先跑 `python3 tools/build.py sanitize`。通用检查为 `python3 tools/build.py test`、`python3 tests/composition.py`、`python3 tools/build.py apk` 和 `(cd build && shasum -a 256 -c SHA256SUMS)`。环境版本见 [构建说明](GUIDE.md#构建与验证)。
+- 改引擎先跑 `python3 tools/build.py sanitize`。通用检查为 `python3 tools/build.py test`（已含 `tests/composition.py`）、`python3 tools/build.py apk` 和 `(cd build && shasum -a 256 -c SHA256SUMS)`。环境版本见 [构建说明](GUIDE.md#构建与验证)。
 - 新增项目源码使用 `SPDX-License-Identifier: LicenseRef-MITNC-1.0`。独立数据按其原许可保留声明和来源。发布包里不要混入私有模型、真实用户数据或本地签名文件。
 - 交付时写明改动、实测环境、尚未验证的项目。没有明确授权时不提交、不推送、不安装到用户手机。
 

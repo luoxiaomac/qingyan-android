@@ -1,5 +1,7 @@
 # 轻言 0.24.0 预览版发布文件核验
 
+> 这份记录只适用于 0.24.0。新版文件见[发布说明](release.md)。
+
 检查对象为 [GitHub Release 的 ARM64 安装包和配套源码包](https://github.com/luoxiaomac/qingyan-android/releases/tag/v0.24.0-preview)，对应 [ade642a](https://github.com/luoxiaomac/qingyan-android/commit/ade642a)。本次检查未发现内置的翻译、语音 API 密钥、签名私钥或用户私有配置文件。
 
 | 文件 | SHA-256 |

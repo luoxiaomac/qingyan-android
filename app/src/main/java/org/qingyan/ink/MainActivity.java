@@ -630,9 +630,13 @@ public class MainActivity extends Activity {
                     i -> p.edit().putInt("keySound",i).apply());
             pickerRow(appearance,"单手模式",new String[]{"关闭","贴左","贴右"},Math.max(0,Math.min(2,p.getInt("oneHand",0))),
                     i -> p.edit().putInt("oneHand",i).apply());
-            String[] candShort={"偏小","适中","偏大（默认）","特大"};
+            toggle(appearance,"折叠屏展开自动分体（26 键）","splitFold",true);
+            note(appearance,"展开大屏时左右分体便于双手打字，单手模式开启时保持单手。");
+            String[] candShort={"偏小","适中（默认）","偏大","特大"};
             pickerRow(appearance,"候选字号",candShort,Keyboard.candidateTier(p),
                     i -> p.edit().putInt("candidateSize",i).apply());
+            pickerRow(appearance,"按键字号",candShort,Keyboard.keyFontTier(p),
+                    i -> p.edit().putInt("keyFontSize",i).apply());
             toggle(appearance,"按键微弹动画","motion",true);
             toggle(appearance,"按键气泡","bubble",true);
             toggle(appearance,"输入框内预览","inline",false);
@@ -710,10 +714,13 @@ public class MainActivity extends Activity {
         toggle(appearance,"本机学习与联想","learn",true);
         toggle(appearance,"光标前四字上下文","cursorContext",true);
         appearance.addView(new View(this),1,dp(14));
+        appearance.addView(action("管理快捷短语（文本替换）",false,v->openPhrasesManager()),-1,dp(46));
+        note(appearance,"输入自定义缩写（如 yx / dz）直接出预设文本，随时增删。");
+        appearance.addView(new View(this),1,dp(8));
         appearance.addView(action("管理已学词",false,v->manageLearnedWords()),-1,dp(46));
         note(appearance,"长按候选也可删除学习记录。词典原有的词仍可正常出现。");
         TextView wipe=action("清空学习与热区记录",false,v->{
-            showDialog(new AlertDialog.Builder(this).setTitle("清空记录？").setMessage("清空后无法恢复。")
+            showDialog(new AlertDialog.Builder(this).setTitle("清空记录？").setMessage("将删除已学词、热区偏移、最近使用的表情和符号，无法恢复。")
                 .setNegativeButton("取消",null).setPositiveButton("清空",(dialog,n)->{
                     LearningStore.get(p);
                     LearningStore.deleted(true);
@@ -940,6 +947,75 @@ public class MainActivity extends Activity {
         LinearLayout local=category(body,"本机管理");
         entry(local,PACKS,KeyArt.BOOK,(night?0xffffc588:0xffa46a30));
         entry(local,PRIVACY,KeyArt.PRIVACY,accentColor);
+    }
+    private void openPhrasesManager() {
+        android.content.SharedPreferences p=Cloud.prefs(this);
+        org.json.JSONObject obj;
+        try { obj=new org.json.JSONObject(p.getString("phrases","{}")); }
+        catch(Exception e) { obj=new org.json.JSONObject(); }
+        java.util.ArrayList<String> keys=new java.util.ArrayList<>();
+        java.util.Iterator<String> it=obj.keys();
+        while(it.hasNext()) keys.add(it.next());
+        java.util.Collections.sort(keys);
+        String[] labels=new String[keys.size()+1];
+        labels[0]="＋ 新增快捷短语";
+        for(int i=0;i<keys.size();i++) {
+            String k=keys.get(i);
+            String val=obj.optString(k,"");
+            String preview=val.length()>18 ? val.substring(0,18)+"…" : val;
+            labels[i+1]=k+"  →  "+preview;
+        }
+        final org.json.JSONObject store=obj;
+        showDialog(DialogStyle.menu(this,"快捷短语（"+keys.size()+" 条）",labels,idx->{
+            if(idx==0) openAddPhraseDialog(store);
+            else {
+                String key=keys.get(idx-1);
+                String val=store.optString(key,"");
+                showDialog(new AlertDialog.Builder(this)
+                        .setTitle("删除快捷短语「"+key+"」？")
+                        .setMessage(val)
+                        .setNegativeButton("取消",null)
+                        .setPositiveButton("删除",(d,w)->{
+                            store.remove(key);
+                            p.edit().putString("phrases",store.toString()).apply();
+                            Toast.makeText(this,"已删除 "+key,Toast.LENGTH_SHORT).show();
+                            openPhrasesManager();
+                        }).create());
+            }
+        }));
+    }
+    private void openAddPhraseDialog(org.json.JSONObject store) {
+        android.content.SharedPreferences p=Cloud.prefs(this);
+        LinearLayout box=new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(20),dp(12),dp(20),dp(4));
+        EditText abbr=field("缩写（2–12 位小写字母，如 yx / dz）",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
+        EditText text=field("展开文本（如邮箱、地址、常用语）",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        text.setMinLines(2);
+        box.addView(abbr,-1,dp(48));
+        box.addView(new View(this),1,dp(10));
+        box.addView(text,-1,-2);
+        showDialog(new AlertDialog.Builder(this)
+                .setTitle("新增快捷短语")
+                .setView(box)
+                .setNegativeButton("取消",null)
+                .setPositiveButton("保存",(d,w)->{
+                    String k=abbr.getText().toString().trim().toLowerCase(java.util.Locale.ROOT);
+                    String v=text.getText().toString().trim();
+                    if(!k.matches("[a-z]{2,12}")) { Toast.makeText(this,"缩写需为 2–12 位小写字母",Toast.LENGTH_SHORT).show(); return; }
+                    if(!v.matches("[^\\p{Cc}\\p{Cf}]{1,64}")) {
+                        Toast.makeText(this,"请输入 1～64 字的单行短语",Toast.LENGTH_SHORT).show(); return;
+                    }
+                    if(!store.has(k) && store.length()>=128) {
+                        Toast.makeText(this,"最多保存 128 条短语",Toast.LENGTH_SHORT).show(); return;
+                    }
+                    try {
+                        store.put(k,v);
+                        p.edit().putString("phrases",store.toString()).apply();
+                        Toast.makeText(this,"已保存快捷短语："+k,Toast.LENGTH_SHORT).show();
+                        openPhrasesManager();
+                    } catch(Exception ignored) {}
+                }).create());
     }
     int canvasColor, cardColor, fieldColor, textColor, subtleColor, accentColor, lineColor, tintColor;
     private boolean night;

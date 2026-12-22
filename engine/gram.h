@@ -183,7 +183,8 @@ public:
     const LanguageModel* model() const { return table ? &adapter : nullptr; }
     // Fast, allocation-free next-word association from the Rime::Grammar/1.0 trie.
     // Enumerates 2-3 char Han continuations that are also valid independent words at root.
-    int predict(const uint16_t* tail,int tailLen,uint16_t out[][3],uint8_t outLen[],int maxOut) const {
+    int predict(const uint16_t* tail,int tailLen,uint16_t out[][3],uint8_t outLen[],int maxOut,
+                const uint16_t (*terms)[3],int termCount) const {
         if(!table || !tail || tailLen<=0 || maxOut<=0) return 0;
         if(maxOut>8) maxOut=8;
         auto isJunkStart=[](uint16_t c) {
@@ -276,6 +277,9 @@ public:
             return n;
         };
 
+        // A high n-gram score alone can describe a cut through two words.
+        // Only extend to reviewed three-character terms with contextual evidence.
+        Cand triple{};
         int maxLeft=tailLen<2 ? tailLen : 2;
         for(int left=maxLeft;left>=1;left--) {
             uint32_t pnode=0;
@@ -287,10 +291,32 @@ public:
             for(int i=0;i<n1;i++) {
                 uint32_t r1=follow(0,c1s[i].ch);
                 if(r1==absent) continue;
+                uint16_t a=c1s[i].ch;
+                int lo=0,hi=termCount;
+                while(lo<hi) {
+                    int mid=(lo+hi)/2;
+                    if(terms[mid][0]<a) lo=mid+1; else hi=mid;
+                }
+                for(int k=lo;left==maxLeft && k<termCount && terms[k][0]==a;k++) {
+                    uint16_t b=terms[k][1],c=terms[k][2];
+                    if(isJunkEnd(c) || (tailLen>=3 && tail[tailLen-3]==a &&
+                            tail[tailLen-2]==b && tail[tailLen-1]==c)) continue;
+                    int linked=weight(follow(follow(c1s[i].node,b),c),80000);
+                    if(linked<18) continue;
+                    int standalone=weight(follow(follow(r1,b),c),80000);
+                    if(standalone<18) continue;
+                    // Require overlapping contexts to agree. Five-gram hits alone
+                    // often saturate and produce arbitrary, unrelated continuations.
+                    int shorter=left==2 ? weight(follow(follow(follow(follow(0,tail[tailLen-1]),a),b),c),80000) : linked;
+                    int middle=weight(follow(c1s[i].node,b),80000);
+                    if(shorter<18 || middle<18) continue;
+                    int score=(linked+shorter+middle)/3+ctxBonus+standalone/3;
+                    if(score>triple.score) triple={{a,b,c},3,score};
+                }
                 Child c2s[6];
                 int n2=enumChildren(c1s[i].node,c2s,6,false);
                 for(int j=0;j<n2;j++) {
-                    uint16_t a=c1s[i].ch, b=c2s[j].ch;
+                    uint16_t b=c2s[j].ch;
                     if(isJunkEnd(b)) continue;
                     int rootW=weight(follow(r1,b),80000);
                     if(rootW>=18) offer(a,b,0,2,c2s[j].score+ctxBonus+(rootW/3));
@@ -303,6 +329,13 @@ public:
             Cand cur=best[i]; int j=i-1;
             while(j>=0 && best[j].score<cur.score) { best[j+1]=best[j]; j--; }
             best[j+1]=cur;
+        }
+        // At most one verified triple. Preserve the original first suggestion.
+        if(triple.score && (found<maxOut || (found>1 && triple.score>best[found-1].score))) {
+            if(found<maxOut) ++found;
+            int at=found-1;
+            while(at>1 && triple.score>best[at-1].score) { best[at]=best[at-1]; --at; }
+            best[at]=triple;
         }
         for(int i=0;i<found;i++) {
             out[i][0]=best[i].ch[0];

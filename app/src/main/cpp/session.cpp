@@ -11,6 +11,7 @@
 
 using namespace ink;
 namespace {
+#include "triples.inc"
 jclass strings;
 }
 extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm,void*) {
@@ -692,7 +693,7 @@ Java_org_qingyan_ink_Session_predict(JNIEnv* env,jclass,jlong handle,jstring tai
     for(int i=0;i<n/2;i++) { uint16_t tmp=han[i]; han[i]=han[n-1-i]; han[n-1-i]=tmp; }
     uint16_t out[8][3];
     uint8_t outLen[8];
-    int count=local->gram.predict(han,n,out,outLen,8);
+    int count=local->gram.predict(han,n,out,outLen,8,triples,sizeof(triples)/sizeof(triples[0]));
     if(count<=0) return nullptr;
     auto list=env->NewObjectArray(count,strings,nullptr);
     if(!list) return nullptr;

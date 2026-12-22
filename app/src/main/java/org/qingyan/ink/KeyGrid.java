@@ -290,8 +290,9 @@ final class KeyGrid extends android.widget.FrameLayout {
             int left=dx+child.getLeft(),right=dx+child.getRight();
             // Include the half-key gaps at both ends of the home row.
             if(parent instanceof LinearLayout && ((LinearLayout)parent).getOrientation()==LinearLayout.HORIZONTAL) {
-                if(i==0 || parent.getChildAt(i-1).getClass()==View.class) left=dx;
-                if(i+1==parent.getChildCount() || parent.getChildAt(i+1).getClass()==View.class)
+                if(i==0 || (i==1 && parent.getChildAt(0).getClass()==View.class)) left=dx;
+                if(i+1==parent.getChildCount() || (i+2==parent.getChildCount() &&
+                        parent.getChildAt(i+1).getClass()==View.class))
                     right=dx+parent.getWidth();
             }
             if(x<left || x>=right) continue;

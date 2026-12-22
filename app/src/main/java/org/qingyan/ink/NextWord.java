@@ -5,11 +5,11 @@ import java.util.HashMap;
 import java.util.Map;
 
 /**
- * Three-layer offline next-word association engine:
+ * Local offline next-word association engine:
  * 1) Personal UserLM follow-up (highest priority)
- * 2) Wanxiang .gram fast trie continuation (2-3 char verified real words)
- * 3) Curated everyday Mandarin conversational follow-ups (works even without .gram)
- * 4) Trailing Emoji/Emoticon suggestion (when enabled)
+ * 2) Curated everyday Mandarin conversational follow-ups (works even without .gram)
+ * 3) Wanxiang .gram continuations (up to one verified three-character term)
+ * Emoji or emoticon appears before chat and model results when enabled.
  * Includes anti-repetition filtering so rapid tapping never loops.
  */
 final class NextWord {
@@ -115,7 +115,13 @@ final class NextWord {
         add("版本", "更新", "号", "发布", "体验");
     }
 
-    static String[] suggest(Session session, Personal personal, boolean learning,
+    // Resolve the only mutable input on the IME thread. Workers receive strings only.
+    static String learned(Personal personal, boolean learning, String previousPick) {
+        return learning && previousPick != null && !previousPick.isEmpty()
+                ? personal.lookup(">" + previousPick) : "";
+    }
+
+    static String[] suggest(Session session, String learned,
                             String previousPick, String tail, String recentCommitted,
                             boolean emojiOn, boolean emoticonOn) {
         if (tail == null || tail.isEmpty()) return EMPTY;
@@ -127,12 +133,12 @@ final class NextWord {
         if (recent.length() > 6) recent = recent.substring(recent.length() - 6);
 
         // 1. Personal UserLM habitual follow-up
-        if (learning && previousPick != null && !previousPick.isEmpty()) {
-            String p = personal.lookup(">" + previousPick);
-            if (!p.isEmpty() && !p.equals(previousPick) && !recent.contains(p)) {
-                out[n++] = p;
-            }
-        }
+        if (!learned.isEmpty() && !learned.equals(previousPick) && !recent.contains(learned))
+            out[n++] = learned;
+
+        // Keep the reaction visible even if conversational suggestions fill the strip.
+        String reaction=EmojiSuggest.afterCommit(tail,emojiOn,emoticonOn);
+        if(!reaction.isEmpty() && !contains(out,n,reaction)) out[n++]=reaction;
 
         // 2. Curated everyday conversational follow-ups (clean, natural, zero latency)
         int maxLen = Math.min(4, tail.length());
@@ -147,24 +153,10 @@ final class NextWord {
             }
         }
 
-        // 3. Wanxiang .gram native trie continuation (fills remaining slots & covers full long-tail!)
+        // 3. Keep the personal and curated leads when adding model suggestions.
         if (n < 6 && session != null && session.hasModel()) {
             String[] gram = session.predictNext(tail);
-            if (gram != null) {
-                for (String w : gram) {
-                    if (n >= 6) break;
-                    if (w == null || w.isEmpty() || w.equals(previousPick) || recent.contains(w)) continue;
-                    if (!contains(out, n, w)) out[n++] = w;
-                }
-            }
-        }
-
-        // 4. Optional trailing Emoji / Emoticon suggestion
-        if (n < 7 && (emojiOn || emoticonOn)) {
-            String emo = EmojiSuggest.afterCommit(tail, emojiOn, emoticonOn);
-            if (emo != null && !emo.isEmpty() && !contains(out, n, emo)) {
-                out[n++] = emo;
-            }
+            if (gram != null) n=appendModel(out,n,gram,previousPick,recent);
         }
 
         if (n == 0) return EMPTY;
@@ -176,5 +168,26 @@ final class NextWord {
     private static boolean contains(String[] arr, int n, String val) {
         for (int i = 0; i < n; i++) if (val.equals(arr[i])) return true;
         return false;
+    }
+
+    static int appendModel(String[] out,int n,String[] gram,String previousPick,String recent) {
+        // Five chat entries can leave just one slot. Give a verified triple
+        // that slot only if we already have a lead and it is not a repeat.
+        for (String word:gram) {
+            if (n>=6) break;
+            if (n==5) {
+                for (String alt:gram) {
+                    if (alt!=null && alt.length()==3 && !alt.equals(previousPick)
+                            && !recent.contains(alt) && !contains(out,n,alt)) {
+                        out[n++]=alt;
+                        return n;
+                    }
+                }
+            }
+            if (word==null || word.isEmpty() || word.equals(previousPick)
+                    || recent.contains(word) || contains(out,n,word)) continue;
+            out[n++]=word;
+        }
+        return n;
     }
 }

@@ -42,6 +42,7 @@ def check(sanitize):
     run(sys.executable, "tests/modules.py")
     if not sanitize:
         run(sys.executable, "tests/download.py")
+        run(sys.executable, "tests/composition.py")
 
 
 def apk():

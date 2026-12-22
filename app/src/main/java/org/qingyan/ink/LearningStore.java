@@ -56,7 +56,7 @@ final class LearningStore {
         SharedPreferences.Editor edit=prefs.edit();
         if(clearAll) {
             data.load("");
-            edit.remove("personal").remove("touchBias");
+            edit.remove("personal").remove("touchBias").remove("recentSymbols").remove("recentEmojis");
         } else edit.putString("personal",data.save());
         String event=clearAll?"personalClear":"personalEdit";
         edit.putInt(event,prefs.getInt(event,0)+1).apply();

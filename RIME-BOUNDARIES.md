@@ -1,6 +1,6 @@
-# 从按键到上屏 · 07.2 的边界
+# 从按键到上屏 · 0.26 的输入与学习边界
 
-这份对照只覆盖离线普通话输入。协议、插件、脚本、其他语种及任意用户配置不在范围内。源码参照 [librime 1.17.0](https://github.com/rime/librime/tree/1.17.0/src/rime)、[Octagram 57d18b9](https://github.com/lotem/librime-octagram/tree/57d18b9f58e5284bd891d559f6bdd16cf60341e9/src) 和 [fcitx5-rime 00be19a](https://github.com/fcitx/fcitx5-rime/tree/00be19a18ea5b5d1748f9fe6f6bad50f42f96781/src)。链接用于追踪设计来源。轻言使用独立的数据结构、实现、测试及分值。模型和大词典由用户另行提供。
+这份对照只覆盖离线普通话输入。协议、插件、脚本、其他语种及任意用户配置不在范围内。源码参照 [librime 1.17.0](https://github.com/rime/librime/tree/1.17.0/src/rime)、[Octagram 57d18b9](https://github.com/lotem/librime-octagram/tree/57d18b9f58e5284bd891d559f6bdd16cf60341e9/src) 和 [fcitx5-rime 00be19a](https://github.com/fcitx/fcitx5-rime/tree/00be19a18ea5b5d1748f9fe6f6bad50f42f96781/src)。链接用于追踪设计来源。轻言使用独立的数据结构、实现、测试及分值。模型和大词典支持按需下载或本地导入。下表保留早期解码器设计对照，当前学习规则以 [使用手册](GUIDE.md#隐私与许可) 为准。
 
 ## 哪一层决定首选
 
@@ -18,7 +18,7 @@
 | 同音分支太多、同句重复 | [建词图](https://github.com/rime/librime/blob/1.17.0/src/rime/gear/script_translator.cc#L678-L731) 限同音数，[Poet](https://github.com/rime/librime/blob/1.17.0/src/rime/gear/poet.cc#L255-L351) 每个终点按句子数的三倍保留路径，合并同文、按阈值截断 | 每帧 20 条主路径和最多 8 条额外历史。接入语法模型后，九键按末音节和数词类别各留最优项，全拼沿用按上下文保留。备选仍可能在主路径内。用 64 位滚动指纹合并不同切法的同一句，显示时再按文本去重。指纹碰撞可能提前淘汰不同文本。最多 16 项整句，前段和单字另行分页 |
 | 组句查多长的搭配 | [Poet 的历史](https://github.com/rime/librime/blob/1.17.0/src/rime/gear/poet.cc#L53-L59) 可回看两个词，[Octagram](https://github.com/lotem/librime-octagram/blob/57d18b9f58e5284bd891d559f6bdd16cf60341e9/src/octagram.cc#L107-L162) 比较左后缀和右前缀，区分强、弱、未命中与句尾 | 全拼保留前两词末四个基本汉字，九键保留最近四字。跨词匹配 2–6 字。全拼取最强项，九键限制二三字短搭配的影响，参考不同起止位置的支持，弱化孤立长匹配，优先采信能覆盖词尾的证据。句尾标志只在本次候选计算，续打不继承。已确认或改过的前段传最后四字，无完整词边界。固定评分，未复现全部可调参数 |
 | 选音、选前段、改字、撤销 | [Context](https://github.com/rime/librime/blob/1.17.0/src/rime/context.cc#L180-L262) 区分选择、确认和撤销 | 锁音只约束读音，选前段保留余串，输入后退格先删新增键，随后退回已选前段。改字要求首选逐音对应。切输入框撤销旧任务，外部数据切换等待本次组合结束 |
-| 一次误选会不会污染后续 | [Memory](https://github.com/rime/librime/blob/1.17.0/src/rime/gear/memory.cc#L99-L161) 按事务学习，特定退格可以撤销最近一次记录 | 没有个人词库写入，不读取其他应用聊天历史。主动选词仅影响本次组合。后续做学习时，应先验证立即退格、误选和隐私模式 |
+| 一次误选会不会污染后续 | [Memory](https://github.com/rime/librime/blob/1.17.0/src/rime/gear/memory.cc#L99-L161) 按事务学习，特定退格可以撤销最近一次记录 | 普通词重复主动点选才保存，逐字拼出的 2～4 字短词首次保存。立即退格撤销学习，忘词跨布局清理相关搭配，隐私框停学 |
 | 数据损坏、资源紧张 | 词典和模型各有文件格式，实际能力受方案配置影响 | QYD1 检查校验和、表边界、读音及索引。模型只校验头、大小、根节点与访问边界。只导入可信文件。简拼索引内存分配失败时仍可使用精确查词 |
 
 ## 可复核的例子

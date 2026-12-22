@@ -24,15 +24,21 @@ final class Keyboard extends LinearLayout {
     int group;
     static final String[] CANDIDATE_LABELS = {
         "候选字号 · 偏小",
-        "候选字号 · 适中",
-        "候选字号 · 偏大（默认）",
+        "候选字号 · 适中（默认）",
+        "候选字号 · 偏大",
         "候选字号 · 特大"
     };
     private static final int[] CANDIDATE_DP = {18, 20, 22, 24};
     static int candidateTier(android.content.SharedPreferences p) {
-        int v = p.getInt("candidateSize", 2);
-        return v >= 0 && v < CANDIDATE_DP.length ? v : 2;
+        int v = p.getInt("candidateSize", 1);
+        return v >= 0 && v < CANDIDATE_DP.length ? v : 1;
     }
+    private static final float[] KEY_FONT_SCALE = {0.86f, 0.93f, 1.0f, 1.10f};
+    static int keyFontTier(android.content.SharedPreferences p) {
+        int v = p.getInt("keyFontSize", 1);
+        return v >= 0 && v < KEY_FONT_SCALE.length ? v : 1;
+    }
+    private final float keyFontScale;
     private final int candidateSp;
     private int selectedTab=-1;
     private final TextView[] completions=new TextView[3];
@@ -52,6 +58,8 @@ final class Keyboard extends LinearLayout {
             int index=i;
             boolean close=i==labels.length;
             TextView item=text(close?"×":labels[i],close?19:13,close?muted:accent);
+            if(!close && labels.length>=4)
+                item.setAutoSizeTextTypeUniformWithConfiguration(9,13,1,android.util.TypedValue.COMPLEX_UNIT_SP);
             item.setBackground(new InsetDrawable(pillState(paper,active,12,0),dp(3),dp(5),dp(3),dp(5)));
             if(close) item.setContentDescription("关闭快捷操作");
             orderedTap(item,v->{
@@ -349,7 +357,7 @@ final class Keyboard extends LinearLayout {
         int count=0;
         for(java.util.Map.Entry<Shortcut,TextView> entry:buttons.entrySet()) {
             Shortcut item=entry.getKey();
-            boolean visible=(!suggesting || item==Shortcut.HIDE) && !associating && (mask&item.bit())!=0 && !hint && !recording &&
+            boolean visible=!suggesting && !associating && (mask&item.bit())!=0 && !hint && !recording &&
                     (allowed || item==Shortcut.HIDE);
             if(visible) count++;
             setVis(entry.getValue(), visible?VISIBLE:GONE);
@@ -359,7 +367,7 @@ final class Keyboard extends LinearLayout {
         String toolLabel=allowedTools?"工具":"轻言";
         if(!toolLabel.contentEquals(mark.getText())) mark.setText(toolLabel);
         mark.setClickable(menu);
-        setVis(mark, hint || (!menu && narrow && hasMic)?GONE:VISIBLE);
+        setVis(mark, associating || suggesting || hint || (!menu && narrow && hasMic)?GONE:VISIBLE);
         setVis(pill, hint?VISIBLE:GONE);
         if(hint) pill.setText("验证码  "+otp);
         else if(pill.length()>0) pill.setText("");
@@ -695,6 +703,7 @@ final class Keyboard extends LinearLayout {
         fitEdges(0);
         int tier = candidateTier(Cloud.prefs(ime));
         candidateSp = CANDIDATE_DP[tier];
+        keyFontScale = KEY_FONT_SCALE[keyFontTier(Cloud.prefs(ime))];
         barHeight = candidateSp >= 22 ? 44 : 40;
         idle = line();
         idle.setBackground(barSurface());
@@ -717,22 +726,29 @@ final class Keyboard extends LinearLayout {
         idle.addView(status, new LayoutParams(0,-1,1.35f));
         status.setEllipsize(TextUtils.TruncateAt.END);
         for(int i=0;i<completions.length;i++) {
-            TextView v=completions[i]=text("",15,i==0?accent:ink);
+            TextView v=completions[i]=text("",candidateSp,i==0?accent:ink);
+            if(i==0) v.setTypeface(medium);
+            v.setBackground(new InsetDrawable(pillState(0,accentSoft,10,0),dp(1),dp(4),dp(1),dp(4)));
+            v.setPadding(dp(11),0,dp(11),0);
             v.setEllipsize(TextUtils.TruncateAt.END);
             v.setVisibility(GONE);
-            orderedTap(v,key->ime.completeEnglish(v.getText().toString()));
+            orderedTap(v,key->{ KeyGrid.feedback(key); ime.completeEnglish(v.getText().toString()); });
             idle.addView(v,new LayoutParams(0,-1,1));
         }
         assocScroll = new HorizontalScrollView(ime);
         assocScroll.setHorizontalScrollBarEnabled(false);
+        assocScroll.setHorizontalFadingEdgeEnabled(true);
+        assocScroll.setFadingEdgeLength(dp(18));
         assocScroll.setOverScrollMode(OVER_SCROLL_NEVER);
         assocScroll.setVisibility(GONE);
         LinearLayout assocRow = line();
-        int assocSp = Math.min(candidateSp, 18);
+        assocRow.setPadding(dp(4),0,dp(4),0);
         for(int i=0;i<assocViews.length;i++) {
-            TextView v = assocViews[i] = text("", assocSp, i==0 ? accent : ink);
+            TextView v = assocViews[i] = text("", candidateSp, i==0 ? accent : ink);
             if(i==0) v.setTypeface(medium);
-            v.setPadding(dp(12),0,dp(12),0);
+            v.setBackground(new InsetDrawable(pillState(0,accentSoft,10,0),dp(1),dp(4),dp(1),dp(4)));
+            v.setMinWidth(dp(46));
+            v.setPadding(dp(11),0,dp(11),0);
             v.setVisibility(GONE);
             orderedTap(v, key -> { KeyGrid.feedback(key); ime.acceptAssociation(v.getText().toString()); });
             assocRow.addView(v, -2, -1);
@@ -1311,8 +1327,10 @@ final class Keyboard extends LinearLayout {
         if (code.equals("shift")) shiftKey = v;
         if (code.equals("delete")) v.setContentDescription("删除");
         if(code.equals("space")) {
-            spaceKey=v; spaceMic=false;
-            normalSpace=v.getText().toString();
+            if(spaceKey==null) {
+                spaceKey=v; spaceMic=false;
+                normalSpace=v.getText().toString();
+            }
             v.setContentDescription("空格，左右滑动移动光标，长按说话");
         }
         row.addView(v,row.getOrientation()==VERTICAL ? new LayoutParams(-1,0,weight)
@@ -1482,8 +1500,8 @@ final class Keyboard extends LinearLayout {
             print.setTextAlign(Paint.Align.CENTER);
             print.setTypeface(alpha || group || action || (capFace==paper && face==control) ? medium : Typeface.DEFAULT);
             print.setColor(color);
-            float size=alpha?19*unit:space?14.5f*unit:face==control && text.length()>=2?14.5f*unit:this.size;
-            print.setTextSize(Math.min(size,h*(sub ? .41f : .54f)));
+            float size=(alpha?19*unit:space?14.5f*unit:face==control && text.length()>=2?14.5f*unit:this.size)*keyFontScale;
+            print.setTextSize(Math.min(size,h*(sub ? .41f : .54f)*Math.max(1f,keyFontScale)));
             float available=w-10*unit,actual=print.measureText(text,0,text.length());
             if(actual>available && available>0) print.setTextSize(print.getTextSize()*available/actual);
             float baseline=y-(print.ascent()+print.descent())*.5f;
@@ -1499,9 +1517,13 @@ final class Keyboard extends LinearLayout {
     }
 
     private void legend(LinearLayout r,String hint) {
+        legend(r,hint,hint);
+    }
+
+    private void legend(LinearLayout r,String hint,String output) {
         KeyFace v=(KeyFace)r.getChildAt(r.getChildCount()-1);
         v.hint=hint;
-        v.setOnLongClickListener(view -> { ime.key("literal:"+hint); return true; });
+        v.setOnLongClickListener(view -> { ime.key("literal:"+output); return true; });
     }
 
     // Pre-split once. A shorter row hides unused cells so weights still
@@ -1516,9 +1538,33 @@ final class Keyboard extends LinearLayout {
         }
     }
     private void bindSymbols() {
+        String[] recent = (group == 0) ? ime.recentSymbols() : new String[0];
+        String[][] rowsData = GLYPHS[group];
+        if (group == 0 && recent.length > 0) {
+            // Merge recent symbols into the front of the "常用" tab (deduplicated)
+            java.util.ArrayList<String> flat = new java.util.ArrayList<>(30);
+            for (String r : recent) if (!flat.contains(r)) flat.add(r);
+            for (int i = 0; i < 3; i++) for (String g : GLYPHS[0][i]) if (!flat.contains(g)) flat.add(g);
+            int idx = 0;
+            for (int i = 0; i < 3; i++) {
+                LinearLayout line = (LinearLayout) page.getChildAt(i);
+                int rowCap = GLYPHS[0][i].length;
+                for (int j = 0; j < CAPACITY[i]; j++) {
+                    KeyFace v = (KeyFace) line.getChildAt(j);
+                    boolean show = j < rowCap && idx < flat.size();
+                    v.setVisibility(show ? VISIBLE : GONE);
+                    if (!show) continue;
+                    String glyph = flat.get(idx++);
+                    v.setTag(glyph);
+                    v.setText(glyph);
+                    v.setContentDescription(glyph);
+                }
+            }
+            return;
+        }
         for(int i=0;i<3;i++) {
             LinearLayout line=(LinearLayout)page.getChildAt(i);
-            String[] glyphs=GLYPHS[group][i];
+            String[] glyphs=rowsData[i];
             for(int j=0;j<CAPACITY[i];j++) {
                 KeyFace v=(KeyFace)line.getChildAt(j);
                 v.setVisibility(j<glyphs.length?VISIBLE:GONE);
@@ -1715,6 +1761,15 @@ final class Keyboard extends LinearLayout {
         }
     }
 
+    boolean isWideFoldable() {
+        return getResources().getConfiguration().screenWidthDp >= 560;
+    }
+
+    private boolean splitQwerty() {
+        return !nineGrid && oneHandActive == 0 && isWideFoldable()
+                && Cloud.prefs(ime).getBoolean("splitFold", true);
+    }
+
     void layout(boolean nine, boolean english, boolean numeric, boolean symbols, boolean shift,
                 boolean digitsOnly, boolean restricted, String enter) {
         cancelPresses();
@@ -1729,7 +1784,8 @@ final class Keyboard extends LinearLayout {
         defaultEnter=enter;
         LinearLayout previous=page;
         int mode=symbols?4:numeric?3:nineGrid?2:english?1:0;
-        int config=(digitsOnly?1:0)|(restricted?2:0);
+        boolean split = mode < 2 && splitQwerty();
+        int config=(digitsOnly?1:0)|(restricted?2:0)|(split?4:0);
         PageViews cached=pages[mode];
         if(cached!=null && cached.config==config) {
             cached.restore();
@@ -1766,17 +1822,88 @@ final class Keyboard extends LinearLayout {
             key(last,enter,"enter",1.7f,15,confirm);
         } else if (numeric || nineGrid) {
             pad(numeric,digitsOnly,enter);
+        } else if (splitQwerty()) {
+            // Ergonomic split 26-key layout for unfolded foldables / tablets (all rows sum to 12.4f).
+            // Swipe/long-press punctuation positions match WeChat IME (fullwidth in Chinese, halfwidth in English).
+            String[] leftSets  = {"qwert", "asdfg", "zxcv"};
+            String[] rightSets = {"yuiop", "hjkl",  "bnm"};
+            String[][] leftHints = {
+                {"1","2","3","4","5"},
+                {"-","/",":",";","("},
+                {"@",".","#", english ? "'" : "、"}
+            };
+            String[][] leftOuts = {
+                {"1","2","3","4","5"},
+                {"-","/", english ? ":" : "：", english ? ";" : "；", english ? "(" : "（"},
+                {"@",".","#", english ? "'" : "、"}
+            };
+            String[][] rightHints = {
+                {"6","7","8","9","0"},
+                {")","~", english ? "\"" : "“", english ? "\"" : "”"},
+                {"?","!","…"}
+            };
+            String[][] rightOuts = {
+                {"6","7","8","9","0"},
+                {english ? ")" : "）", english ? "~" : "～", english ? "\"" : "“", english ? "\"" : "”"},
+                {english ? "?" : "？", english ? "!" : "！", english ? "..." : "……"}
+            };
+            for (int i = 0; i < 3; i++) {
+                LinearLayout r = row();
+                if (i == 1) gap(r, 0.3f);
+                if (i == 2) control(r, shift ? "⬆" : "⇧", "shift", 1.3f);
+                for (int j = 0; j < leftSets[i].length(); j++) {
+                    String letter = leftSets[i].substring(j, j + 1);
+                    key(r, letter, letter, 1, 18, paper);
+                    legend(r, leftHints[i][j], leftOuts[i][j]);
+                }
+                gap(r, 2.4f);
+                for (int j = 0; j < rightSets[i].length(); j++) {
+                    String letter = rightSets[i].substring(j, j + 1);
+                    key(r, letter, letter, 1, 18, paper);
+                    legend(r, rightHints[i][j], rightOuts[i][j]);
+                }
+                if (i == 1) gap(r, 0.7f);
+                if (i == 2) control(r, "⌫", "delete", 1.7f);
+            }
+            setCaps(shift, english);
+            LinearLayout last = row();
+            control(last, "123", "num", 1.5f);
+            KeyFace numKey = (KeyFace) last.getChildAt(last.getChildCount() - 1);
+            numKey.hint = "符";
+            numKey.setOnLongClickListener(v -> { ime.key("sym"); return true; });
+            key(last, english ? "," : "，", english ? "," : "，", 1.1f, 19, control);
+            legend(last, english ? "." : "。");
+            key(last, english ? "English" : "中文", "space", 2.7f, 15, paper);
+            gap(last, 2.4f);
+            key(last, "空格", "space", 2.0f, 15, paper);
+            if (restricted) control(last, "符号", "sym", 1.2f);
+            else {
+                control(last, "中/英", "lang", 1.2f);
+                ((KeyFace) last.getChildAt(last.getChildCount() - 1)).setOnLongClickListener(v -> { ime.key("picker"); return true; });
+            }
+            key(last, enter, "enter", 1.5f, 15, confirm);
         } else {
             String[] sets={"qwertyuiop","asdfghjkl","zxcvbnm"};
+            String[][] hints={
+                {"1","2","3","4","5","6","7","8","9","0"},
+                {"-","/",":",";","(",")","~", english ? "\"" : "“", english ? "\"" : "”"},
+                {"@",".","#", english ? "'" : "、", "?","!","…"}
+            };
+            String[][] outs={
+                {"1","2","3","4","5","6","7","8","9","0"},
+                {"-","/", english ? ":" : "：", english ? ";" : "；", english ? "(" : "（",
+                 english ? ")" : "）", english ? "~" : "～", english ? "\"" : "“", english ? "\"" : "”"},
+                {"@",".","#", english ? "'" : "、", english ? "?" : "？", english ? "!" : "！",
+                 english ? "..." : "……"}
+            };
             for(int i=0;i<3;i++) {
                 LinearLayout r=row();
                 if(i==1) gap(r,.5f);
                 if(i==2) control(r,shift ? "⬆" : "⇧","shift",1.5f);
-                String hints=new String[]{"1234567890","@#+=/%_()","':?!~”、"}[i];
                 for(int j=0;j<sets[i].length();j++) {
                     String letter=sets[i].substring(j,j+1);
                     key(r,letter,letter,1,18,paper);
-                    legend(r,hints.substring(j,j+1));
+                    legend(r,hints[i][j],outs[i][j]);
                 }
                 if(i==1) gap(r,.5f);
                 if(i==2) control(r,"⌫","delete",1.5f);

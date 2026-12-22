@@ -471,6 +471,36 @@ final class DeckPanels {
     private static void emojiPanel(Keyboard kb, LinearLayout list) {
         Appearance theme = kb.theme;
         int emojiH = kb.dp(44);
+        String[] recent = kb.ime.recentEmojis();
+        if (recent.length > 0) {
+            TextView hdr = kb.text("最近使用", 12, theme.muted);
+            hdr.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+            hdr.setPadding(kb.dp(8), kb.dp(2), 0, kb.dp(2));
+            list.addView(hdr, -1, kb.dp(22));
+            for (int start = 0; start < recent.length; start += 8) {
+                LinearLayout r = row(kb, list, emojiH);
+                for (int i = 0; i < 8; i++) {
+                    if (start + i < recent.length) {
+                        String emoji = recent[start + i];
+                        TextView cell = kb.text(emoji, 22, theme.ink);
+                        cell.setBackground(new InsetDrawable(kb.pillState(0, theme.accentSoft, 10, 0), kb.dp(2)));
+                        cell.setOnClickListener(v -> {
+                            if (!kb.ime.toolsAllowed()) { kb.closePanel(); return; }
+                            KeyGrid.feedback(v);
+                            kb.ime.recordRecentEmoji(emoji);
+                            kb.ime.insert(emoji);
+                        });
+                        r.addView(cell, new LayoutParams(0, -1, 1));
+                    } else {
+                        r.addView(new View(kb.ime), new LayoutParams(0, -1, 1));
+                    }
+                }
+            }
+            TextView allHdr = kb.text("全部表情", 12, theme.muted);
+            allHdr.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+            allHdr.setPadding(kb.dp(8), kb.dp(4), 0, kb.dp(2));
+            list.addView(allHdr, -1, kb.dp(24));
+        }
         for (String line : EMOJI_ROWS) {
             LinearLayout r = row(kb, list, emojiH);
             for (String emoji : line.split(" ")) {
@@ -479,6 +509,7 @@ final class DeckPanels {
                 cell.setOnClickListener(v -> {
                     if (!kb.ime.toolsAllowed()) { kb.closePanel(); return; }
                     KeyGrid.feedback(v);
+                    kb.ime.recordRecentEmoji(emoji);
                     kb.ime.insert(emoji);
                 });
                 r.addView(cell, new LayoutParams(0, -1, 1));
