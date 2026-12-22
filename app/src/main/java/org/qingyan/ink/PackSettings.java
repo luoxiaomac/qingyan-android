@@ -6,6 +6,7 @@ import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.net.Uri;
 import android.text.InputType;
+import android.view.Gravity;
 import android.view.View;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
@@ -14,17 +15,19 @@ import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
-/** Owns the Dictionary, Grammar, and 4M Neural pack management page in MainActivity. */
+/** Dictionary, grammar model, and 4M neural reranker management UI for MainActivity. */
 final class PackSettings {
     private static volatile boolean neuralBusy;
     private final MainActivity ui;
     private final Starter starter;
-    private boolean storeBusy, showResult;
-    private TextView status, openPack, resetPack, resetModel, neuralAction;
+    private TextView status, mirrorBtn, quickAllBtn, openPack, neuralImportBtn;
+    private TextView dictBadge, neuralBadge, gramBadge;
+    private TextView dictBtn, neuralBtn, gramBtn;
     private TextView download, cancel, transfer, customLink;
     private EditText address, hash;
     private ProgressBar progress;
-    private LinearLayout presets, removals;
+    private boolean storeBusy, showResult;
+    private boolean hasExternal, hasGrammar;
 
     PackSettings(MainActivity ui, Starter starter) {
         this.ui = ui;
@@ -35,19 +38,58 @@ final class PackSettings {
         return Cloud.prefs(ui).getBoolean("neural", false) ? summary + "  /  4M" : summary;
     }
 
-    private String neuralLabel() {
-        return Cloud.prefs(ui).getBoolean("neural", false) ? "移除 4M 模型" : "导入 4M 模型";
-    }
+    private void refreshRowStates() {
+        boolean hasNeural = Cloud.prefs(ui).getBoolean("neural", false);
+        boolean busy = storeBusy || neuralBusy || DictionaryStore.downloading();
 
-    void refreshNeuralLabel() {
-        if (neuralAction != null) {
-            neuralAction.setText(neuralLabel());
-            neuralAction.setEnabled(!storeBusy && !neuralBusy && !DictionaryStore.downloading());
+        if (dictBadge != null) {
+            dictBadge.setText(hasExternal ? "已启用大词典" : "当前为内置 8.1 万词");
+            dictBadge.setTextColor(hasExternal ? ui.accentColor : ui.subtleColor);
+            dictBtn.setText(hasExternal ? "恢复内置" : "下载");
+            dictBtn.setEnabled(!busy);
+            dictBtn.setAlpha(busy ? .45f : 1f);
+        }
+        if (neuralBadge != null) {
+            neuralBadge.setText(hasNeural ? "已启用" : "未安装");
+            neuralBadge.setTextColor(hasNeural ? ui.accentColor : ui.subtleColor);
+            neuralBtn.setText(hasNeural ? "移除" : "下载");
+            neuralBtn.setEnabled(!busy);
+            neuralBtn.setAlpha(busy ? .45f : 1f);
+        }
+        if (gramBadge != null) {
+            gramBadge.setText(hasGrammar ? "已启用" : "未安装");
+            gramBadge.setTextColor(hasGrammar ? ui.accentColor : ui.subtleColor);
+            gramBtn.setText(hasGrammar ? "移除" : "下载");
+            gramBtn.setEnabled(!busy);
+            gramBtn.setAlpha(busy ? .45f : 1f);
+        }
+        if (quickAllBtn != null) {
+            boolean allDone = hasExternal && hasNeural && hasGrammar;
+            quickAllBtn.setText(allDone ? "大词典 · 4M · 万象已全部满血启用" : "一键补齐缺少的增强包");
+            quickAllBtn.setEnabled(!busy && !allDone);
+            quickAllBtn.setAlpha((!busy && !allDone) ? 1f : .5f);
+        }
+        if (mirrorBtn != null) {
+            mirrorBtn.setText("下载线路：" + PackSources.MIRROR_LABELS[PackSources.mirror(ui)] + "  ▾");
+            mirrorBtn.setEnabled(!busy);
+            mirrorBtn.setAlpha(busy ? .5f : 1f);
+        }
+        if (openPack != null) {
+            openPack.setEnabled(!busy);
+            openPack.setAlpha(busy ? .5f : 1f);
+        }
+        if (neuralImportBtn != null) {
+            neuralImportBtn.setEnabled(!busy);
+            neuralImportBtn.setAlpha(busy ? .5f : 1f);
         }
     }
 
+    void refreshNeuralLabel() {
+        refreshRowStates();
+    }
+
     void refreshNeuralState() {
-        refreshNeuralLabel();
+        refreshRowStates();
         if (!storeBusy && !DictionaryStore.downloading() && status != null)
             status.setText(packTitle(DictionaryStore.current()));
     }
@@ -58,17 +100,17 @@ final class PackSettings {
             return;
         }
         neuralBusy = true;
-        if (neuralAction != null) neuralAction.setEnabled(false);
+        refreshRowStates();
         new Thread(() -> {
             boolean ok = Neural.change(ui.getApplicationContext(), uri);
             ui.runOnUiThread(() -> {
                 neuralBusy = false;
                 if (ui.isDestroyed()) return;
-                refreshNeuralLabel();
+                refreshRowStates();
                 if (ok && !storeBusy && !DictionaryStore.downloading() && status != null)
                     status.setText(packTitle(DictionaryStore.current()));
-                Toast.makeText(ui, ok ? (uri == null ? "已移除" : "4M 模型已启用")
-                        : "请确认文件可读且版本匹配，或从「神经重排」手动导入", Toast.LENGTH_LONG).show();
+                Toast.makeText(ui, ok ? (uri == null ? "已移除 4M 模型" : "4M 模型已启用")
+                        : "请确认文件可读且版本匹配", Toast.LENGTH_LONG).show();
             });
         }, "optional-model").start();
     }
@@ -81,42 +123,41 @@ final class PackSettings {
 
     void onStatus(String text, boolean busy, boolean external, boolean grammar) {
         storeBusy = busy;
+        hasExternal = external;
+        hasGrammar = grammar;
         boolean fetching = DictionaryStore.downloading();
         if (fetching) showResult = true;
         else if (busy) showResult = false;
-        if (neuralAction != null) {
-            neuralAction.setText(neuralLabel());
-            neuralAction.setEnabled(!busy && !neuralBusy);
-        }
-        String summary = fetching || showResult ? DictionaryStore.current() : text;
-        status.setText(packTitle(summary));
-        transfer.setVisibility(showResult ? View.VISIBLE : View.GONE);
-        transfer.setText(text);
-        download.setVisibility(!fetching && customLink.isSelected() ? View.VISIBLE : View.GONE);
-        download.setEnabled(!busy);
-        download.setAlpha(busy ? .45f : 1f);
-        address.setEnabled(!busy);
-        hash.setEnabled(!busy);
 
-        customLink.setVisibility(fetching ? View.GONE : View.VISIBLE);
-        address.setVisibility(!fetching && customLink.isSelected() ? View.VISIBLE : View.GONE);
-        hash.setVisibility(address.getVisibility());
-        for (int i = 0; i < presets.getChildCount(); i++) presets.getChildAt(i).setEnabled(!busy);
-        cancel.setVisibility(fetching ? View.VISIBLE : View.GONE);
-        cancel.setEnabled(DictionaryStore.cancellable());
-        progress.setVisibility(fetching ? View.VISIBLE : View.GONE);
-        progress.setIndeterminate(DictionaryStore.percent() < 0);
-        progress.setProgress(DictionaryStore.percent());
-        openPack.setEnabled(!busy);
-        openPack.setAlpha(busy ? .5f : 1f);
-        removals.setVisibility(grammar || external ? View.VISIBLE : View.GONE);
-        removals.getChildAt(1).setVisibility(grammar && external ? View.VISIBLE : View.GONE);
-        resetModel.setVisibility(grammar ? View.VISIBLE : View.GONE);
-        resetPack.setVisibility(external ? View.VISIBLE : View.GONE);
-        resetModel.setEnabled(!busy && grammar);
-        resetModel.setAlpha(resetModel.isEnabled() ? 1f : .45f);
-        resetPack.setEnabled(!busy && external);
-        resetPack.setAlpha(resetPack.isEnabled() ? 1f : .45f);
+        String summary = fetching || showResult ? DictionaryStore.current() : text;
+        if (status != null) status.setText(packTitle(summary));
+        refreshRowStates();
+
+        if (transfer != null) {
+            transfer.setVisibility(showResult ? View.VISIBLE : View.GONE);
+            transfer.setText(text);
+        }
+        if (download != null) {
+            download.setVisibility(!fetching && customLink.isSelected() ? View.VISIBLE : View.GONE);
+            download.setEnabled(!busy);
+            download.setAlpha(busy ? .45f : 1f);
+        }
+        if (address != null) {
+            address.setEnabled(!busy);
+            hash.setEnabled(!busy);
+            customLink.setVisibility(fetching ? View.GONE : View.VISIBLE);
+            address.setVisibility(!fetching && customLink.isSelected() ? View.VISIBLE : View.GONE);
+            hash.setVisibility(address.getVisibility());
+        }
+        if (cancel != null) {
+            cancel.setVisibility(fetching ? View.VISIBLE : View.GONE);
+            cancel.setEnabled(DictionaryStore.cancellable());
+        }
+        if (progress != null) {
+            progress.setVisibility(fetching ? View.VISIBLE : View.GONE);
+            progress.setIndeterminate(DictionaryStore.percent() < 0);
+            progress.setProgress(DictionaryStore.percent());
+        }
     }
 
     private void confirmRemoval(String title, Runnable remove) {
@@ -124,41 +165,114 @@ final class PackSettings {
                 .setNegativeButton("取消", null).setPositiveButton("移除", (d, i) -> remove.run()).create());
     }
 
+    private void downloadPreset(PackSources preset) {
+        int m = PackSources.mirror(ui);
+        if (preset.urls.length > 1) {
+            String[] opts = new String[preset.urls.length];
+            for (int i = 0; i < preset.urls.length; i++) {
+                String host = Uri.parse(preset.urls[i]).getHost();
+                opts[i] = preset.sourceNames[i] + "  (" + host + ")" + (i == Math.min(m, preset.urls.length - 1) ? "  ✓" : "");
+            }
+            ui.showDialog(DialogStyle.menu(ui, "选择下载源 · " + preset.label, opts, which -> {
+                try { DictionaryStore.download(ui, new PackDownload(preset.urls[which], preset.sha256)); }
+                catch (PackDownload.Failure err) { Toast.makeText(ui, err.getMessage(), Toast.LENGTH_LONG).show(); }
+            }));
+        } else {
+            try { DictionaryStore.download(ui, new PackDownload(preset.urlForMirror(m), preset.sha256)); }
+            catch (PackDownload.Failure err) { Toast.makeText(ui, err.getMessage(), Toast.LENGTH_LONG).show(); }
+        }
+    }
+
+    private TextView[] addPackRow(LinearLayout parent, PackSources preset, Runnable onAction) {
+        LinearLayout row = new LinearLayout(ui);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, ui.dp(10), 0, ui.dp(10));
+
+        LinearLayout info = new LinearLayout(ui);
+        info.setOrientation(LinearLayout.VERTICAL);
+        info.addView(ui.label(preset.label, 14, ui.textColor, true));
+        info.addView(ui.label(preset.desc, 12, ui.subtleColor, false));
+        TextView badge = ui.label("", 12, ui.subtleColor, true);
+        badge.setPadding(0, ui.dp(2), 0, 0);
+        info.addView(badge);
+        row.addView(info, new LinearLayout.LayoutParams(0, -2, 1));
+
+        TextView btn = ui.action("下载", false, v -> onAction.run());
+        btn.setTextSize(13);
+        btn.setPadding(ui.dp(14), 0, ui.dp(14), 0);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-2, ui.dp(38));
+        blp.leftMargin = ui.dp(10);
+        row.addView(btn, blp);
+
+        parent.addView(row);
+        return new TextView[]{ badge, btn };
+    }
+
     void build(LinearLayout root) {
-        LinearLayout body = ui.card(root, "当前使用");
-        status = ui.label("", 15, ui.textColor, true);
-        status.setPadding(ui.dp(2), ui.dp(6), 0, ui.dp(8));
+        LinearLayout body = ui.card(root, "离线增强包（一键满血）");
+        status = ui.label("", 14, ui.textColor, true);
+        status.setPadding(ui.dp(2), ui.dp(4), 0, ui.dp(8));
         body.addView(status);
-        body.addView(ui.label("可同时选择 .qyd 词典和 .gram 模型。", 13, ui.subtleColor, false));
-        LinearLayout packs = new LinearLayout(ui);
-        removals = packs;
-        packs.setPadding(0, ui.dp(14), 0, 0);
-        openPack = ui.action("导入词典或模型", true, v -> {
+
+        mirrorBtn = ui.action("", false, v -> {
+            int cur = PackSources.mirror(ui);
+            String[] opts = new String[PackSources.MIRROR_LABELS.length];
+            for (int i = 0; i < opts.length; i++)
+                opts[i] = PackSources.MIRROR_LABELS[i] + (i == cur ? "  ✓" : "");
+            ui.showDialog(DialogStyle.menu(ui, "默认下载线路", opts, which -> {
+                PackSources.setMirror(ui, which);
+                refreshRowStates();
+            }));
+        });
+        mirrorBtn.setTextSize(13);
+        body.addView(mirrorBtn, -1, ui.dp(44));
+
+        quickAllBtn = ui.action("一键补齐缺少的增强包", true, v -> starter.choose(ui));
+        LinearLayout.LayoutParams qlp = new LinearLayout.LayoutParams(-1, ui.dp(48));
+        qlp.topMargin = ui.dp(10);
+        body.addView(quickAllBtn, qlp);
+
+        transfer = ui.label("", 13, ui.accentColor, true);
+        transfer.setPadding(0, ui.dp(8), 0, 0);
+        body.addView(transfer);
+        progress = new ProgressBar(ui, null, android.R.attr.progressBarStyleHorizontal);
+        body.addView(progress, -1, ui.dp(20));
+        cancel = ui.action("取消下载", false, v -> DictionaryStore.cancel());
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-1, ui.dp(44));
+        clp.topMargin = ui.dp(6);
+        body.addView(cancel, clp);
+
+        TextView[] d = addPackRow(body, PackSources.DICT, () -> {
+            if (hasExternal) confirmRemoval("恢复内置词典？", () -> DictionaryStore.change(ui, null, DictionaryStore.LEXICON));
+            else downloadPreset(PackSources.DICT);
+        });
+        dictBadge = d[0]; dictBtn = d[1];
+
+        TextView[] n = addPackRow(body, PackSources.NEURAL, () -> {
+            if (Cloud.prefs(ui).getBoolean("neural", false)) confirmRemoval("移除 4M 模型？", () -> changeNeural(null));
+            else downloadPreset(PackSources.NEURAL);
+        });
+        neuralBadge = n[0]; neuralBtn = n[1];
+
+        TextView[] g = addPackRow(body, PackSources.GRAMMAR, () -> {
+            if (hasGrammar) confirmRemoval("移除语法模型？", () -> DictionaryStore.change(ui, null, DictionaryStore.GRAMMAR));
+            else downloadPreset(PackSources.GRAMMAR);
+        });
+        gramBadge = g[0]; gramBtn = g[1];
+
+        LinearLayout local = ui.card(root, "本地导入与自定义链接");
+        local.addView(ui.label("也可从手机本地选择 .qyd / .gram / .safetensors 文件，或粘贴任意 HTTPS 直链。", 13, ui.subtleColor, false));
+        LinearLayout row = new LinearLayout(ui);
+        row.setPadding(0, ui.dp(12), 0, ui.dp(10));
+        openPack = ui.action("导入词典 / 语法", false, v -> {
             Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                     .setType("*/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true).putExtra(Intent.EXTRA_LOCAL_ONLY, true);
             try { ui.startActivityForResult(pick, MainActivity.PICK_PACK); }
             catch (ActivityNotFoundException e) { status.setText("找不到系统文件选择器"); }
         });
-        body.addView(new View(ui), 1, ui.dp(12));
-        body.addView(openPack, -1, ui.dp(48));
-        resetPack = ui.action("恢复内置词典", false,
-                v -> confirmRemoval("恢复内置词典？", () -> DictionaryStore.change(ui, null, DictionaryStore.LEXICON)));
-        resetModel = ui.action("移除语法模型", false,
-                v -> confirmRemoval("移除语法模型？", () -> DictionaryStore.change(ui, null, DictionaryStore.GRAMMAR)));
-        packs.addView(resetPack, new LinearLayout.LayoutParams(0, ui.dp(48), 1));
-        packs.addView(new View(ui), ui.dp(10), 1);
-        packs.addView(resetModel, new LinearLayout.LayoutParams(0, ui.dp(48), 1));
-        body.addView(packs);
-
-        addDownloads(root);
-
-        LinearLayout extra = ui.card(root, "神经重排");
-        extra.addView(ui.label("用 4M 模型辅助选字，全程离线。", 13, ui.subtleColor, false));
-        neuralAction = ui.action(neuralLabel(), false, v -> {
-            if (Cloud.prefs(ui).getBoolean("neural", false)) {
-                confirmRemoval("移除 4M 模型？", () -> changeNeural(null));
-                return;
-            }
+        openPack.setTextSize(13);
+        neuralImportBtn = ui.action("导入 4M 模型", false, v -> {
             try {
                 ui.startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
                         .addCategory(Intent.CATEGORY_OPENABLE)
@@ -167,35 +281,14 @@ final class PackSettings {
                 status.setText("找不到系统文件选择器");
             }
         });
-        extra.addView(new View(ui), 1, ui.dp(12));
-        extra.addView(neuralAction, -1, ui.dp(48));
-    }
+        neuralImportBtn.setTextSize(13);
+        row.addView(openPack, new LinearLayout.LayoutParams(0, ui.dp(46), 1));
+        row.addView(new View(ui), ui.dp(10), 1);
+        row.addView(neuralImportBtn, new LinearLayout.LayoutParams(0, ui.dp(46), 1));
+        local.addView(row);
 
-    private void addDownloads(LinearLayout body) {
-        LinearLayout box = ui.card(body, "在线下载");
         address = ui.field(".qyd / .gram / .safetensors 的 HTTPS 直链", InputType.TYPE_TEXT_VARIATION_URI);
         hash = ui.field("SHA-256 校验值（可选）", InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
-        presets = new LinearLayout(ui);
-        presets.setOrientation(LinearLayout.VERTICAL);
-        int sources = 0;
-        for (PackSources source : PackSources.PRESETS) if (!source.url.isEmpty()) {
-            sources++;
-            TextView preset = ui.action(source.label, false, v ->
-                    ui.showDialog(new AlertDialog.Builder(ui).setTitle("下载并启用？")
-                            .setMessage(source.label + "\n" + Uri.parse(source.url).getHost() + "\n将替换当前同类文件。")
-                            .setNegativeButton("取消", null).setPositiveButton("下载", (d, i) -> {
-                                try { DictionaryStore.download(ui, new PackDownload(source.url, source.sha256)); }
-                                catch (PackDownload.Failure error) {
-                                    Toast.makeText(ui, error.getMessage(), Toast.LENGTH_LONG).show();
-                                }
-                            }).create()));
-            preset.setTextSize(14);
-            presets.addView(preset, -1, ui.dp(48));
-            presets.addView(new View(ui), 1, ui.dp(6));
-        }
-        if (sources > 1 && PackSources.hasDictionary())
-            presets.addView(ui.action("补齐缺少的包", false, v -> starter.choose(ui)), -1, ui.dp(48));
-        box.addView(presets);
         customLink = ui.action("自定义下载链接  ﹀", false, v -> {
             boolean show = !v.isSelected();
             v.setSelected(show);
@@ -204,24 +297,18 @@ final class PackSettings {
             hash.setVisibility(address.getVisibility());
             download.setVisibility(address.getVisibility());
         });
-        box.addView(customLink, -1, ui.dp(46));
+        local.addView(customLink, -1, ui.dp(44));
         LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(-1, ui.dp(48));
         dlp.topMargin = ui.dp(8);
-        box.addView(address, dlp);
+        local.addView(address, dlp);
         LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(-1, ui.dp(48));
         hlp.topMargin = ui.dp(8);
-        box.addView(hash, hlp);
-        transfer = ui.label("", 14, ui.accentColor, true);
-        transfer.setPadding(0, ui.dp(6), 0, 0);
-        box.addView(transfer);
-        progress = new ProgressBar(ui, null, android.R.attr.progressBarStyleHorizontal);
-        box.addView(progress, -1, ui.dp(24));
-        box.addView(new View(ui), 1, ui.dp(10));
+        local.addView(hash, hlp);
         download = ui.action("下载并启用", true, v -> {
             try {
                 PackDownload job = new PackDownload(address.getText().toString(), hash.getText().toString());
                 ui.getSystemService(InputMethodManager.class).hideSoftInputFromWindow(v.getWindowToken(), 0);
-                body.requestFocus();
+                local.requestFocus();
                 DictionaryStore.download(ui, job);
             } catch (PackDownload.Failure problem) {
                 EditText input = problem.getMessage().startsWith("SHA") ? hash : address;
@@ -229,8 +316,9 @@ final class PackSettings {
                 input.setError(problem.getMessage());
             }
         });
-        cancel = ui.action("取消下载", false, v -> DictionaryStore.cancel());
-        box.addView(download, -1, ui.dp(48));
-        box.addView(cancel, -1, ui.dp(48));
+        LinearLayout.LayoutParams btnLp = new LinearLayout.LayoutParams(-1, ui.dp(48));
+        btnLp.topMargin = ui.dp(8);
+        local.addView(download, btnLp);
+        refreshRowStates();
     }
 }

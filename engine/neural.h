@@ -218,6 +218,15 @@ public:
         if(count<2 || count>8 || seqLen<1 || seqLen>48 || prefixLen<0 || prefixLen>4) return 0;
         if(prefixLen && (!prefix || !valid(prefix,prefixLen))) return 0;
         if(!tokens || !decScores || !valid(tokens,count*seqLen)) return 0;
+        for(int k=0;k<count;k++) {
+            const int* seq=tokens+k*seqLen;
+            if(seq[0]==0) return 0;
+            bool ended=false;
+            for(int pos=0;pos<seqLen;pos++) {
+                if(seq[pos]==0) ended=true;
+                else if(ended) return 0;
+            }
+        }
         if(maxEvals<2) maxEvals=2;
         if(maxEvals>32) maxEvals=32;
         // Do not spend the entire budget and throw away every score on a
@@ -235,6 +244,7 @@ public:
                         }
                     if(!differs) continue;
                     for(int k=0;k<count;k++) {
+                        if(tokens[k*seqLen+pos]==0) continue;
                         uint64_t key=2;
                         int end=prefixLen+pos;
                         for(int i=end>4?end-4:0;i<end;i++)
@@ -272,9 +282,11 @@ public:
         for(int pos=0;pos<seqLen && ok;pos++) {
             int keys[8][5];
             int kn[8];
-            bool allSame=true, sharedCtx=true;
+            bool allSame=true, sharedCtx=true, anyPad=false;
+            for(int k=0;k<count;k++) if(tokens[k*seqLen+pos]==0) { anyPad=true; allSame=false; sharedCtx=false; }
             for(int k=0;k<count;k++) {
                 const int* seq=tokens+k*seqLen;
+                if(seq[pos]==0) { kn[k]=0; continue; }
                 keys[k][0]=2;
                 int totalPrev=prefixLen+pos;
                 int start=totalPrev>4 ? totalPrev-4 : 0;
@@ -282,7 +294,7 @@ public:
                 for(int j=start;j<totalPrev;j++)
                     keys[k][n++]=j<prefixLen ? prefix[j] : seq[j-prefixLen];
                 kn[k]=n;
-                if(k>0) {
+                if(k>0 && !anyPad) {
                     if(kn[k]!=kn[0] || memcmp(keys[k],keys[0],size_t(kn[0])*sizeof(int))) {
                         allSame=false; sharedCtx=false;
                     } else if(seq[pos]!=tokens[pos]) {
@@ -292,6 +304,7 @@ public:
             }
             if(allSame) continue;
             for(int k=0;k<count;k++) {
+                if(tokens[k*seqLen+pos]==0) continue;
                 int slot=-1;
                 for(int c=0;c<cached;c++) {
                     if(cache[c].n==kn[k] && !memcmp(cache[c].ids,keys[k],size_t(kn[k])*sizeof(int))) {

@@ -106,14 +106,22 @@ final class DictionaryStore {
         notifyStatus();
         // Allow the IME to reload the current pack even during a long transfer.
         new Thread(() -> {
-            File target=staging(app,job.grammar);
+            File stageDir=staging(app,false,false).getParentFile();
             try {
-                if (!target.getParentFile().isDirectory() && !target.getParentFile().mkdirs())
+                if (!stageDir.isDirectory() && !stageDir.mkdirs())
                     throw new IOException();
+                int totalSteps=0;
+                for(PackDownload item=job;item!=null;item=item.next) totalSteps++;
+                int step=0;
+                PackDownload neuralItem=null;
+                PackDownload packHead=null, packTail=null;
                 for(PackDownload item=job;item!=null;item=item.next) {
                     job.checkCancelled();
-                    String label=item.neural?"4M 模型":(item.grammar?"模型":"词典")+(job.next==null?"":item==job?" 1/2":" 2/2");
-                    item.fetch(staging(app,item.grammar),item.neural?Neural.SIZE:LIMIT[item.grammar ? GRAMMAR : LEXICON],(bytes,total) -> {
+                    step++;
+                    String base=item.neural?"4M 模型":(item.grammar?"语法模型":"大词典");
+                    String label=totalSteps>1 ? base+" "+step+"/"+totalSteps : base;
+                    File dest=staging(app,item.grammar,item.neural);
+                    item.fetch(dest,item.neural?Neural.SIZE:LIMIT[item.grammar ? GRAMMAR : LEXICON],(bytes,total) -> {
                         int pct=total>0 ? (int)(100*bytes/total) : -1;
                         String size=android.text.format.Formatter.formatShortFileSize(app,bytes);
                         main.post(() -> {
@@ -123,11 +131,20 @@ final class DictionaryStore {
                             notifyStatus();
                         });
                     });
+                    if(item.neural) neuralItem=item;
+                    else {
+                        if(packHead==null) packHead=packTail=item;
+                        else { packTail.next=item; packTail=item; }
+                    }
                 }
-                if(job.neural) {
-                    job.beginCommit();
-                    if(!Neural.install(app,null,target)) throw new PackDownload.Failure("4M 模型版本不匹配或保存失败");
-                    target.delete();
+                if(packTail!=null) packTail.next=null;
+                if(neuralItem!=null) {
+                    neuralItem.beginCommit();
+                    File nf=staging(app,false,true);
+                    if(!Neural.install(app,null,nf)) throw new PackDownload.Failure("4M 模型版本不匹配或保存失败");
+                    nf.delete();
+                }
+                if(packHead==null) {
                     main.post(()->{
                         download=null;
                         message="4M 模型已启用";
@@ -135,11 +152,12 @@ final class DictionaryStore {
                     });
                     return;
                 }
+                final PackDownload commitJob=packHead;
                 main.post(() -> {
-                    if (!job.cancelled()) progress="正在校验并打开文件…";
+                    if (!job.cancelled()) progress="正在校验并启用文件…";
                     // A recreated IME may still be loading its current dictionary.
-                    if (initializing) afterLoad=() -> run(app,null,-1,false,job);
-                    else run(app,null,-1,false,job);
+                    if (initializing) afterLoad=() -> run(app,null,-1,false,commitJob);
+                    else run(app,null,-1,false,commitJob);
                 });
             } catch (Exception error) {
                 clearStage(app);
@@ -158,12 +176,13 @@ final class DictionaryStore {
         if (download.cancelled()) progress="正在取消…";
         notifyStatus();
     }
-    private static File staging(Context app,boolean grammar) {
-        return new File(app.getNoBackupFilesDir(),grammar?"incoming/model.part":"incoming/pack.part");
+    private static File staging(Context app,boolean grammar,boolean neural) {
+        return new File(app.getNoBackupFilesDir(),neural?"incoming/neural.part":grammar?"incoming/model.part":"incoming/pack.part");
     }
     private static void clearStage(Context app) {
-        staging(app,false).delete();
-        staging(app,true).delete();
+        staging(app,false,false).delete();
+        staging(app,true,false).delete();
+        staging(app,false,true).delete();
     }
     // Only called on the dictionary worker. Publish a usable small session before
     // validating large external files, even if the activity starts before the IME.
@@ -295,7 +314,7 @@ final class DictionaryStore {
                     int kind=item.grammar ? GRAMMAR : LEXICON;
                     int dest=slot(old,kind)==1 ? 2 : 1;
                     if(kind==LEXICON) invalidate(file(root,kind,dest));
-                    Os.rename(staging(app,item.grammar).getPath(),file(root,kind,dest).getPath());
+                    Os.rename(staging(app,item.grammar,false).getPath(),file(root,kind,dest).getPath());
                     state=set(state,kind,dest);
                 }
                 if(files!=null) for(Uri uri:files) state=copy(app,root,uri,old,state);

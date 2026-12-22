@@ -52,38 +52,66 @@ final class Starter {
     void choose(Context context) {
         if(visible==null && DictionaryStore.loaded()) offer(context,null,true);
     }
-    private void offer(Context context,View anchor,boolean manual) {
-        ArrayList<PackDownload> jobs=new ArrayList<>();
-        StringBuilder description=new StringBuilder();
-        boolean[] included={false,false};
-        for(PackSources source:PackSources.PRESETS) {
-            if(source.url.isEmpty()) continue;
-            try {
-                PackDownload job=new PackDownload(source.url,source.sha256);
-                if(job.neural) continue; // Optional and independently installed.
-                int kind=job.grammar?1:0;
-                if(included[kind] || DictionaryStore.selected(kind)) continue;
-                included[kind]=true;
-                jobs.add(job);
-                description.append(source.label).append(" · ").append(java.net.URI.create(source.url.trim()).getHost()).append("\n");
-            } catch(IllegalArgumentException | PackDownload.Failure invalid) {
-                if(manual) android.widget.Toast.makeText(context,"预设地址或校验值无效",0).show();
-                return;
-            }
+
+    private static PackDownload chain(ArrayList<PackSources> list, int mirror) throws PackDownload.Failure {
+        PackDownload head=null, tail=null;
+        for(PackSources s:list) {
+            PackDownload job=new PackDownload(s.urlForMirror(mirror), s.sha256);
+            if(head==null) head=tail=job;
+            else { tail.next=job; tail=job; }
         }
-        if(jobs.isEmpty()) {
-            if(manual) android.widget.Toast.makeText(context,"已安装所有预设包",0).show();
+        return head;
+    }
+
+    private void offer(Context context,View anchor,boolean manual) {
+        int mirror=PackSources.mirror(context);
+        boolean needDict=!DictionaryStore.selected(DictionaryStore.LEXICON);
+        boolean needNeural=!Cloud.prefs(context).getBoolean("neural",false);
+        boolean needGram=!DictionaryStore.selected(DictionaryStore.GRAMMAR);
+
+        ArrayList<PackSources> light=new ArrayList<>();
+        ArrayList<PackSources> full=new ArrayList<>();
+        if(needDict) { light.add(PackSources.DICT); full.add(PackSources.DICT); }
+        if(needNeural) { light.add(PackSources.NEURAL); full.add(PackSources.NEURAL); }
+        if(needGram) full.add(PackSources.GRAMMAR);
+
+        if(full.isEmpty()) {
+            if(manual) android.widget.Toast.makeText(context,"大词典、4M 与万象语法已全部启用",0).show();
             return;
         }
-        PackDownload first=jobs.get(0);
-        if(jobs.size()==2) first.next=jobs.get(1);
-        visible=new AlertDialog.Builder(context).setTitle("下载缺少的输入数据？")
-            .setMessage(description+"\n下载会使用网络流量，校验通过后一起启用。也可以先用内置词典。")
-            .setNegativeButton("稍后",null)
-            .setPositiveButton("全部下载",(d,w) -> DictionaryStore.download(context,first))
-            .setOnDismissListener(d -> { if(visible==d) visible=null; }).create();
+
+        StringBuilder msg=new StringBuilder();
+        msg.append("当前线路：").append(PackSources.MIRROR_LABELS[mirror]).append("\n\n");
+        for(PackSources s:full) {
+            msg.append("• ").append(s.label).append("\n");
+        }
+        msg.append("\n全部采用 SHA-256 校验，通过后自动启用。也可随时在「词典与模型」切换线路或单独下载。");
+
+        AlertDialog.Builder b=new AlertDialog.Builder(context)
+                .setTitle("一键下载离线增强包？")
+                .setMessage(msg.toString())
+                .setNegativeButton("稍后",null)
+                .setOnDismissListener(d -> { if(visible==d) visible=null; });
+
+        if(!light.isEmpty() && needGram) {
+            b.setNeutralButton("轻量增强 (~30MB)", (d,w) -> startBatch(context, light, mirror));
+            b.setPositiveButton("全部满血下载", (d,w) -> startBatch(context, full, mirror));
+        } else {
+            b.setPositiveButton("一键下载", (d,w) -> startBatch(context, full, mirror));
+        }
+
+        visible=b.create();
         show(visible,anchor);
         if(visible!=null && visible.isShowing()) Cloud.prefs(context).edit().putBoolean("offered",true).apply();
         else visible=null;
+    }
+
+    private static void startBatch(Context context, ArrayList<PackSources> list, int mirror) {
+        try {
+            PackDownload first=chain(list, mirror);
+            if(first!=null) DictionaryStore.download(context, first);
+        } catch(PackDownload.Failure | IllegalArgumentException err) {
+            android.widget.Toast.makeText(context, err.getMessage()==null?"预设地址无效":err.getMessage(), 1).show();
+        }
     }
 }

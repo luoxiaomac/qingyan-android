@@ -56,21 +56,32 @@ class SentenceRanker {
                 int capacity=nine?8:6;
                 int[] origIdx=new int[capacity];
                 int[] candScores=new int[capacity];
-                int[] flat=new int[capacity*length];
-                int count=0;
+                int maxLen=length;
                 int limit=Math.min(capacity*2,pairs.length);
+                if(nine) {
+                    for(int i=2;i+1<limit;i+=2) {
+                        int idx=i/2;
+                        if(baseScore-decScores[idx]>margin) continue;
+                        int cl=pairs[i].length();
+                        if(Math.abs(cl-length)<=1 && cl>maxLen && cl<=48 &&
+                                Revision.editable(nine,raw,new String[]{pairs[i],pairs[i+1]})) maxLen=cl;
+                    }
+                }
+                int[] flat=new int[capacity*maxLen];
+                int count=0;
                 for(int i=0;i+1<limit && count<capacity;i+=2) {
                     int idx=i/2;
                     if(idx>0 && baseScore-decScores[idx]>margin) continue;
                     String cand=pairs[i];
-                    if(cand.length()!=length) continue;
+                    int cl=cand.length();
+                    if(cl!=length && (!nine || Math.abs(cl-length)>1 || cl>maxLen)) continue;
                     if(idx>0 && !pairs[i+1].equals(pairs[1]) &&
                             !Revision.editable(nine,raw,new String[]{cand,pairs[i+1]})) continue;
                     boolean ok=true;
-                    for(int j=0;j<length;j++) {
+                    for(int j=0;j<cl;j++) {
                         int tok=ids[cand.charAt(j)];
                         if(tok==0) { ok=false; break; }
-                        flat[count*length+j]=tok;
+                        flat[count*maxLen+j]=tok;
                     }
                     if(!ok) continue;
                     origIdx[count]=i;
@@ -97,7 +108,7 @@ class SentenceRanker {
                         candScores[0]+=length<=4 ? 18 : length<8 ? 3 : 6;
                     }
                     if(reuse && windows==null) windows=ByteBuffer.allocateDirect(WINDOW_BYTES);
-                    int winner=best(weights,preOk?pre:null,flat,candScores,count,length,decoderWeight,
+                    int winner=best(weights,preOk?pre:null,flat,candScores,count,maxLen,decoderWeight,
                             reuse?windows:null);
                     if(winner>0 && winner<count) {
                         int winPos=origIdx[winner];
