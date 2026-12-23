@@ -11,6 +11,8 @@ patterns = (
     "engine/*.cpp", "engine/*.h", "data/*.txt", "data/*.tsv", "data/licenses/*.txt",
     "app/src/main/AndroidManifest.xml", "app/src/main/res/*/*.xml",
     "app/src/main/java/org/qingyan/ink/*.java", "app/src/main/cpp/*.cpp",
+    "app/src/main/java/org/qingyan/offline/*.java", "offline-asr/*.h", "offline-asr/*.cpp",
+    "offline-asr/*.py", "offline-asr/pack/*.cpp", "offline-asr/pack/*.xml", "offline-asr/*.java",
     "tools/*.py", "tests/*.py", "tests/*.cpp", "tests/*.java",
     "tests/device/*.py", "tests/device/*.txt", "tests/device/*/*.java",
     "tests/device/*/*.md", "tests/device/*/*.xml", "tests/device/*/*.sh",
@@ -27,7 +29,7 @@ def manifest():
                    for p in files()).encode()
 
 
-def snapshot():
+def snapshot(with_model=False):
     build = root/"build"
     apk = build/"qingyan-arm64-preview.apk"
     source = build/"qingyan-source.zip"
@@ -49,8 +51,23 @@ def snapshot():
         for path in files():
             bundle.write(root/path, "qingyan-android/"+path.as_posix())
         bundle.writestr("qingyan-android/SOURCE.sha256", expected)
+    artifacts = [apk, source]
+    if with_model:
+        model = build/"qingyan-offline-preview.apk"
+        with ZipFile(model) as package:
+            if "classes.dex" in package.namelist() or "assets/model.int8.onnx" not in package.namelist():
+                raise SystemExit("Expected a data-only speech model APK")
+            import voice
+            for name,_,digest in voice.groups["sense"]:
+                with package.open("assets/"+name) as src:
+                    import hashlib
+                    if hashlib.file_digest(src,"sha256").hexdigest()!=digest:
+                        raise SystemExit("Speech data mismatch: "+name)
+            if package.read("assets/legal/SOURCE.sha256") != expected:
+                raise SystemExit("Offline source snapshot mismatch")
+        artifacts.append(model)
     (build/"SHA256SUMS").write_text("".join(
-        f"{sha256(path.read_bytes()).hexdigest()}  {path.name}\n" for path in (apk, source)))
+        f"{sha256(path.read_bytes()).hexdigest()}  {path.name}\n" for path in artifacts))
     print("Matched", len(files()), "source files")
 
 

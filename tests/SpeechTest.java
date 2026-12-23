@@ -29,6 +29,26 @@ public class SpeechTest {
         assert Arrays.equals(audio.toByteArray(),source);
     }
     public static void main(String[] args) throws Exception {
+        assert ErrorText.account(402,"").equals(ErrorText.DEBT);
+        assert ErrorText.account(403,"FailedOperation.ServiceIsolate").equals(ErrorText.DEBT);
+        assert ErrorText.account(429,"insufficient_quota").equals(ErrorText.QUOTA);
+        assert ErrorText.account(403,"Insufficient Balance").equals(ErrorText.DEBT);
+        assert ErrorText.account(401,"invalid api key")==null;
+        assert ErrorText.account(429,"rate_limit_exceeded")==null;
+        for(boolean debtFirst:new boolean[]{true,false}) {
+            CompletableFuture<String> live=new CompletableFuture<>(), second=new CompletableFuture<>();
+            SpeechRace r=new SpeechRace(live,second);
+            if(!debtFirst) second.completeExceptionally(new IOException());
+            live.completeExceptionally(ErrorText.tencent(4005,"private"));
+            if(debtFirst) second.completeExceptionally(new IOException());
+            try { r.await();throw new AssertionError(); }
+            catch(ExecutionException e) { assert ErrorText.hint(e).equals("腾讯云 · "+ErrorText.DEBT); }
+        }
+        CompletableFuture<String> ok=new CompletableFuture<>(), debt=new CompletableFuture<>();
+        SpeechRace fallback=new SpeechRace(debt,ok);
+        debt.completeExceptionally(ErrorText.tencent(4005,""));
+        ok.complete("成功");
+        assert fallback.await().equals("成功");
         for(int delay:new int[]{0,120,200,320,500})
             for(int bytes:new int[]{640,3840,3850,15998,16000,1920000}) framing(bytes,delay*32);
         for(boolean flip:new boolean[]{true,false}) {

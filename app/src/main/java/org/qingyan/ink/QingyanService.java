@@ -224,7 +224,7 @@ public final class QingyanService extends InputMethodService {
     }
     boolean canSpeak() {
         return showing && !privateField && !restricted && draft==null && job==null &&
-                !speech.active() && !hasPending() && prefs.contains("voiceSecret");
+                !speech.active() && !hasPending() && OfflineVoice.configured(prefs);
     }
     boolean toolsAllowed() { return !privateField && layoutAllowed(); }
     boolean layoutAllowed() {
@@ -495,9 +495,10 @@ public final class QingyanService extends InputMethodService {
         if("oneHand".equals(k) && board!=null) board.applyOneHand(oneHandMode());
         if("splitFold".equals(k) && board!=null) rebuild();
         if("keySound".equals(k) && keySound!=null) keySound.configure(p.getInt("keySound",0));
-        if("secret".equals(k) || "voiceSecret".equals(k)) {
+        if("secret".equals(k) || "voiceSecret".equals(k) || OfflineVoice.KEY.equals(k)) {
             if(this.draft!=null) pending.clear();
             stopTools();
+            speech.releaseIdleModel();
             clipState.onSettingsChanged();
             clipState.track(showing,privateField);
             update();
@@ -511,10 +512,18 @@ public final class QingyanService extends InputMethodService {
             rebuild();
         }
     }
+    private final Runnable warmOfflineOnShow = () -> {
+        if(showing && toolsAllowed() && !restricted && OfflineVoice.enabled(prefs)
+                && checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)==0)
+            speech.prepareOfflinePanel();
+    };
     @Override public void onStartInputView(EditorInfo info,boolean restarting) {
         super.onStartInputView(info,restarting);
         lastScreenWidthDp = getResources().getConfiguration().screenWidthDp;
         showing=true;
+        ui.removeCallbacks(warmOfflineOnShow);
+        if(!privateField && !restricted && OfflineVoice.enabled(prefs))
+            ui.postDelayed(warmOfflineOnShow,500);
         warmContext();
         clipState.track(showing,privateField);
         if(PackSources.hasDictionary() && board!=null && !privateField && !prefs.getBoolean("offered",false)) board.post(() -> {
@@ -549,6 +558,7 @@ public final class QingyanService extends InputMethodService {
     int symbolSwipe() { return prefs.getInt("symbolSwipe",0); }
 
     private void hideTools() {
+        ui.removeCallbacks(warmOfflineOnShow);
         endDelete(false);
         deleteDrag.forget();
         boundary();
@@ -604,7 +614,7 @@ public final class QingyanService extends InputMethodService {
     private int language;
     void refreshTools() {
         if(board!=null) board.tools(!privateField && !restricted,clipState.otp(),draft,language,job!=null,speech.active(),
-                prefs.contains("voiceSecret"),symbols);
+                OfflineVoice.configured(prefs),symbols);
     }
     void stopTools() {
         ui.removeCallbacks(delayedTranslation);
@@ -661,7 +671,7 @@ public final class QingyanService extends InputMethodService {
     }
 
     interface Work { String run(Cloud.Job task) throws Exception; }
-    void sendCloud(Work work,Runnable onFailure,java.util.function.Consumer<String> success) {
+    void sendCloud(Work work,java.util.function.Consumer<String> onFailure,java.util.function.Consumer<String> success) {
         Cloud.Job task=new Cloud.Job();
         job=task;
         refreshTools();
@@ -681,7 +691,7 @@ public final class QingyanService extends InputMethodService {
                     if(job!=task) return;
                     job=null;
                     render();
-                    if(onFailure!=null) { onFailure.run(); return; }
+                    if(onFailure!=null) { onFailure.accept(e instanceof Cloud.Status ? ((Cloud.Status)e).hint : null); return; }
                     notice(e instanceof Cloud.Status ? e.getMessage() : "请求失败，请检查网络、接口、模型和密钥");
                 });
             }
@@ -933,7 +943,6 @@ public final class QingyanService extends InputMethodService {
     boolean editableSpeech(){ return speech.editable(); }
     boolean waitingVoice(){ return speech.waiting(); }
     boolean cancellingVoice(){ return speech.cancelling(); }
-    boolean handsFreeSpeech(){ return speech.handsFree(); }
     void releaseSpaceSpeech(boolean cancel){ speech.releaseSpace(cancel); }
     boolean activeSpaceSpeech(){ return speech.activeSpace(); }
     int[] voiceLanguages() { return speech.languages(prefs); }
@@ -949,7 +958,10 @@ public final class QingyanService extends InputMethodService {
     }
     void editSpeech(String insert) { speech.editSpeech(insert); }
     void cancelVoice(){ stopTools(); render(); }
-    void prepareSpace() { speech.prepareSpace(prefs.getBoolean("spacePreRoll",true)); }
+    void prepareOfflinePanel() {
+        if(toolsAllowed() && OfflineVoice.enabled(prefs)) speech.prepareOfflinePanel();
+    }
+    void prepareSpace() { speech.prepareSpace(prefs.getBoolean("spacePreRoll",true), OfflineVoice.enabled(prefs)); }
     void discardWarm() { speech.discardWarm(); }
     boolean beginSpaceSpeech() { return speech.beginSpaceSpeech(prefs); }
     void voice(boolean down,boolean cancel) { speech.voice(prefs,down,cancel,false); }
@@ -1087,6 +1099,7 @@ public final class QingyanService extends InputMethodService {
                 (type==InputType.TYPE_CLASS_NUMBER && variant==InputType.TYPE_NUMBER_VARIATION_PASSWORD)
                 || (info.imeOptions & EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING)!=0;
         clipState.track(showing,privateField);
+        if(privateField || restricted) speech.releaseIdleModel();
         if(!sameField) domainDismissed=false;
         emailField = textType && (
                 variant == InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
@@ -1166,6 +1179,13 @@ public final class QingyanService extends InputMethodService {
         if (!acknowledgedDelete && pending.length() > 0 && (oldStart != start || oldEnd != end)) reset();
         if(oldStart!=start || oldEnd!=end) warmContext();
         syncSelectionTools();
+    }
+
+    @Override public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        ui.removeCallbacks(warmOfflineOnShow);
+        if(level>=android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)
+            speech.releaseIdleModel();
     }
 
     @Override public void onWindowHidden() {

@@ -8,6 +8,19 @@ import java.util.regex.Pattern;
 final class Hotwords {
     private static final Pattern VALID=Pattern.compile("[\\p{L}0-9 ._-]{1,10}");
 
+    // Offline hints never share storage or fallback with the cloud provider.
+    static String offline(String input) {
+        LinkedHashSet<String> words=new LinkedHashSet<>();
+        for(String item:input.split("[,，、\r\n]+")) {
+            String w=item.trim();
+            if(w.isEmpty() || w.equals("轻言输入法"))continue;
+            if(!w.matches("[一-鿿]{3,10}") || (words.size()>=20 && !words.contains(w)))
+                throw new IllegalArgumentException("最多 20 个词，每个 3–10 个汉字");
+            words.add(w);
+        }
+        return String.join(",",words);
+    }
+
     static String normalize(String input,boolean strict) {
         LinkedHashSet<String> words=new LinkedHashSet<>();
         for(String part:input.split("[,，\\r\\n]+")) {

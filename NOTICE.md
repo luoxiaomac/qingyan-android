@@ -16,6 +16,12 @@ Android 框架、字体和系统输入服务由设备提供。构建使用 JDK�
 
 句内模型适配器按公开的 [Octagram 文件格式](https://github.com/lotem/librime-octagram/tree/57d18b9f58e5284bd891d559f6bdd16cf60341e9/src)独立实现，采用轻言自有的搜索和计分规则。外部模型示例为 amzxyz 的[万象 LTS](https://github.com/amzxyz/rime-wanxiang-data/releases/tag/LTS)，可查阅[作者授权答复](https://github.com/amzxyz/rime-wanxiang/discussions/1318)和 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。应用预设了万象简体 LTS 的上游下载地址及 SHA-256 校验值，用户主动确认下载后才获取文件。模型本体未随 APK 或源码包分发。轻言大词典是可选下载项，预设地址和校验值见 [PackSources.java](app/src/main/java/org/qingyan/ink/PackSources.java)，数据声明见 [随附许可](https://github.com/luoxiaomac/qingyan-android/releases/download/v0.26.0-preview/qingyan-large-v4-NOTICES.txt)。另行托管或分发时请核对所选版本的数据许可、署名与分发要求。
 
-翻译及语音通道使用 Android 平台和 Java 标准接口独立实现，按服务商的 API 协议通信。未捆绑第三方客户端、模型、密钥或来自旧项目的源码。服务由使用者自行选择和授权。
+翻译及语音通道使用 Android 平台和 Java 标准接口独立实现，按服务商的 API 协议通信。未捆绑云端服务密钥或旧项目源码。服务由使用者自行选择和授权。
 
 可选 [msime/pinyin-ime-reranker-4M](https://huggingface.co/msime/pinyin-ime-reranker-4M/tree/9b1234ccf92e1033ce4b77af0b96e04cfbbd53e7) 可由用户主动下载或导入。模型接口仅实现针对固定文件布局的本地计算。仓库未附带神经模型权重、词表或推理运行库。使用者导入的权重及其元数据、语料署名按文件原许可处理。导入时保留原文件，不改变其授权。对照测试中使用的外部文件不作为项目发布内容。
+
+## 离线语音
+
+主程序包含 Microsoft [ONNX Runtime Android 1.25.1](https://github.com/microsoft/onnxruntime/tree/v1.25.1) 的 ARM64 运行库。MIT 许可及第三方声明随主包放在 assets/legal/voice/。主包编译时使用下述词表生成本地词典索引。
+
+可选扩展保留 [SenseVoiceSmall](https://huggingface.co/FunAudioLLM/SenseVoiceSmall) 模型名及来源。作者为 Alibaba Group / FunAudioLLM。采用 [csukuangfj 的 INT8 ONNX 导出及词表](https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/tree/2365baeacb507f821a0c8120fcee3d484dba7a07)，权重未经轻言修改。适用 [FunASR Model Open Source License Agreement v1.1](https://github.com/modelscope/FunASR/blob/main/MODEL_LICENSE)，两包均附 FunASR.txt。扩展另含从内置词典构建的读音表，许可见 assets/legal/dictionary/。上述独立材料不受轻言原创代码排除条款约束。

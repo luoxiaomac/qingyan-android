@@ -49,7 +49,8 @@ public final class Microphone extends Activity {
     static final class Clip {
         SpeechText.Pauses pauses;
         volatile boolean released, cancelled;
-        boolean fromSpace,ready,cancelHint,handsFree;
+        boolean fromSpace,ready,cancelHint,offline;
+        java.util.function.Consumer<byte[]> localFrames;
         volatile LiveSpeech live;
         int language;
         final Dictation edits=new Dictation();
@@ -186,7 +187,7 @@ public final class Microphone extends Activity {
                     if(released) {
                         if(releaseTailEnd==0) {
                             // Tail padding prevents cutting off the final syllable when the thumb lifts early.
-                            int tailMs=(fromSpace && !handsFree) ? 180 : 100;
+                            int tailMs=fromSpace ? 180 : 100;
                             releaseTailEnd=now+tailMs;
                         } else if(now>=releaseTailEnd) {
                             break;
@@ -207,8 +208,10 @@ public final class Microphone extends Activity {
                     if(route!=null && route.getType()==AudioDeviceInfo.TYPE_BLUETOOTH_SCO)
                         throw new RouteError();
                     if(n<=0 || inCall(manager)) throw new IOException();
+                    if(offline) n=Math.min(n,OfflineStream.LIMIT-bytes.size());
                     highPass(block,n);
                     bytes.write(block,0,n);
+                    if(offline && !cancelled) bytes.drain(localFrames,false);
                     if(live!=null && !cancelled) bytes.drain(live::feed,false);
                     if(bytes.size()>=nextMeter && !released) {
                         nextMeter=bytes.size()+2560;
@@ -223,6 +226,11 @@ public final class Microphone extends Activity {
                     if(bytes.size()>=32000*60) { released=true; break; }
                 }
                 if(cancelled || bytes.size()<3840) throw new ShortClip();
+                if(offline) {
+                    if(SpaceHold.silent(bytes.toByteArray())) throw new ShortClip();
+                    bytes.drain(localFrames,true);
+                    return null; // Delivery is already ordered on the IME thread.
+                }
                 if(live!=null) bytes.drain(live::feed,true);
                 return bytes.toByteArray();
             } finally {

@@ -15,11 +15,6 @@ public final class ToolsTest {
         assert SpaceHold.finishPanel(false,true);
         assert SpaceHold.finishPanel(true,false);
         assert SpaceHold.finishPanel(true,true);
-        assert SpaceHold.stopTarget(180,90,360,200,1);
-        assert SpaceHold.stopTarget(180,155,360,200,1);
-        assert !SpaceHold.stopTarget(5,5,360,200,1);
-        assert !SpaceHold.stopTarget(180,196,360,200,1);
-        assert !SpaceHold.stopTarget(345,90,360,200,1);
         assert SpaceHold.delay(0,1000,0)==120 && SpaceHold.delay(0,1000,601)==320;
         assert SpaceHold.delay(1,1000,600)==220 && SpaceHold.delay(1,1000,999)==380;
         assert SpaceHold.delay(2,1000,0)==400 && SpaceHold.delay(2,1000,601)==500;
@@ -158,6 +153,31 @@ public final class ToolsTest {
         history.remove("端口8080");
         assert !history.pinned("端口8080") && history.list().length==11;
         history.clear();
+        assert Hotwords.offline("望舒书店，望舒书店、 轻言输入法,松桥公园").equals("望舒书店,松桥公园");
+        assert Hotwords.offline(" ，").isEmpty();
+        short[] sounds=new short[VoiceHints.SIZE];
+        sounds['轻'-VoiceHints.BASE]=sounds['青'-VoiceHints.BASE]=1;
+        sounds['言'-VoiceHints.BASE]=sounds['盐'-VoiceHints.BASE]=2;
+        String rules=VoiceHints.normalize("轻言，轻言、会员 ＝ 混元,D C=DeepSeek");
+        assert rules.equals("轻言,会员=混元,D C=DeepSeek");
+        assert VoiceHints.find("打开青盐",rules,sounds).result.equals("打开轻言");
+        assert VoiceHints.find("打开轻言",rules,sounds)==null;
+        assert VoiceHints.find("会员和会员",rules,sounds)==null;
+        assert VoiceHints.find("青盐会员",rules,sounds)==null;
+        assert VoiceHints.find("听到青盐",rules,null)==null;
+        assert VoiceHints.find("听到青盐","",sounds)==null;
+        assert VoiceHints.find("会员","会员=混元,会员=会圆",sounds)==null;
+        assert VoiceHints.find("用 d c 试试",rules,null).result.equals("用 DeepSeek 试试");
+        assert VoiceHints.find("and cat",rules,null)==null;
+        assert VoiceHints.find("甲乙","丙丁",sounds)==null;
+        for(String value:new String[]{"新","a=","==","甲乙=丙=丁","会员=甲乙丙丁甲乙丙丁甲"}) {
+            try { VoiceHints.normalize(value); throw new AssertionError(); }
+            catch(IllegalArgumentException expected) {}
+        }
+        for(String value:new String[]{"小王","github","一二三四五六七八九十一"}) {
+            try {Hotwords.offline(value);throw new AssertionError();}
+            catch(IllegalArgumentException expected) {}
+        }
         String words=Hotwords.normalize(" 轻言输入法，A  B,轻言输入法\r\n甲|乙, 丙｜9, | ,",true);
         assert Hotwords.tencent(words).equals("轻言输入法|5,A B|5,甲乙|5,丙|5");
         assert Hotwords.tencent(Hotwords.normalize(" ， ,\n|",true)).isEmpty();

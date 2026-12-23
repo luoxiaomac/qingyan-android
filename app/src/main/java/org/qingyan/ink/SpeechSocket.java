@@ -48,6 +48,8 @@ final class SpeechSocket implements Closeable {
             if(response.length()>=4 && response.substring(response.length()-4).equals("\r\n\r\n")) break;
         }
         String[] lines=response.toString().split("\r\n");
+        if(lines.length>0 && lines[0].matches("HTTP/1[.]1 402( .*)?"))
+            throw new ErrorText.AccountError(ErrorText.DEBT);
         if(!response.toString().endsWith("\r\n\r\n") || lines.length==0 || !lines[0].matches("HTTP/1[.]1 101( .*)?"))
             throw new ProtocolException();
         String check=Base64.getEncoder().encodeToString(MessageDigest.getInstance("SHA-1")

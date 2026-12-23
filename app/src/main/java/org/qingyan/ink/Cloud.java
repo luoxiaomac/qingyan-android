@@ -99,7 +99,10 @@ final class Cloud {
                         if(stopped.get() || result.size()+n>1048576) throw new IOException();
                         result.write(buf,0,n);
                     }
-                    return new JSONObject(result.toString("UTF-8"));
+                    JSONObject response=new JSONObject(result.toString("UTF-8"));
+                    if(response.has("error") && !response.isNull("error"))
+                        throw new Status(status,detail(response,token));
+                    return response;
                 }
             } finally { active=null; h.disconnect(); }
         }
@@ -222,14 +225,31 @@ final class Cloud {
                 if(n<=0) break;
                 used+=n;
             }
-            JSONObject error=new JSONObject(new String(data,0,used,StandardCharsets.UTF_8)).optJSONObject("error");
-            if(error==null || !(error.opt("message") instanceof String)) return "";
-            String text=error.getString("message");
-            if(!token.isEmpty()) text=text.replace(token,"***");
-            return ErrorText.clean(text);
+            String raw=new String(data,0,used,StandardCharsets.UTF_8);
+            try { return detail(new JSONObject(raw),token); }
+            catch(org.json.JSONException bad) {
+                String hint=ErrorText.account(0,raw);
+                return hint==null?"":hint;
+            }
         } catch(Exception ignored) { return ""; }
     }
+    private static String detail(JSONObject body,String token) {
+        JSONObject error=body.optJSONObject("error");
+        String hint=ErrorText.account(0,body.optString("error")+" "+body.optString("code")+" "+body.optString("message"));
+        if(hint!=null) return hint;
+        if(error==null || !(error.opt("message") instanceof String)) return "";
+        String text=error.optString("message");
+        if(!token.isEmpty()) text=text.replace(token,"***");
+        return ErrorText.clean(text);
+    }
     static final class Status extends IOException {
-        Status(int n,String detail) { super("接口返回 HTTP "+n+(detail.isEmpty()?"":" · "+detail)); }
+        final String hint;
+        Status(int n,String detail) {
+            this(n,detail,ErrorText.account(n,detail));
+        }
+        private Status(int n,String detail,String hint) {
+            super(hint!=null?hint:"接口返回 HTTP "+n+(detail.isEmpty()?"":" · "+detail));
+            this.hint=hint;
+        }
     }
 }

@@ -83,8 +83,10 @@ final class Keyboard extends LinearLayout {
                 if(labels!=ime.quickLabels()) return;
                 if(close) ime.dismissQuick(); else ime.quickAction(labels,index);
             });
+            boolean suggestion=!close && i==0 && labels[i].startsWith("→");
+            if(suggestion) item.setAutoSizeTextTypeUniformWithConfiguration(9,13,1,android.util.TypedValue.COMPLEX_UNIT_DIP);
             quickBar.addView(item,close?new LayoutParams(dp(40),-1):
-                    reply && !preview?new LayoutParams(dp(84),-1):new LayoutParams(0,-1,1));
+                    reply && !preview?new LayoutParams(dp(84),-1):new LayoutParams(0,-1,suggestion?1.6f:1));
         }
     }
 
@@ -161,6 +163,7 @@ final class Keyboard extends LinearLayout {
     }
     void openVoice() {
         if(!ime.toolsAllowed()) return;
+        ime.prepareOfflinePanel();
         closePanel();
         cancelPresses();
         setRowsVisible(false);
@@ -174,10 +177,9 @@ final class Keyboard extends LinearLayout {
     }
     private String voiceLabel() {
         return ime.waitingVoice() ? "识别中…"
-            : ime.handsFreeSpeech() ? "录音中 · 点击停止"
             : ime.cancellingVoice() ? "松开取消"
             : ime.startingSpaceSpeech() ? "准备中…"
-            : "上滑取消";
+            : "松手上屏 · 上滑取消";
     }
     void audio(int level,String text) {
         if(voicePanel!=null) voicePanel.level(level);
@@ -406,7 +408,7 @@ final class Keyboard extends LinearLayout {
         String toolLabel=allowedTools?"工具":"轻言";
         if(!toolLabel.contentEquals(mark.getText())) mark.setText(toolLabel);
         mark.setClickable(menu);
-        setVis(cancelDictation,recording && (ime.handsFreeSpeech() || ime.waitingVoice())?VISIBLE:GONE);
+        setVis(cancelDictation,recording && (ime.waitingVoice())?VISIBLE:GONE);
         setVis(mark,showMark?VISIBLE:GONE);
         setVis(pill, hint?VISIBLE:GONE);
         if(hint) pill.setText("验证码  "+otp);
@@ -768,7 +770,7 @@ final class Keyboard extends LinearLayout {
         cancelDictation.setContentDescription("取消听写");
         cancelDictation.setVisibility(GONE);
         cancelDictation.setOnClickListener(v->{
-            if(ime.handsFreeSpeech() || ime.waitingVoice()) ime.cancelVoice();
+            if(ime.waitingVoice()) ime.cancelVoice();
         });
         idle.addView(cancelDictation,dp(64),-1);
         status = text("",13,muted);

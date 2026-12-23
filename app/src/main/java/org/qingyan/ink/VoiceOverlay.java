@@ -19,8 +19,6 @@ final class VoiceOverlay extends View {
     private static final int CANCEL_RED = 0xffe5484d;
     private static final int CANCEL_RED_DEEP = 0xffb82c32;
 
-    private final QingyanService ime;
-    private boolean handsFree, stopPress;
     private final Appearance theme;
     private final float unit;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -57,27 +55,11 @@ final class VoiceOverlay extends View {
         super(ime);
         this.theme = theme;
         this.unit = getResources().getDisplayMetrics().density;
-        this.ime = ime;
-        setOnClickListener(v -> {
-            if (!active || !handsFree || !ime.handsFreeSpeech()) return;
-            ime.tap(this,true);
-            ime.voice(false,false);
-        });
         setVisibility(GONE);
     }
 
     @Override public boolean onTouchEvent(MotionEvent event) {
-        int action=event.getActionMasked();
-        boolean target=active && handsFree && event.getPointerCount()==1
-                && SpaceHold.stopTarget(event.getX(),event.getY(),getWidth(),getHeight(),unit);
-        if(action==MotionEvent.ACTION_DOWN) stopPress=target;
-        else if(action==MotionEvent.ACTION_CANCEL || !target) stopPress=false;
-        else if(action==MotionEvent.ACTION_UP) {
-            boolean fire=stopPress && (android.os.Build.VERSION.SDK_INT<33
-                    || (event.getFlags() & MotionEvent.FLAG_CANCELED)==0);
-            stopPress=false;
-            if(fire) performClick();
-        }
+        // The original hold belongs to KeyGrid. Consume all unrelated contacts.
         return true;
     }
 
@@ -87,9 +69,7 @@ final class VoiceOverlay extends View {
         cancelling = cancel;
         waiting = wait;
         starting = start;
-        handsFree = ime.handsFreeSpeech();
-        setFocusable(handsFree);
-        setContentDescription(handsFree ? "停止录音并上屏" : waiting ? "正在识别" : "松手继续录音，上滑取消");
+        setContentDescription(wait ? "正在识别" : cancel ? "松开取消" : "松手上屏，上滑取消");
         if (newlyShown) {
             transcript = "";
             targetAmp = 0.22f;
@@ -117,7 +97,6 @@ final class VoiceOverlay extends View {
 
     void hide() {
         if (!active) return;
-        stopPress = false;
         active = false;
         animating = false;
         removeCallbacks(tick);
@@ -251,11 +230,7 @@ final class VoiceOverlay extends View {
         paint.setColor(Color.WHITE);
         paint.setStrokeCap(Paint.Cap.ROUND);
         paint.setStrokeWidth(orbR * 0.11f);
-        if (handsFree) {
-            float r = orbR * 0.34f;
-            paint.setStyle(Paint.Style.FILL);
-            c.drawRoundRect(cx-r, cy-r, cx+r, cy+r, r*0.28f, r*0.28f, paint);
-        } else for (int i = -2; i <= 2; i++) {
+        for (int i = -2; i <= 2; i++) {
             float weight = 1f - Math.abs(i) * 0.22f;
             float osc = 0.65f + 0.35f * (float) Math.sin(phase * 2.4f + i * 1.1f);
             float barH = orbR * (waiting ? 0.12f : Math.max(0.11f, amp * 0.42f * weight * osc));
@@ -278,8 +253,8 @@ final class VoiceOverlay extends View {
         // 5. Status pill below orb
         String pillText = waiting ? "正在识别…"
                 : cancelling ? "松开取消录音"
-                : handsFree ? "点击停止" : starting ? "正在启动麦克风…"
-                : "松手继续录音 · 上滑取消";
+                : starting ? "正在启动麦克风…"
+                : "松手上屏 · 上滑取消";
         textPaint.setTypeface(medium);
         textPaint.setTextSize(unit * 12.5f);
         textPaint.setTextAlign(Paint.Align.CENTER);

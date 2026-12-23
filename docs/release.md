@@ -1,13 +1,14 @@
-# 轻言 0.3.0 预览版
+# 轻言 0.3.1 预览版 · 离线中文听写
 
-- **九键重选保留读音。** 手动选过拼音，上屏后点「重选」还能接着改，不用重新选音。
-- **小屏长句更好读。** 拼音优先显示末尾的完整音节，点缩短的数字预览仍能输入全部原码。
-- **英文补全可以横滑。** 长单词按实际长度显示，左右滑动查看后面的建议。
-- **单手模式给「重选」留位。** 工具栏按实际可用宽度安排快捷键。
-- **青玉白加深了青绿色。** 键帽增加薄底边和按压反馈，字号与键距保持不变。
+**只用打字、翻译或云端语音，安装 qingyan-arm64-preview.apk 即可。** 支持 Android 8.0 及以上 ARM64 设备。已装上一版可直接覆盖。
 
-## 下载与升级
+**想在断网时说中文**，再安装同一页的 qingyan-offline-preview.apk（约 228 MiB）。打开轻言 → 语音输入 → 使用离线中文。扩展没有桌面图标，可在系统应用管理中单独卸载。自检不使用麦克风。
 
-Android 8.0 及以上 ARM64 设备请下载 [APK](https://github.com/luoxiaomac/qingyan-android/releases/download/v0.3.0-preview/qingyan-arm64-preview.apk)。本次调整版本命名，Android 版本号从 34 递增到 35，可从 0.28.4 直接覆盖安装。已有词典和模型无需重新下载。
+- 按住空格说话，松手定稿，上滑松手取消。长段听写可在语音面板点按开始、再次点按停止。
+- 离线听写最长 60 秒，边说边预览，支持本地热词和点选改词。超过约 7 秒的录音在封段、定稿时自动补标点和规整数字，可关闭。
+- 离线听写无需密钥，失败不会转云端。预览可能修订，专名、数字和嘈杂环境下建议核对。翻译和 AI 润色仍依赖网络。
+- 云端按服务分别加密保存密钥。服务商明确返回欠费、余额不足或额度耗尽时，轻言会提示具体原因。
 
-`qingyan-source.zip` 是本次构建的对应源码，校验值见 `SHA256SUMS`。程序采用 [MITNC-1.0](https://github.com/luoxiaomac/qingyan-android/blob/v0.3.0-preview/LICENSE)，数据与第三方材料见 [NOTICE](https://github.com/luoxiaomac/qingyan-android/blob/v0.3.0-preview/NOTICE.md)。
+主包带 ONNX Runtime 1.25.1，扩展含阿里巴巴 FunAudioLLM 的 SenseVoiceSmall（csukuangfj INT8 导出）与词表。原创代码使用 MITNC-1.0，第三方内容各自授权，详见[来源声明](https://github.com/luoxiaomac/qingyan-android/blob/v0.3.1-preview/NOTICE.md)和 [FunASR 模型许可](https://github.com/modelscope/FunASR/blob/main/MODEL_LICENSE)。
+
+对应源码见 qingyan-source.zip，三个文件的校验值见 SHA256SUMS。
