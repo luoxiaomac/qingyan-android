@@ -85,6 +85,27 @@
 
 九键和全拼的回放结果、测试条件和已知局限见[打字实测](docs/typing-review.md)。
 
+## 需要哪些 API？怎么选？
+
+**只打字，零个。** 全拼、九键、英文、个人学习和本地联想都能离线用。下载词典、万象和 4M 需要联网，不用填 API Key。
+
+- **只想说话转文字**，在首页「语音输入」选一家语音识别服务。中文聊天我推荐先试腾讯混元，已有火山引擎账号可以试豆包。
+- **只想翻译、润色或让 AI 帮忙回复**，在「AI 与翻译」配一个大模型就够了。多语言聊天我推荐先试 Gemini Flash，中文改写可以试 DeepSeek Flash。自定义皮肤也复用这份配置。
+- **想说中文直接出外语**，两类各选一家。比如腾讯负责听写，Gemini 负责翻译。只配大模型无法开启听写。
+
+| 在轻言里选 | 开通或查看接口 | 需要填写 |
+| --- | --- | --- |
+| 腾讯混元 · 实时 | [腾讯云实时语音识别](https://cloud.tencent.com/document/product/1093/48982) | AppID、SecretId、SecretKey。默认引擎 `Hy-ASR` |
+| 豆包 Seed-ASR · 实时 | [火山引擎语音识别](https://www.volcengine.com/docs/6561/1354869) | API Key、资源 ID。新版留空 App Key，旧版填 App Key 和 Access Key |
+| Whisper 兼容 · 停止后识别 | [音频转写接口](https://platform.openai.com/docs/guides/speech-to-text) | API Key、HTTPS 基础地址、转写模型。服务须支持 `/audio/transcriptions` |
+| Gemini | [Google AI Studio](https://ai.google.dev/gemini-api/docs/api-key) | Gemini API Key，选择账号可用的 Flash 模型 |
+| DeepSeek | [DeepSeek 开放平台](https://platform.deepseek.com/api_keys) | API Key，默认 `deepseek-flash`（[模型列表](https://api-docs.deepseek.com/quick_start/pricing/)） |
+| OpenAI 兼容 | 已有的聊天模型服务 | API Key、HTTPS 基础地址、模型名。服务须支持 `/chat/completions` |
+
+展开「接口与模型」可以修改模型或资源 ID。兼容接口填到基础路径即可，例如 `https://api.openai.com/v1`，轻言会自动补上操作路径。
+
+腾讯默认开启「整句复识」，符合条件的录音会在实时识别之外再提交一次，可能单独计费。只想用实时识别，可以在「语音输入」里关掉。各服务独立计费，遇到欠费或额度不足，先检查对应平台的 API 余额和权限。
+
 ## 构建与 AI Agent 定制
 
 纯 Java + C++17，直接用 Android SDK、NDK 和 Python 标准库构建。想改主题、手势、词表或提示词默认值，把仓库和 [AGENTS.md](AGENTS.md) 交给你喜欢的 AI 即可：
