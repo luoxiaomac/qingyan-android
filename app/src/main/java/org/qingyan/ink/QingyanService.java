@@ -354,8 +354,7 @@ public final class QingyanService extends InputMethodService {
         contextTicket++;
         previousPick=previousTail="";
         recentCommitted="";
-        undoCommitText=undoCommitKeys="";
-        undoCommitAt=0;
+        clearReselect();
         lastEngSpaceAt=0;
         assocTicket++;
         assocWords=NONE;
@@ -789,7 +788,49 @@ public final class QingyanService extends InputMethodService {
     private static final String[] URL_CHIPS = {".com", ".cn", ".org", "https://", "/"};
     private String undoCommitText="", undoCommitKeys="";
     private boolean undoCommitNine;
-    private long undoCommitAt, lastEngSpaceAt;
+    private long lastEngSpaceAt, reselectUntil;
+    private int reselectEnd;
+    private final Runnable expireReselect=()->{
+        clearReselect();
+        refreshTools();
+    };
+
+    private void clearReselect() {
+        if(reselectUntil!=0) ui.removeCallbacks(expireReselect);
+        undoCommitText=undoCommitKeys="";
+        reselectUntil=0;
+    }
+
+    boolean canReselect() {
+        return reselectUntil!=0 && android.os.SystemClock.uptimeMillis()<reselectUntil
+                && plainField() && !hasPending() && nine==undoCommitNine && cursorAt(reselectEnd);
+    }
+
+    // Only this explicit action can take back a whole commit. Recheck the editor
+    // on tap, never while drawing the toolbar or processing an ordinary delete.
+    void reselect() {
+        if(!canReselect()) return;
+        InputConnection editor=getCurrentInputConnection();
+        if(editor==null) return;
+        int size=undoCommitText.length();
+        CharSequence before=editor.getTextBeforeCursor(size,0);
+        if(before==null || !undoCommitText.contentEquals(before)) {
+            clearReselect();
+            refreshTools();
+            return;
+        }
+        String keys=undoCommitKeys;
+        int start=reselectEnd-size;
+        editor.beginBatchEdit();
+        try {
+            if(!editor.deleteSurroundingText(size,0)) return;
+            if(learning() && personal.undo() && personal.persistentEdit()) persist();
+            boundary();
+            expectCursor(start);
+            for(int k=0;k<keys.length();k++) pending.append(keys.charAt(k));
+            update();
+        } finally { editor.endBatchEdit(); }
+    }
 
     private void armEnglishCap() {
         if(!english || restricted || privateField || capsLocked || emailField || urlField) return;
@@ -1460,11 +1501,13 @@ public final class QingyanService extends InputMethodService {
                 previousPick=value;
                 if(personal.persistentEdit()) persist();
             }
-            if(!keys.isEmpty() && !value.isEmpty() && !privateField) {
+            if(!keys.isEmpty() && !committed.isEmpty() && cursor>=committed.length() && !privateField) {
                 undoCommitText=committed;
                 undoCommitKeys=keys;
                 undoCommitNine=nine;
-                undoCommitAt=android.os.SystemClock.uptimeMillis();
+                reselectEnd=cursor;
+                reselectUntil=android.os.SystemClock.uptimeMillis()+3500;
+                ui.postAtTime(expireReselect,reselectUntil);
             }
             if(prefs.getBoolean("wordAssoc",true)) {
                 String joined=recent+value;
@@ -1579,23 +1622,6 @@ public final class QingyanService extends InputMethodService {
                         draftChanged();
                         return;
                     }
-                    // Undo-commit -> re-compose: immediate backspace within 3.5s restores the just-committed pinyin!
-                    if(!undoCommitText.isEmpty() && !undoCommitKeys.isEmpty() && undoCommitNine==nine
-                            && !english && !privateField && cursor==selectionEnd
-                            && android.os.SystemClock.uptimeMillis()-undoCommitAt<=3500) {
-                        CharSequence before=c.getTextBeforeCursor(undoCommitText.length(),0);
-                        if(before!=null && undoCommitText.contentEquals(before)) {
-                            String restore=undoCommitKeys;
-                            int delLen=undoCommitText.length();
-                            if(!c.deleteSurroundingText(delLen,0)) return;
-                            if(learning() && personal.undo() && personal.persistentEdit()) persist();
-                            boundary();
-                            if(cursor>=delLen) expectCursor(cursor-delLen);
-                            for(int k=0;k<restore.length();k++) pending.append(restore.charAt(k));
-                            update();
-                            return;
-                        }
-                    }
                     if(pairedOpen!=0 && cursor==selectionEnd && !privateField && prefs.getBoolean("autoPair",true)) {
                         CharSequence pb=c.getTextBeforeCursor(1,0), pa=c.getTextAfterCursor(1,0);
                         if(pb!=null && pb.length()==1 && pa!=null && pa.length()==1
@@ -1705,7 +1731,7 @@ public final class QingyanService extends InputMethodService {
                 if (!numeric && !symbols && !english && !shifted && name.length() == 1 &&
                     (nine ? ch >= '2' && ch <= '9' : ch >= 'a' && ch <= 'z')) {
                     if(!hasPending()) {
-                        undoCommitText=undoCommitKeys="";
+                        clearReselect();
                         personal.forgetUndo();
                         contextTicket++;
                         pending.seed(plainField() && session.hasModel()?localTail():"");

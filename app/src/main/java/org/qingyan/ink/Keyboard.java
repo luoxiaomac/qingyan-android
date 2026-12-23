@@ -44,7 +44,7 @@ final class Keyboard extends LinearLayout {
     private final TextView[] completions=new TextView[3];
     private HorizontalScrollView assocScroll;
     private final TextView[] assocViews=new TextView[7];
-    private TextView assocClose;
+    private TextView assocClose, reselect;
     private String[] lastAssoc;
     private LinearLayout quickBar;
     private String[] quickSet;
@@ -368,11 +368,19 @@ final class Keyboard extends LinearLayout {
         } else {
             lastAssoc = null;
         }
+        boolean offerReselect=allowedTools && !hint && !suggesting && ime.canReselect();
+        setVis(reselect,offerReselect?VISIBLE:GONE);
+        int room=getResources().getDisplayMetrics().widthPixels-dp(42+7+56);
         int count=0;
         for(java.util.Map.Entry<Shortcut,TextView> entry:buttons.entrySet()) {
             Shortcut item=entry.getKey();
             boolean visible=!suggesting && !associating && (mask&item.bit())!=0 && !hint && !recording &&
                     (allowed || item==Shortcut.HIDE);
+            if(visible && offerReselect) {
+                int width=entry.getValue().getLayoutParams().width;
+                visible=room>=width;
+                if(visible) room-=width;
+            }
             if(visible) count++;
             setVis(entry.getValue(), visible?VISIBLE:GONE);
         }
@@ -783,6 +791,12 @@ final class Keyboard extends LinearLayout {
         orderedTap(assocClose, key -> { KeyGrid.feedback(key); ime.dismissAssociation(); });
         idle.addView(assocClose, dp(36), -1);
         toolbar(barHeight);
+        reselect=text("重选",14,accent);
+        reselect.setContentDescription("恢复刚上屏的拼音或九键编码");
+        reselect.setBackground(new InsetDrawable(pillState(accentSoft,active,12,0),dp(3),dp(5),dp(3),dp(5)));
+        reselect.setVisibility(GONE);
+        orderedTap(reselect,v->{ if(ime.canReselect()) { KeyGrid.feedback(v); ime.reselect(); } });
+        idle.addView(reselect,dp(56),-1);
         addView(idle,-1,dp(barHeight));
         quickBar=line();
         quickBar.setBackground(barSurface());
