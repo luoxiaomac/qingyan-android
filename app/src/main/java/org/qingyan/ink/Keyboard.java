@@ -725,7 +725,7 @@ final class Keyboard extends LinearLayout {
         }
         int baseHeight=wide ? dp(4*Math.max(34,Math.min(42,height/9))) :
                 Math.max(dp(4*42),Math.min(dp(4*62),Math.round((screen-dp(48))*.264f)));
-        int percent=Math.max(85,Math.min(125,Cloud.prefs(ime).getInt("height",100)));
+        int percent=Math.max(85,Math.min(125,Cloud.prefs(ime).getInt("height",98)));
         gridHeight=Math.max(dp(wide?120:152),Math.round(baseHeight*percent/100f));
         // Keep the grid and window fixed while the spelling strip comes and goes.
         previewHeight=dp(wide ? 21:26);
@@ -948,8 +948,7 @@ final class Keyboard extends LinearLayout {
         orderedTap(expand,v -> {
             KeyGrid.feedback(v);
             if(expanded) closeEditor();
-            else if(current.length==0 && ime.pending.canSegment()) browse(0,null);
-            else showSentences();
+            else openCandidateDrawer(false,null);
         });
         words.addView(expand,new LayoutParams(dp(40),-1));
         composition.addView(words,new LayoutParams(-1,0,1));
@@ -991,123 +990,96 @@ final class Keyboard extends LinearLayout {
         return super.dispatchTouchEvent(e);
     }
 
-    private static final class ExpandedItem {
-        final String word, sound;
-        final boolean whole;
-        final int pageOffset, pageIndex;
-        ExpandedItem(String word, String sound, boolean whole, int pageOffset, int pageIndex) {
-            this.word = word;
-            this.sound = sound;
-            this.whole = whole;
-            this.pageOffset = pageOffset;
-            this.pageIndex = pageIndex;
-        }
-    }
+    private String[] drawerSnapshot;
+    private boolean drawerSinglesOnly;
+    private String drawerSound;
+    private int drawerNextOffset = -1;
+    private int drawerCols = 5, drawerWidth, drawerFree, drawerShown;
+    private LinearLayout drawerList, drawerRow;
+    private java.util.HashSet<String> drawerSeen;
 
-    private void showSentences() {
-        if(current==null || expanded) return;
+    private void openCandidateDrawer(boolean singlesOnly, String soundFilter) {
+        if(current==null) return;
         ime.freezeRanking();
         String[] snapshot=current;
-        beginEdit("候选字词");
+        boolean canSeg=ime.pending.canSegment();
+        boolean onlySingles=singlesOnly && canSeg;
+        beginEdit(onlySingles ? "单字候选" : "候选字词");
         raw.setVisibility(GONE);
         expanded=true;
+        browsing=true;
         expand.invalidate();
         expand.setContentDescription("收起候选字词");
         expand.setVisibility(VISIBLE);
-        boolean canSeg=ime.pending.canSegment();
-        if(canSeg) option("单字",true,this::browseSingles);
+
+        // Top filter strip: 全部 / 单字 + (9-key syllable filters) + 分词
+        option("全部",!onlySingles,()->{
+            if(drawerSinglesOnly || drawerSound!=null) openCandidateDrawer(false,null);
+        });
+        if(canSeg) {
+            option("单字",onlySingles,()->{
+                if(!drawerSinglesOnly) openCandidateDrawer(true,drawerSound);
+            });
+            if(keypad && !ime.readings.locked()) {
+                for(String s:ime.sounds()) {
+                    boolean chosen=s.equals(soundFilter);
+                    option(chosen ? s+" ✓" : s,chosen,()->openCandidateDrawer(onlySingles,chosen ? null : s));
+                }
+            }
+        }
         option("分词",false,()->{ closeEditor(); ime.key("break"); });
-        option("←",false,()->ime.moveCursor(-1));
-        option("→",false,()->ime.moveCursor(1));
-        option("删除",false,()->ime.key("delete"));
+
         cancelPresses();
         setRowsVisible(false);
         panel.removeAllViews();
-        panel.setPadding(dp(4),dp(3),dp(4),0);
+        panel.setPadding(dp(2),0,dp(2),0);
+        int height=gridHeight;
         ScrollView scroller=new ScrollView(ime);
+        scroller.setVerticalScrollBarEnabled(true);
         LinearLayout list=new LinearLayout(ime);
         list.setOrientation(VERTICAL);
+        list.setBackgroundColor(paper);
         scroller.addView(list,-1,-2);
-        int height=gridHeight;
         panel.addView(scroller,-1,height);
-        // Build one flat, unfolded candidate list ranked by frequency:
-        // top whole-sentence picks first, then frequency-rank-interleaved prefixes & single chars
-        // (so high-frequency single chars aren't buried behind obscure 2-char words).
-        java.util.ArrayList<ExpandedItem> items=new java.util.ArrayList<>(64);
-        java.util.HashSet<String> seen=new java.util.HashSet<>(96);
-        int wholeCap=Math.min(snapshot.length, canSeg ? 12 : snapshot.length);
-        for(int i=0;i<wholeCap;i+=2) {
-            String w=snapshot[i], s=snapshot[i+1].replace((char)39,' ');
-            if(seen.add(w)) items.add(new ExpandedItem(w,s,true,-1,-1));
-        }
-        if(canSeg) {
-            java.util.ArrayList<ExpandedItem> multi=new java.util.ArrayList<>(48);
-            java.util.ArrayList<ExpandedItem> single=new java.util.ArrayList<>(48);
-            int off=0;
-            for(int step=0;step<8 && off>=0;step++) {
-                Session.Page p=ime.segments(off,null);
-                if(p==null || p.count()==0) break;
-                for(int i=0;i<p.count();i++) {
-                    String w=p.word(i), py=p.spelling(i).replace((char)39,' ');
-                    if(!seen.add(w)) continue;
-                    ExpandedItem it=new ExpandedItem(w,py,false,off,i);
-                    if(w.length()==1) single.add(it); else multi.add(it);
-                }
-                off=p.next();
-            }
-            // Also append any remaining whole-sentence candidates after top picks
-            java.util.ArrayList<ExpandedItem> restWhole=new java.util.ArrayList<>();
-            for(int i=wholeCap;i<snapshot.length;i+=2) {
-                String w=snapshot[i], s=snapshot[i+1].replace((char)39,' ');
-                if(seen.add(w)) restWhole.add(new ExpandedItem(w,s,true,-1,-1));
-            }
-            // Merge by within-group frequency rank so common single chars & common words appear together.
-            int mi=0, si=0, wi=0;
-            while(mi<multi.size() || si<single.size() || wi<restWhole.size()) {
-                if(mi<multi.size()) items.add(multi.get(mi++));
-                if(si<single.size()) items.add(single.get(si++));
-                if(wi<restWhole.size()) items.add(restWhole.get(wi++));
-                if(si<single.size()) items.add(single.get(si++));
+
+        drawerSnapshot=snapshot;
+        drawerSinglesOnly=onlySingles;
+        drawerSound=soundFilter;
+        drawerNextOffset=canSeg ? 0 : -1;
+        drawerWidth=getWidth()>0 ? getWidth() : getResources().getDisplayMetrics().widthPixels;
+        drawerCols=Math.min(10,Math.max(6,drawerWidth/dp(56)));
+        drawerList=list;
+        drawerRow=null;
+        drawerFree=0;
+        drawerShown=0;
+        drawerSeen=new java.util.HashSet<>(128);
+
+        // 1) In 全部 mode (no syllable filter): top whole-sentence candidates first (capped at 6
+        //    when segmenting so junk permutations don't bury real prefix words and single chars).
+        if(!onlySingles && soundFilter==null) {
+            int cap=Math.min(snapshot.length, canSeg ? 12 : snapshot.length);
+            for(int i=0;i<cap;i+=2) {
+                String w=snapshot[i], py=snapshot[i+1].replace((char)39,' ');
+                if(drawerSeen.add(w)) addDrawerCell(w,py,true,-1,-1,null);
             }
         }
-        int width=getWidth()>0 ? getWidth() : getResources().getDisplayMetrics().widthPixels;
-        int columns=Math.min(5,Math.max(1,width/dp(60)));
-        int rowHeight=dp(48);
-        int free=0;
-        LinearLayout line=null;
-        for(int idx=0;idx<items.size();idx++) {
-            final ExpandedItem item=items.get(idx);
-            int desired=dp(Math.max(48,candidateSp*item.word.length()+18));
-            int span=Math.min(columns,(desired*columns+width-1)/width);
-            if(line==null || free<span) {
-                if(free>0) gap(line,free);
-                line=line();
-                list.addView(line,-1,rowHeight);
-                free=columns;
-            }
-            TextView title=text(item.word,Math.max(18,candidateSp-1),idx==0 ? accent : ink);
-            title.setGravity(Gravity.CENTER);
-            title.setPadding(dp(6),dp(4),dp(6),dp(4));
-            title.setBackground(new InsetDrawable(pillState(paper,active,8,divider),dp(2)));
-            title.setSingleLine(false);
-            title.setHorizontallyScrolling(false);
-            if(idx==0) title.setTypeface(medium);
-            title.setContentDescription(item.word+" "+item.sound);
-            if(item.whole) candidateMenu(title);
-            orderedTap(title,v -> {
-                if(!expanded || current!=snapshot) return;
-                KeyGrid.feedback(v);
-                if(item.whole) ime.choose(item.word);
-                else {
-                    Session.Page fresh=ime.segments(item.pageOffset,null);
-                    if(fresh!=null && item.pageIndex<fresh.count()) ime.segment(fresh,item.pageIndex);
-                }
-            });
-            line.addView(title,new LayoutParams(0,LayoutParams.MATCH_PARENT,span));
-            free-=span;
+
+        // 2) Load first batch of real dictionary segments (prefixes -> single chars in exact frequency order).
+        appendDrawerBatch(onlySingles ? 60 : 48);
+
+        // 3) If exhausted with nothing shown, show helpful hint.
+        if(drawerShown==0) {
+            list.addView(text("暂无匹配，试试分词或退格",14,muted),-1,dp(52));
         }
-        if(items.isEmpty()) list.addView(text("暂无匹配，试试分词或删除一键",14,muted),-1,dp(52));
-        if(free>0) gap(line,free);
+
+        // 4) True infinite lazy scroll to the very last character in the dictionary (no folding!).
+        scroller.setOnScrollChangeListener((v,sx,sy,osx,osy)->{
+            if(!expanded || drawerNextOffset<0 || drawerList==null) return;
+            if(sy+v.getHeight()>=drawerList.getHeight()-dp(120)) {
+                appendDrawerBatch(42);
+            }
+        });
+
         panel.setVisibility(VISIBLE);
         if(getWidth()>0) {
             panel.measure(MeasureSpec.makeMeasureSpec(getWidth(),MeasureSpec.EXACTLY),
@@ -1117,17 +1089,83 @@ final class Keyboard extends LinearLayout {
         placeOptions();
     }
 
-    private void browseSingles() {
-        int off=0;
-        for(int step=0;step<12 && off>=0;step++) {
-            Session.Page p=ime.segments(off,null);
-            if(p==null || p.count()==0) break;
+    private void appendDrawerBatch(int target) {
+        if(drawerNextOffset<0 || drawerList==null) return;
+        int added=0;
+        int pagesScanned=0;
+        while(drawerNextOffset>=0 && added<target && pagesScanned<40) {
+            final int pageOff=drawerNextOffset;
+            Session.Page p=ime.segments(pageOff,drawerSound);
+            pagesScanned++;
+            if(p==null || p.count()==0) { drawerNextOffset=-1; break; }
+            drawerNextOffset=p.next();
             for(int i=0;i<p.count();i++) {
-                if(p.word(i).length()==1) { browse(off,null); return; }
+                String w=p.word(i);
+                if(drawerSinglesOnly && w.length()!=1) continue;
+                if(!drawerSeen.add(w)) continue;
+                String py=p.spelling(i).replace((char)39,' ');
+                addDrawerCell(w,py,false,pageOff,i,drawerSound);
+                added++;
             }
-            off=p.next();
         }
-        browse(0,null);
+        if(drawerNextOffset<0 && drawerRow!=null && drawerFree>0) {
+            gap(drawerRow,drawerFree);
+            drawerFree=0;
+            drawerRow=null;
+        }
+    }
+
+    private void addDrawerCell(String word, String sound, boolean whole,
+                               int pageOff, int pageIdx, String soundFilter) {
+        int span;
+        int len=word.length();
+        if(len<=1) span=1;
+        else if(len<=2) span=2;
+        else {
+            int desired=dp(Math.max(44,Math.min(candidateSp,19)*len+14));
+            span=Math.min(drawerCols,Math.max(2,(desired*drawerCols+drawerWidth-1)/drawerWidth));
+        }
+        if(drawerRow==null || drawerFree<span) {
+            if(drawerRow!=null && drawerFree>0) gap(drawerRow,drawerFree);
+            if(drawerList.getChildCount()>0) {
+                View rule=new View(ime);
+                rule.setBackgroundColor(divider);
+                drawerList.addView(rule,-1,1);
+            }
+            drawerRow=line();
+            drawerList.addView(drawerRow,-1,dp(38));
+            drawerFree=drawerCols;
+        } else if(drawerRow.getChildCount()>0) {
+            View vrule=new View(ime);
+            vrule.setBackgroundColor(divider);
+            LayoutParams lp=new LayoutParams(1,dp(20));
+            lp.gravity=Gravity.CENTER_VERTICAL;
+            drawerRow.addView(vrule,lp);
+        }
+        boolean first=(drawerShown==0);
+        drawerShown++;
+        int textSp=len<=1 ? Math.max(17,candidateSp-1) :
+                   len<=3 ? Math.max(16,candidateSp-2) : Math.max(14,candidateSp-4);
+        TextView cell=text(word,textSp,first ? accent : ink);
+        cell.setGravity(Gravity.CENTER);
+        cell.setPadding(dp(2),0,dp(2),0);
+        cell.setBackground(pillState(0,accentSoft,6,0));
+        cell.setEllipsize(TextUtils.TruncateAt.END);
+        if(first) cell.setTypeface(medium);
+        cell.setContentDescription(word+" "+sound);
+        if(whole) candidateMenu(cell);
+        final String[] snap=drawerSnapshot;
+        orderedTap(cell,v -> {
+            if(!expanded || current!=snap) return;
+            KeyGrid.feedback(v);
+            if(whole) ime.choose(word);
+            else {
+                Session.Page fresh=ime.segments(pageOff,soundFilter);
+                if(fresh!=null && pageIdx<fresh.count()) ime.segment(fresh,pageIdx);
+            }
+        });
+        drawerRow.addView(cell,new LayoutParams(0,LayoutParams.MATCH_PARENT,span));
+        drawerFree-=span;
     }
 
     private void closeEditor() {
@@ -1139,69 +1177,9 @@ final class Keyboard extends LinearLayout {
         spelling.setContentDescription("已达输入上限，请先选词或退格");
     }
 
-    // A picker filter is temporary. Returning leaves the original reading intact.
     private String filter;
     private void browse(int offset,String soundFilter) {
-        Session.Page page=ime.segments(offset,soundFilter);
-        filter=soundFilter;
-        if(page==null || page.count()==0) {
-            closeEditor();
-            spelling.setText("请继续输入");
-            return;
-        }
-        beginEdit("单字与前段 · "+(offset/16+1));
-        raw.setVisibility(GONE);
-        browsing=true;
-        segments.setVisibility(VISIBLE);
-        nextPage=page.next();
-        segments.setText(nextPage<0 ? "收起" : "下页");
-        if(offset>0) option("上页",true,()->browse(Math.max(0,offset-16),filter));
-        if(keypad && !ime.readings.locked()) {
-            option("全部",filter==null,()->browse(0,null));
-            for(String sound:ime.sounds()) {
-                boolean chosen=sound.equals(filter);
-                option(chosen ? sound+" ✓" : sound,chosen,()->browse(0,chosen ? null : sound));
-            }
-        } else if(keypad) {
-            option(ime.readings.pin().replace((char)39,' ')+" ✓",true,()->{
-                ime.selectReading(0);
-                browse(0,null);
-            });
-        } else {
-            TextView tip=text("点选前段或单字",15,muted);
-            tip.setPadding(dp(10),0,0,0);
-            strip.addView(tip,-2,-1);
-        }
-        cancelPresses();
-        setRowsVisible(false);
-        panel.removeAllViews();
-        panel.setPadding(dp(4),dp(3),dp(4),0);
-        int height=gridHeight;
-        for(int r=0;r<4;r++) {
-            LinearLayout line=line();
-            panel.addView(line,-1,height*(r+1)/4-height*r/4);
-            for(int c=0;c<4;c++) {
-                final int index=4*r+c;
-                if(index>=page.count()) { gap(line,1); continue; }
-                String word=page.word(index), py=page.spelling(index).replace((char)39,' ');
-                TextView value=text(word, word.length()>3 ? Math.max(15,candidateSp-4) : Math.max(18,candidateSp-1),ink);
-                value.setTypeface(medium);
-                value.setEllipsize(TextUtils.TruncateAt.END);
-                value.setContentDescription(word+" "+py);
-                value.setGravity(Gravity.CENTER);
-                value.setBackground(new InsetDrawable(pillState(paper,active,8,divider),dp(2)));
-                if(page.length(index)==ime.pending.tail().length()) candidateMenu(value);
-                orderedTap(value,v->{ KeyGrid.feedback(v); ime.segment(page,index); });
-                line.addView(value,new LayoutParams(0,-1,1));
-            }
-        }
-        panel.setVisibility(VISIBLE);
-        if(getWidth()>0) {
-            panel.measure(MeasureSpec.makeMeasureSpec(getWidth(),MeasureSpec.EXACTLY),
-                          MeasureSpec.makeMeasureSpec(height,MeasureSpec.EXACTLY));
-            panel.layout(0,oneHandWrap.getTop(),getWidth(),oneHandWrap.getTop()+height);
-        }
-        placeOptions();
+        openCandidateDrawer(false,soundFilter);
     }
 
     private void beginEdit(String label) {
@@ -1275,10 +1253,14 @@ final class Keyboard extends LinearLayout {
         Session.Page page=ime.segments(0,null);
         if(page==null) return;
         int n=0;
+        CharSequence top0=candidates[0].getVisibility()==VISIBLE ? candidates[0].getText() : null;
+        CharSequence top1=candidates[1].getVisibility()==VISIBLE ? candidates[1].getText() : null;
         for(int i=0;i<page.count() && n<shortcuts.length;i++) {
             if(page.length(i)>=code.length()) continue;
             String word=page.word(i);
-            if(word.length()>4 || (n>0 && word.contentEquals(shortcuts[0].getText()))) continue;
+            if(word.length()>4 || (top0!=null && word.contentEquals(top0))
+                    || (top1!=null && word.contentEquals(top1))
+                    || (n>0 && word.contentEquals(shortcuts[0].getText()))) continue;
             if(n>0 && word.length()==1) break;
             quickPage=page;
             shortcutIndex[n]=i;
@@ -1312,6 +1294,9 @@ final class Keyboard extends LinearLayout {
             setRowsVisible(true);
             browsing=false;
             filter=null;
+            drawerList=drawerRow=null;
+            drawerSeen=null;
+            drawerNextOffset=-1;
         }
         if(!"改字".contentEquals(edit.getText())) edit.setText("改字");
         int expandVis = code.isEmpty() ? GONE : VISIBLE;
@@ -1407,7 +1392,7 @@ final class Keyboard extends LinearLayout {
                 if(!word.contentEquals(candidates[i].getText())) candidates[i].setText(word);
             }
         }
-        if(nine) prefixes(code);
+        prefixes(code);
         if(ime.pending.length()==Composition.LIMIT && !ime.pending.moving()) limitReached();
         if(scroll.getScrollX()!=0) scroll.scrollTo(0,0);
     }
@@ -1488,6 +1473,24 @@ final class Keyboard extends LinearLayout {
         return view;
     }
 
+    private Paint plushPaint;
+    private Paint makePlushPaint() {
+        int n=32;
+        android.graphics.Bitmap bmp=android.graphics.Bitmap.createBitmap(n,n,android.graphics.Bitmap.Config.ARGB_8888);
+        int seed=0x5f3759df;
+        for(int py=0;py<n;py++) for(int px=0;px<n;px++) {
+            seed=seed*1664525+1013904223;
+            int v=(seed>>>24)&255;
+            // Delicate woven felt/plush micro-grain: warm cream fleece specks + soft shadow pores.
+            int c=v>185 ? 0x1affffff : v<65 ? 0x0f7c5850 : 0x00000000;
+            bmp.setPixel(px,py,c);
+        }
+        Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
+        p.setShader(new android.graphics.BitmapShader(bmp,
+                android.graphics.Shader.TileMode.REPEAT,android.graphics.Shader.TileMode.REPEAT));
+        return p;
+    }
+
     // Keep the platform click, long-click and accessibility node, but record
     // the cap, its legends and its action as one hardware display list.
     private final class KeyFace extends View {
@@ -1525,13 +1528,67 @@ final class Keyboard extends LinearLayout {
         }
         private void drawFace(Canvas c) {
             float w=getWidth(),h=getHeight(),x=w*.5f,y=h*.5f;
-            float inset=unit*(theme.neumorphic ? 2.4f : 2f);
-            float top=unit*(theme.neumorphic ? 3.2f : 3f),base=h-top;
-            float radius=Math.min(unit*(theme.neumorphic ? 8.5f : 6.5f),(base-top)*.32f);
+            float inset=unit*(theme.plush ? 2.6f : theme.neumorphic ? 2.4f : 2f);
+            float top=unit*(theme.plush ? 2.8f : theme.neumorphic ? 3.2f : 3f),base=h-top;
+            float radius=theme.plush
+                    ? Math.min(unit*12.5f,(base-top)*.44f)
+                    : Math.min(unit*(theme.neumorphic ? 8.5f : 6.5f),(base-top)*.32f);
             boolean down=isPressed(),action=face==confirm;
+            String tag=(String)getTag();
             // A press changes the tint, not the position of the legend or the bevel.
             int currentFace=down ? (action?confirmDown:active) : capFace;
-            if(theme.neumorphic) {
+            if(theme.plush) {
+                // Cute macaron plush skeuomorphic keycaps: pastel color variety + fluffy halo shadow + 3D pillow cushion.
+                int capColor=currentFace;
+                int skirtColor;
+                if(action) {
+                    skirtColor=0xffc75973;
+                } else if("shift".equals(tag) || "delete".equals(tag)) {
+                    if(!down) capColor=0xffe5ddf4; // pastel lavender-lilac
+                    skirtColor=0xffc8bddc;
+                } else if("space".equals(tag)) {
+                    if(!down) capColor=0xfffff7e6; // fluffy butter-cream
+                    skirtColor=0xffe5d5ba;
+                } else if(capFace==control) {
+                    skirtColor=0xffb4d2c5; // deeper pistachio-mint skirt
+                } else {
+                    skirtColor=0xffe3d3cc; // warm rose-cream skirt
+                }
+                float pressDrop=down ? unit*1.5f : 0f;
+                float capTop=top+pressDrop, capBottom=base-unit*2.2f+pressDrop;
+                fill.setStyle(Paint.Style.FILL);
+                if(!down) {
+                    // 3-layer fluffy diffused halo shadow (毛绒绒柔光影)
+                    fill.setColor(0x1278544b);
+                    c.drawRoundRect(inset-unit*0.6f,top+unit*2.6f,w-inset+unit*0.6f,base+unit*1.2f,radius+unit*1.0f,radius+unit*1.0f,fill);
+                    fill.setColor(0x1f78544b);
+                    c.drawRoundRect(inset-unit*0.2f,top+unit*1.9f,w-inset+unit*0.2f,base+unit*0.55f,radius+unit*0.5f,radius+unit*0.5f,fill);
+                }
+                // Tactile 3D macaron cushion skirt (拟物厚度底座)
+                fill.setColor(skirtColor);
+                c.drawRoundRect(inset,top+unit*1.6f,w-inset,base,radius,radius,fill);
+                // Chubby pillow keycap top
+                fill.setColor(capColor);
+                c.drawRoundRect(inset,capTop,w-inset,capBottom,radius,radius,fill);
+                // Soft felt/plush micro-grain overlay
+                if(plushPaint==null) plushPaint=makePlushPaint();
+                c.drawRoundRect(inset,capTop,w-inset,capBottom,radius,radius,plushPaint);
+                if(!down) {
+                    // Puffy cloud-like top dome sheen
+                    fill.setColor(action ? 0x26ffffff : 0x72ffffff);
+                    float domeInset=inset+unit*1.8f;
+                    c.drawRoundRect(domeInset,capTop+unit*0.9f,w-domeInset,capTop+(capBottom-capTop)*0.40f,radius*0.8f,radius*0.8f,fill);
+                    // Cozy soft inner rim
+                    fill.setStyle(Paint.Style.STROKE);
+                    float stroke=Math.max(1f,unit*0.85f);
+                    fill.setStrokeWidth(stroke);
+                    fill.setColor(action ? 0x40ffffff : 0xb0ffffff);
+                    float half=stroke*.5f;
+                    c.drawRoundRect(inset+half,capTop+half,w-inset-half,capBottom-half,radius,radius,fill);
+                    fill.setStyle(Paint.Style.FILL);
+                }
+                y+=pressDrop-unit*1.0f;
+            } else if(theme.neumorphic) {
                 // Dual-light soft neumorphic extrusion: diffused bottom-right shadow + top-left ambient lift.
                 fill.setStyle(Paint.Style.FILL);
                 fill.setColor((rim & 0x00ffffff) | (theme.dark ? 0x55000000 : 0x66000000));
@@ -1553,28 +1610,37 @@ final class Keyboard extends LinearLayout {
                 c.drawRoundRect(inset+half,top+half,w-inset-half,base-unit*0.4f-half,radius,radius,fill);
                 fill.setStyle(Paint.Style.FILL);
             } else {
+                // Restrained, softly diffused velvet keycap shadow + subtle tactile bevel (zero alloc).
                 fill.setStyle(Paint.Style.FILL);
-                fill.setColor(rim);
-                c.drawRoundRect(inset,top+unit*1.15f,w-inset,base,radius,radius,fill);
-                float capTop=top, capBottom=base-unit;
-                fill.setStyle(Paint.Style.FILL);
+                if(!down) {
+                    // Soft ambient feather shadow beneath keycap
+                    fill.setColor((rim & 0x00ffffff) | (theme.dark ? 0x36000000 : 0x16000000));
+                    c.drawRoundRect(inset-unit*0.25f,top+unit*1.85f,w-inset+unit*0.25f,base+unit*0.65f,radius+unit*0.4f,radius+unit*0.4f,fill);
+                    // Grounded contact shadow lip
+                    fill.setColor(rim);
+                    c.drawRoundRect(inset+unit*0.15f,top+unit*1.15f,w-inset-unit*0.15f,base+unit*0.05f,radius,radius,fill);
+                }
+                float pressDrop=down ? unit*0.55f : 0f;
+                float capTop=top+pressDrop, capBottom=base-unit+pressDrop;
                 fill.setColor(currentFace);
                 c.drawRoundRect(inset,capTop,w-inset,capBottom,radius,radius,fill);
                 if(!down) {
-                    // Sculpted keycap contour: crisp top specular rim in dark themes, subtle hairline on light caps.
+                    // Subtle matte velvet top sheen (reduces flatness without glossy glare)
+                    fill.setColor(action ? 0x12ffffff : (theme.dark ? 0x0cffffff : 0x26ffffff));
+                    c.drawRoundRect(inset+unit*0.5f,capTop+unit*0.4f,w-inset-unit*0.5f,capTop+(capBottom-capTop)*0.48f,radius,radius,fill);
+                    // Delicate top-edge micro-highlight + restrained contour
                     fill.setStyle(Paint.Style.STROKE);
-                    float stroke=Math.max(1f,unit*(theme.dark ? .75f : .55f));
+                    float stroke=Math.max(1f,unit*(theme.dark ? .7f : .55f));
                     fill.setStrokeWidth(stroke);
                     if(action) fill.setColor(0x28ffffff);
                     else if(theme.dark) fill.setColor(currentFace==paper ? highlight : (highlight & 0x00ffffff) | 0x0e000000);
-                    else fill.setColor(currentFace==paper ? divider : 0x12000000);
+                    else fill.setColor(currentFace==paper ? divider : 0x16000000);
                     float half=stroke*.5f;
                     c.drawRoundRect(inset+half,capTop+half,w-inset-half,capBottom-half,radius,radius,fill);
                     fill.setStyle(Paint.Style.FILL);
                 }
             }
-            y-=unit*.5f;
-            String tag=(String)getTag();
+            if(!theme.plush) y-=unit*.5f;
             CharSequence text=getText();
 
             int icon="delete".equals(tag)?KeyArt.ERASE:

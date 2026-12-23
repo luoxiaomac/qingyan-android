@@ -541,7 +541,9 @@ public class MainActivity extends Activity {
                 for(int x=0;x<(y==0?4:3);x++) {
                     View key=new View(this);
                     int fill=y==0 || x==1?colors.paper:x==0?colors.control:colors.confirm;
-                    key.setBackground(colors.neumorphic
+                    key.setBackground(colors.plush
+                            ? bordered(fill,6,colors.rim,1)
+                            : colors.neumorphic
                             ? bordered(fill,4,colors.rim,1)
                             : shape(fill,3));
                     LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-1,y==1 && x==1?2.2f:1);
@@ -558,7 +560,7 @@ public class MainActivity extends Activity {
             caption.setPadding(0,dp(6),0,0);
             item.addView(caption,-1,-2);
             cards[i]=item;
-            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-1,1);
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);
             if((i-1)%3>0) lp.leftMargin=dp(7);
             row.addView(item,lp);
             item.setOnClickListener(v->{
@@ -649,7 +651,7 @@ public class MainActivity extends Activity {
             height.setMax(40);
             height.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener(){
                 public void onProgressChanged(android.widget.SeekBar b,int value,boolean user) {
-                    size.setText("键盘高度 "+(value+85)+"%"+(value==15?" · 默认":""));
+                    size.setText("键盘高度 "+(value+85)+"%"+(value==13?" · 默认":""));
                     if(user && !b.isPressed()) p.edit().putInt("height",value+85).apply();
                 }
                 public void onStartTrackingTouch(android.widget.SeekBar b) {}
@@ -657,9 +659,9 @@ public class MainActivity extends Activity {
                     p.edit().putInt("height",b.getProgress()+85).apply();
                 }
             });
-            int percent=p.getInt("height",100);
+            int percent=p.getInt("height",98);
             height.setProgress(percent-85);
-            size.setText("键盘高度 "+percent+"%"+(percent==100?" · 默认":""));
+            size.setText("键盘高度 "+percent+"%"+(percent==98?" · 默认":""));
             height.setContentDescription("键盘高度");
             appearance.addView(height,-1,dp(42));
             EditText trial=field("点这里试打",InputType.TYPE_CLASS_TEXT);

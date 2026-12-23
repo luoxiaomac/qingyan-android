@@ -31,7 +31,7 @@ final class Profile {
             }
         }
         JSONObject out=new JSONObject().put("version",1).put("theme",exportTheme)
-                .put("height",p.getInt("height",100)).put("symbolSwipe",p.getInt("symbolSwipe",0))
+                .put("height",p.getInt("height",98)).put("symbolSwipe",p.getInt("symbolSwipe",0))
                 .put("colors",new JSONObject(exportColors));
         JSONArray marks=new JSONArray();
         for(String mark:p.getString("ninePunctuation","，\n。\n？\n！\n…\n、").split("\n")) marks.put(mark);
@@ -141,7 +141,7 @@ final class Profile {
             if(t>=0 && t<Appearance.THEMES.length) clean.put("theme",t);
         }
         if(src.has("height") && src.opt("height") instanceof Number) {
-            int h=src.optInt("height",100);
+            int h=src.optInt("height",98);
             if(h>=85 && h<=125) clean.put("height",h);
         }
         if(src.has("symbolSwipe") && src.opt("symbolSwipe") instanceof Number) {
