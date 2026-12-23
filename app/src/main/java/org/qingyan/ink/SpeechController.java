@@ -22,18 +22,27 @@ final class SpeechController {
             Executors.newSingleThreadExecutor(r -> new Thread(r, "ink-mic"));
 
     private Microphone.Clip clip, warm;
+    private OfflineVoice offline;
+    private OfflineStream streamSession;
     private final Runnable expireWarm = this::discardWarm;
 
-    void prepareSpace(boolean preRoll) {
+    private final Runnable startModel = this::warmIfHeld;
+    private void warmIfHeld() {
+        if (warm != null && ime.toolsAllowed()) prepareOfflinePanel();
+    }
+    void prepareSpace(boolean preRoll, boolean local) {
         discardWarm();
         if (ime.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != 0) return;
         Microphone.Clip pending = new Microphone.Clip();
         warm = pending;
         microphone.execute(() -> pending.prepare(ime, preRoll));
+        // Most taps are over before this point. Never open the model on every keystroke.
+        if (local) ui.postDelayed(startModel, 150);
         ui.postDelayed(expireWarm, 900);
     }
 
     void discardWarm() {
+        ui.removeCallbacks(startModel);
         ui.removeCallbacks(expireWarm);
         Microphone.Clip pending = warm;
         warm = null;
@@ -48,6 +57,14 @@ final class SpeechController {
     private int voiceClears;
     private AlertDialog recovery;
 
+    private volatile short[] readings;
+    private VoiceHints hint;
+    private String[] hintActions;
+    void prepareOfflinePanel() {
+        if (clip != null) return;
+        if (offline == null) offline = new OfflineVoice(ime);
+        offline.prewarm();
+    }
     private String receipt;
     private InputConnection receiptEditor;
     private int receiptEnd;
@@ -70,14 +87,10 @@ final class SpeechController {
     boolean waiting() { return clip != null && clip.released; }
     boolean cancelling() { return clip != null && clip.cancelHint; }
     boolean activeSpace() { return clip != null && clip.fromSpace && !clip.released && !clip.cancelled; }
-    boolean handsFree() { return activeSpace() && clip.handsFree; }
-
     void releaseSpace(boolean cancel) {
-        if (!activeSpace() || clip.handsFree) return;
-        if (cancel) { ime.cancelVoice(); return; }
-        // Finger up does not end capture, even if the mic is still starting.
-        clip.handsFree = true;
-        clip.cancelHint = false;
+        if (!activeSpace()) return;
+        if (cancel || clip.cancelHint) { ime.cancelVoice(); return; }
+        clip.released = true;
         ime.refreshTools();
     }
 
@@ -85,11 +98,12 @@ final class SpeechController {
 
     String[] receiptLabels(SharedPreferences prefs) {
         if (receipt == null) return null;
+        if (hintActions != null) return hintActions;
         return prefs.contains("secret") ? TRANSLATE_ACTIONS : SPEECH_ACTIONS;
     }
 
     int[] languages(SharedPreferences prefs) {
-        if (!prefs.contains("secret")) return new int[]{-1};
+        if (OfflineVoice.enabled(prefs) || !prefs.contains("secret")) return new int[]{-1};
         int mask = prefs.getInt("speechLangs", 3);
         return IntStream.range(-1, Cloud.LANG.length - 1)
                 .filter(i -> i < 0 || (mask & (1 << i)) != 0).toArray();
@@ -107,6 +121,8 @@ final class SpeechController {
 
     void dropReceipt() {
         ui.removeCallbacks(doneSpeech);
+        hint = null;
+        hintActions = null;
         receipt = null;
         receiptEditor = null;
     }
@@ -115,7 +131,15 @@ final class SpeechController {
         voiceEditor = null;
     }
 
+    void releaseIdleModel() {
+        if (offline != null && streamSession == null) offline.close();
+    }
+
     void cancelAll() {
+        boolean streamWasActive = streamSession != null;
+        if (streamSession != null) streamSession.cancel();
+        streamSession = null;
+        if (streamWasActive && offline != null) offline.close();
         discardWarm();
         if (recovery != null) { recovery.dismiss(); recovery = null; }
         if (clip != null) clip.cancel();
@@ -125,6 +149,7 @@ final class SpeechController {
 
     void shutdown() {
         cancelAll();
+        releaseIdleModel();
         dropReceipt();
         microphone.shutdown(); // Let the queued hardware release finish.
     }
@@ -205,6 +230,12 @@ final class SpeechController {
             return;
         }
         if (!ime.canSpeak()) return;
+        boolean local = OfflineVoice.enabled(prefs);
+        if (local && !OfflineVoice.installed(ime)) {
+            discardWarm();
+            ime.notice("离线包不可用，请在语音设置里检查");
+            return;
+        }
         if (ime.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != 0) {
             ime.startActivity(new Intent(ime, Microphone.class)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
@@ -212,6 +243,7 @@ final class SpeechController {
         }
         Microphone.Clip recording = fromSpace && warm != null ? warm : new Microphone.Clip();
         if (recording == warm) {
+            ui.removeCallbacks(startModel);
             ui.removeCallbacks(expireWarm);
             warm = null;
         } else discardWarm();
@@ -224,7 +256,29 @@ final class SpeechController {
         voiceClears = 0;
         ime.resetBoundary();
         recording.fromSpace = fromSpace;
-        if (prefs.getInt("speech", 0) != 0) {
+        recording.offline = local;
+        if (local) {
+            if (offline == null) offline = new OfflineVoice(ime);
+            offline.warm();
+            if (readings == null && !prefs.getString("offlineChoices", "").isEmpty()) {
+                new Thread(() -> {
+                    try (java.io.InputStream in = ime.getAssets().open("voice.bin")) {
+                        readings = VoiceHints.load(in);
+                    } catch (java.io.IOException ignored) { /* exact aliases still work */ }
+                }, "ink-voice-readings").start();
+            }
+            boolean boost = prefs.getBoolean("offlineName", true);
+            String hints = prefs.getString("offlineTerms", "");
+            OfflineStream session = new OfflineStream(
+                    (audio, itn, reply) -> offline.recognize(audio, boost, hints, itn, reply),
+                    prefs.getBoolean("offlineItn", true),
+                    text -> previewOffline(recording, text),
+                    text -> finishOffline(prefs, recording, text));
+            streamSession = session;
+            recording.localFrames = frame -> ui.post(() -> {
+                if (clip == recording && !recording.cancelled) session.accept(frame);
+            });
+        } else if (prefs.getInt("speech", 0) != 0) {
             LiveSpeech stream = new LiveSpeech(prefs, text -> ui.post(() -> {
                 if (clip != recording || recording.cancelled || ime.isPrivate() || !ime.isShowing()
                         || voiceEditor == null || voiceEditor != ime.getCurrentInputConnection()
@@ -249,8 +303,14 @@ final class SpeechController {
         String source = receipt;
         int end = receiptEnd;
         InputConnection c = receiptEditor;
+        VoiceHints choice = index == 0 ? hint : null;
+        if (hintActions != null) index--;
         dropReceipt();
         ime.refreshTools();
+        if (choice != null) {
+            replaceSpeech(c, source, end, choice.result);
+            return;
+        }
         if (index == 2 && prefs.contains("secret")) {
             if (speechMatches(c, source, end))
                 ime.sendCloud(task -> task.rewrite(prefs, source, 0), null, t -> replaceSpeech(c, source, end, t));
@@ -395,6 +455,47 @@ final class SpeechController {
         }
     }
 
+    private void previewOffline(Microphone.Clip recording, String text) {
+        if (clip != recording || recording.cancelled || recording.released || recording.cancelHint
+                || !ime.isShowing() || ime.isPrivate() || voiceEditor == null
+                || voiceEditor != ime.getCurrentInputConnection() || text.equals(provisional)
+                || (provisional.isEmpty() && !ime.cursorCollapsed())) return;
+        if (voiceEditor.setComposingText(text, 1)) {
+            if (provisional.isEmpty() && ime.cursorPos() >= 0) voiceAnchor = ime.cursorPos();
+            provisional = text;
+        }
+        if (ime.board != null) ime.board.voiceTranscript(text);
+    }
+
+    private void finishOffline(SharedPreferences prefs, Microphone.Clip recording, String text) {
+        if (clip != recording || recording.cancelled) return;
+        clip = null;
+        streamSession = null;
+        if (text == null) recording.cancel();
+        if (text == null || text.isEmpty()) offline.close();
+        boolean valid = OfflineVoice.enabled(prefs) && !ime.isPrivate() && ime.isShowing()
+                && voiceEditor != null && voiceEditor == ime.getCurrentInputConnection();
+        if (!valid || text == null || text.isEmpty()) {
+            clearSpeech();
+            if (valid) ime.notice(text == null ? "离线听写未完成，请检查离线包" : "没听清，请再说一次");
+        } else {
+            // Keep composing active until commitText replaces it, including the last syllable.
+            dropReceipt();
+            commitSpeech(prefs, text);
+            if (receipt != null) {
+                hint = VoiceHints.find(receipt, prefs.getString("offlineChoices", ""), readings);
+                if (hint != null) {
+                    String[] base = receiptLabels(prefs);
+                    hintActions = new String[base.length + 1];
+                    hintActions[0] = "→" + hint.target;
+                    System.arraycopy(base, 0, hintActions, 1, base.length);
+                }
+            }
+            resetVoiceState();
+        }
+        ime.render();
+    }
+
     private void capture(SharedPreferences prefs, Microphone.Clip recording) {
         microphone.execute(() -> {
             try {
@@ -407,7 +508,7 @@ final class SpeechController {
                         recording.ready = true;
                         ime.tap(ime.board, false);
                         ime.board.voiceState();
-                        if (recording.fromSpace && !recording.cancelHint && !recording.handsFree) ime.board.audio(volume, "上滑取消");
+                        if (recording.fromSpace && !recording.cancelHint) ime.board.audio(volume, "上滑取消");
                     }
                     ime.board.audio(volume, null);
                 }), remain -> ui.post(() -> {
@@ -415,6 +516,13 @@ final class SpeechController {
                     if (!recording.cancelHint) ime.board.audio(0, "还剩 " + remain + " 秒");
                 }));
                 if (recording.cancelled) return;
+                if (recording.offline) {
+                    ui.post(() -> {
+                        if (clip == recording && !recording.cancelled && streamSession != null)
+                            streamSession.finish();
+                    });
+                    return;
+                }
                 boolean silent = SpaceHold.silent(pcm);
                 ui.post(() -> {
                     if (clip != recording || recording.cancelled) return;
@@ -432,6 +540,11 @@ final class SpeechController {
                     clip = null;
                     clearSpeech();
                     ime.render();
+                    if (recording.offline) {
+                        if (streamSession != null) streamSession.cancel();
+                        streamSession = null;
+                        offline.close();
+                    }
                     // Stop can beat mic startup or the 120 ms minimum clip length.
                     if (recording.released && failure instanceof Microphone.ShortClip) return;
                     ime.notice(failure instanceof Microphone.RouteError

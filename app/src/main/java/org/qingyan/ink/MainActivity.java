@@ -291,6 +291,7 @@ public class MainActivity extends Activity {
     private static final int IMPORT_PROFILE=16,EXPORT_PROFILE=17,EXPORT_PROFILE_TEXT=18;
     static final int PICK_PACK = 4, PICK_NEURAL=15;
     private LinearLayout saveBar;
+    Runnable refreshOffline;
     static final int HOME=0, LOOK=1, TRANSLATE=2, SPEAK=3, PACKS=4, PRIVACY=5;
     private static final String[] TITLES={"轻言","键盘与手感","AI 与翻译","语音输入","词典与模型","输入与隐私"};
     private final TextView[] summaries=new TextView[TITLES.length];
@@ -314,7 +315,7 @@ public class MainActivity extends Activity {
         android.content.SharedPreferences p=Cloud.prefs(this);
         summaries[LOOK].setText(Appearance.themeName(p));
         summaries[TRANSLATE].setText(p.contains("secret")?Cloud.LANG[p.getInt("language",1)].split("（")[0]:"未设置");
-        summaries[SPEAK].setText(p.contains("voiceSecret")?new String[]{"Whisper","腾讯","豆包"}[p.getInt("speech",0)]:"未设置");
+        summaries[SPEAK].setText(OfflineVoice.enabled(p)?(OfflineVoice.installed(this)?"离线中文":"离线包未安装"):p.contains("voiceSecret")?new String[]{"Whisper","腾讯","豆包"}[p.getInt("speech",0)]:"未设置");
         summaries[PRIVACY].setText(p.getBoolean("learn",true)?"学习已开":"学习已关");
         refreshPackSummary();
     }
@@ -351,6 +352,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        if(refreshOffline!=null) refreshOffline.run();
         if(section==HOME) getContentResolver().registerContentObserver(
                 Settings.Secure.getUriFor(Settings.Secure.DEFAULT_INPUT_METHOD),false,imeChange);
         Cloud.prefs(this).registerOnSharedPreferenceChangeListener(neuralWatch);
@@ -769,7 +771,7 @@ public class MainActivity extends Activity {
         v.setPadding(0,dp(5),0,dp(2));
         panel.addView(v);
     }
-    private Switch option(LinearLayout panel,String text,boolean checked) {
+    Switch option(LinearLayout panel,String text,boolean checked) {
         Switch v=new Switch(this);
         v.setText(text);
         v.setTextSize(15);

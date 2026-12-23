@@ -19,12 +19,6 @@ final class SpaceHold {
         return armed || second;
     }
 
-    static boolean stopTarget(float x,float y,float width,float height,float density) {
-        float radius=Math.min(31*density,height*.19f);
-        float dx=Math.abs(x-width*.5f), dy=y-height*.45f;
-        // The stop orb and the label beneath it share one thumb-sized target.
-        return dx<=48*density && dy>=-radius-10*density && dy<=radius+54*density;
-    }
     static int delay(int mode,long now,long lastLetter) {
         boolean typing=lastLetter>0 && now>=lastLetter && now-lastLetter<400;
         switch(mode) {

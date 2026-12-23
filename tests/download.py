@@ -11,9 +11,10 @@ with tempfile.TemporaryDirectory() as folder:
                     "-keystore", key, "-storetype", "PKCS12", "-storepass", "localtest",
                     "-dname", "CN=localhost", "-ext", "SAN=ip:127.0.0.1", "-validity", "1"], check=True)
     subprocess.run(["javac", "-encoding", "UTF-8", "-d", folder, "tests/DownloadTest.java",
-                    "tests/SpeechTest.java","app/src/main/java/org/qingyan/ink/SpeechFrames.java",
+                    "tests/OfflineStreamTest.java","app/src/main/java/org/qingyan/ink/OfflineStream.java","tests/SpeechTest.java","app/src/main/java/org/qingyan/ink/SpeechFrames.java",
                     "app/src/main/java/org/qingyan/ink/SpeechRace.java",
                     "app/src/main/java/org/qingyan/ink/Hotwords.java",
+                    "app/src/main/java/org/qingyan/ink/VoiceHints.java",
                     "app/src/main/java/org/qingyan/ink/ErrorText.java",
                     "app/src/main/java/org/qingyan/ink/Personal.java",
                     "tests/ToolsTest.java","app/src/main/java/org/qingyan/ink/Dictation.java","tests/SocketTest.java","app/src/main/java/org/qingyan/ink/SpeechSocket.java","app/src/main/java/org/qingyan/ink/CodeHint.java",
@@ -30,3 +31,4 @@ with tempfile.TemporaryDirectory() as folder:
     subprocess.run(["java", "-ea", "-cp", folder, "org.qingyan.ink.ToolsTest"], cwd=root, check=True)
     subprocess.run(["java", "-ea", "-cp", folder, "org.qingyan.ink.SocketTest", key], check=True, timeout=25)
     subprocess.run(["java", "-ea", "-cp", folder, "org.qingyan.ink.SpeechTest"], check=True, timeout=10)
+    subprocess.run(["java", "-ea", "-cp", folder, "org.qingyan.ink.OfflineStreamTest"], check=True, timeout=10)

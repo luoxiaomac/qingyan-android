@@ -61,6 +61,65 @@ final class ServiceSettings {
             ui.toggle(aiHub, "选中 / 复制 · AI 怎么回", "aiReply", true);
             ui.note(aiHub, "配置下方大模型后自动解锁：选中润色/精简/翻译、语音 5 秒一键润色、刷 X 复制推文或选字出 3 条回复。");
         }
+        if (speech) {
+            LinearLayout local = ui.card(body, "离线听写");
+            Switch offline = ui.option(local, "使用离线中文", OfflineVoice.enabled(p));
+            TextView status = ui.label("", 13, ui.subtleColor, false);
+            local.addView(status);
+            ui.refreshOffline = () -> {
+                boolean installed = OfflineVoice.installed(ui);
+                offline.setEnabled(installed || offline.isChecked());
+                status.setText(installed && !OfflineVoice.supportsTerms(ui)
+                        ? "离线听写已安装，更新扩展至第 2 版后可使用离线热词。"
+                        : installed ? "已安装 · 最长 60 秒，边说边预览，停止后定稿。无需密钥，不自动转云端。"
+                        : "请安装同版本轻言离线听写扩展包，约 228 MiB。");
+            };
+            local.addView(ui.action("离线自检（不使用麦克风）",false,v->{
+                v.setEnabled(false);
+                status.setText("正在测试离线模型…");
+                OfflineVoice.probe(ui,result->{status.setText(result);v.setEnabled(true);});
+            }));
+            offline.setOnCheckedChangeListener((v, checked) -> {
+                p.edit().putBoolean(OfflineVoice.KEY, checked).apply();
+                ui.recreate();
+            });
+            ui.refreshOffline.run();
+            if (OfflineVoice.enabled(p)) {
+                ui.toggle(local, "长句自动标点与数字规整（约 7 秒起）", "offlineItn", true);
+                ui.toggle(local, "优先识别「轻言输入法」", "offlineName", true);
+                ui.toggle(local, "听写去掉末尾标点", "trimSpeechEnd", true);
+                EditText hints = ui.field("离线热词，例如公司名、地名", 0);
+                hints.setText(p.getString("offlineTerms", ""));
+                local.addView(hints);
+                ui.note(local, "仅本机使用，逗号分隔，最多 20 个词，每个 3–10 个汉字。生僻字和多音字可能不生效。");
+                local.addView(ui.action("保存离线热词", false, v -> {
+                    try {
+                        String value=Hotwords.offline(hints.getText().toString());
+                        p.edit().putString("offlineTerms",value).apply();
+                        hints.setText(value);
+                        Toast.makeText(ui,value.isEmpty()?"已清空离线热词":"已保存，下次听写生效",0).show();
+                    } catch(IllegalArgumentException invalid) {
+                        hints.setError(invalid.getMessage());
+                    }
+                }));
+                EditText choices = ui.field("点选改词，例如 轻言，会员=混元", 0);
+                choices.setText(p.getString("offlineChoices", ""));
+                local.addView(choices);
+                ui.note(local, "两字专名按同音提示，也可填 原词=目标词。逗号分隔，听写后点选才替换。");
+                local.addView(ui.action("保存改词提示", false, v -> {
+                    try {
+                        String value=VoiceHints.normalize(choices.getText().toString());
+                        p.edit().putString("offlineChoices",value).apply();
+                        choices.setText(value);
+                        Toast.makeText(ui,value.isEmpty()?"已清空提示":"已保存，下次听写生效",0).show();
+                    } catch(IllegalArgumentException invalid) {
+                        choices.setError(invalid.getMessage());
+                    }
+                }));
+                ui.note(local, "关闭离线听写可回到原来的云端设置。");
+                return null;
+            }
+        }
         LinearLayout card = ui.card(body, speech ? "识别服务" : "大模型与翻译接口");
         Switch auto = speech ? null : new Switch(ui);
         Switch second = speech ? new Switch(ui) : null;

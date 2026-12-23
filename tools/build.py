@@ -10,6 +10,7 @@ import zipfile
 import binary
 import builtin
 import snapshot
+import voice
 
 root = Path(__file__).resolve().parents[1]
 os.chdir(root)
@@ -45,7 +46,22 @@ def check(sanitize):
         run(sys.executable, "tests/composition.py")
 
 
-def apk():
+def voice_readings():
+    table = bytearray(2 * (0xa000 - 0x4e00))
+    codes = {}
+    for line in (root / "data/dictionary.tsv").read_text().splitlines():
+        if not line or line.startswith("#"):
+            continue
+        word, reading = line.split("\t")[:2]
+        if len(word) == 1 and 0x4e00 <= ord(word) < 0xa000:
+            offset = 2 * (ord(word) - 0x4e00)
+            if not any(table[offset:offset+2]):
+                code = codes.setdefault(reading, len(codes)+1)
+                table[offset:offset+2] = code.to_bytes(2, "big")
+    return table
+
+
+def apk(with_model):
     work = dest / "android"
     if work.is_dir():
         shutil.rmtree(work)
@@ -59,6 +75,13 @@ def apk():
         "-d", work/"classes", *sorted((app/"java").rglob("*.java")), *sorted((work/"gen").rglob("*.java")))
     run("jar", "cf", work/"java.jar", "-C", work/"classes", ".")
     run(bt/"d8", "--min-api", "26", "--lib", jar, "--output", work/"dex", work/"java.jar")
+    asr = voice.prepare(with_model)
+    libs = asr/"jni"/"arm64-v8a"
+    run(sys.executable,"offline-asr/words.py",asr/"tokens.txt",work/"vocabulary.inc")
+    run(tools/"aarch64-linux-android26-clang++","-std=c++17","-O3","-fPIC","-shared","-static-libstdc++",
+        "-fvisibility=hidden","-Wl,-z,max-page-size=16384","-Wl,--no-undefined","-Wl,-s",
+        "-I"+str(work),"-I"+str(asr/"headers"),"offline-asr/pack/decoder.cpp","offline-asr/local.cpp",
+        "-L"+str(libs),"-lonnxruntime","-landroid","-o",work/"libqyvoice.so")
     native = work/"libink.so"
     run(tools/"aarch64-linux-android26-clang++", *compile_options, "-fno-rtti", "-fno-exceptions",
         "-fvisibility=hidden", "-fPIC", "-shared", "-nostdlib++", "-Wl,-z,max-page-size=16384",
@@ -68,8 +91,13 @@ def apk():
         package.write(work/"dex/classes.dex", "classes.dex")
         for name in ("en_words.tsv","en_shortcuts.tsv","en_mixed.tsv","zh_s2t.tsv"):
             package.write(root/"data"/name,"assets/"+name,compress_type=zipfile.ZIP_DEFLATED)
+        package.writestr("assets/voice.bin", voice_readings(), compress_type=zipfile.ZIP_DEFLATED)
         package.write(dest/"ink.qyd","assets/ink.qyd",compress_type=zipfile.ZIP_STORED)
         package.write(native, "lib/arm64-v8a/libink.so")
+        for lib in (libs/"libonnxruntime.so",work/"libqyvoice.so"):
+            package.write(lib,"lib/arm64-v8a/"+lib.name)
+        for doc in (asr/n for n,_,_ in voice.groups["notices"]):
+            package.write(doc,"assets/legal/voice/"+doc.name)
         package.writestr("assets/legal/SOURCE.sha256", sources)
         package.write("LICENSE", "assets/legal/MITNC-1.0.txt")
         for path in sorted((root/"data/licenses").glob("*.txt")):
@@ -77,12 +105,31 @@ def apk():
         package.write("NOTICE.md", "assets/legal/NOTICE.md")
         for name in ("NOTICE", "NOTICE.toolchain"):
             package.write(ndk/name, "assets/legal/NDK-" + name + ".txt")
-    run(bt/"zipalign", "-f", "-P", "16", "4", work/"base.apk", work/"aligned.apk")
+    sign(work/"base.apk", dest/"qingyan-arm64-preview.apk")
+    if with_model:
+        voice.terms(root)
+        data = work/"model.apk"
+        run(bt/"aapt2","link","-I",jar,"--manifest",root/"offline-asr/pack/AndroidManifest.xml","-o",data)
+        with zipfile.ZipFile(data,"a",compression=zipfile.ZIP_DEFLATED) as package:
+            package.write(asr/"model.int8.onnx","assets/model.int8.onnx",compress_type=zipfile.ZIP_STORED)
+            package.write(asr/"tokens.txt","assets/tokens.txt")
+            package.write(asr/"default.dat","assets/terms.dat")
+            package.write(asr/"notices/FunASR.txt","assets/legal/FunASR.txt")
+            package.write("NOTICE.md","assets/legal/NOTICE.md")
+            package.write("LICENSE","assets/legal/MITNC-1.0.txt")
+            package.writestr("assets/legal/SOURCE.sha256",sources)
+            for path in sorted((root/"data/licenses").glob("*.txt")):
+                package.write(path,"assets/legal/dictionary/"+path.name)
+        sign(data,dest/"qingyan-offline-preview.apk")
+
+
+def sign(base,signed):
+    work = dest/"android"
+    run(bt/"zipalign", "-f", "-P", "16", "4", base, work/"aligned.apk")
     key = dest / "preview.keystore"
     if not key.exists():
         run("keytool", "-genkeypair", "-keystore", key, "-storepass", "android", "-keypass", "android",
             "-alias", "preview", "-keyalg", "RSA", "-keysize", "2048", "-validity", "3650", "-dname", "CN=Local Preview")
-    signed = dest / "qingyan-arm64-preview.apk"
     run(bt/"apksigner", "sign", "--ks", key, "--ks-pass", "pass:android", "--out", signed, work/"aligned.apk")
     run(bt/"apksigner", "verify", signed)
     run(bt/"zipalign", "-c", "-P", "16", "4", signed)
@@ -91,12 +138,12 @@ def apk():
 
 if __name__ == "__main__":
     target = sys.argv[1] if len(sys.argv) == 2 else "all"
-    if target not in ("test", "sanitize", "apk", "all"):
-        raise SystemExit("Choose test | sanitize | apk | all")
+    if target not in ("test", "sanitize", "apk", "release", "all"):
+        raise SystemExit("Choose test | sanitize | apk | release | all")
     sources = snapshot.manifest()
     builtin.generate(dest/"ink.qyd")
-    if target != "apk":
+    if target not in ("apk","release"):
         check(target == "sanitize")
-    if target in ("apk", "all"):
-        apk()
-        snapshot.snapshot()
+    if target in ("apk", "release", "all"):
+        apk(target=="release")
+        snapshot.snapshot(target=="release")
