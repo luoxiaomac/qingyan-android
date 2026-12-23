@@ -40,7 +40,7 @@
 
 先装[轻言主程序](https://github.com/luoxiaomac/qingyan-android/releases/download/v0.3.1-preview/qingyan-arm64-preview.apk)。需要离线听写时，再装[中文语音扩展](https://github.com/luoxiaomac/qingyan-android/releases/download/v0.3.1-preview/qingyan-offline-preview.apk)（约 228 MiB），在「语音输入」开启「使用离线中文」。可以先点自检，无需开麦。
 
-- **按住说，松手上屏。** 最长 60 秒，边说边预览。长句可自动加标点、规整数字，支持离线热词和点选改词。
+- **按住说，松手上屏。** 最长 60 秒，边说边预览。定稿可自动加标点、规整数字，支持离线热词和点选改词。
 - **离线识别无需密钥。** 音频在手机上处理，失败不会自动转云端。主包包含 ONNX Runtime，SenseVoiceSmall 模型可以单独卸载。
 - **云端服务分开保存密钥。** 切换服务不用反复填写，接口明确返回欠费时会提示充值。
 
@@ -84,7 +84,7 @@
 
 ## 日常打字与隐私
 
-- **安装即用 & 一键满血**：安装 [ARM64 APK](https://github.com/luoxiaomac/qingyan-android/releases/download/v0.3.1-preview/qingyan-arm64-preview.apk)（Android 8.0+），全拼、九键、中英混输（如 `wifimima`、`claudemoxing`）、离线简繁切换、本地算式（`128*35=`）与日期时间（`rq`/`sj`/`xq`）直接可用；内置 81,689 条中文词条、18,000 英文词，首次进入可一键下载（支持官方源 / 国内加速源，全量 SHA-256 校验）**14.5 万纯净宽松许可大词典（含全部基本汉字）**、**4M 神经重排**与**万象简体 LTS 语法模型**。
+- **安装即用 & 一键满血**：安装 [ARM64 APK](https://github.com/luoxiaomac/qingyan-android/releases/download/v0.3.1-preview/qingyan-arm64-preview.apk)（Android 8.0+），全拼、九键、中英混输（如 `wifimima`、`claudemoxing`）、离线简繁切换、本地算式（`128*35=`）与日期时间（`rq`/`sj`/`xq`）直接可用；内置 82,457 条中文词条、18,000 英文词，首次进入可一键下载（支持官方源 / 国内加速源，全量 SHA-256 校验）**14.5 万纯净宽松许可大词典（含全部基本汉字）**、**4M 神经重排**与**万象简体 LTS 语法模型**。
 - **盲打与手感**：全拼支持概率驱动的隐形动态热区与本地触点校准，上滑逗号输句号，横滑空格移光标，九键左侧可滑自定义标点与音节栏；默认 6 档系统原生扎实震动（支持 1–6 档轻重调节或关闭）。
 - **AI 一句话定制**：在「AI 与翻译」或「键盘主题」里直接用自然语言生成皮肤配色、翻译人设或快捷短语，校验通过后自动生效，生成的皮肤会自动保存进你的主题卡片列表（最多 12 套，长按可删）。
 - **离线打字**：拼音、候选排序和个人学习在本机完成。剪贴板历史默认关闭。验证码提示默认开启，仅在普通输入框中检查 60 秒内的非敏感剪贴板，可在设置中关闭。

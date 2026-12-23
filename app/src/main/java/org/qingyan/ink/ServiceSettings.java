@@ -144,7 +144,8 @@ final class ServiceSettings {
             });
             ui.refreshOffline.run();
             if (OfflineVoice.enabled(p)) {
-                ui.toggle(local, "长句自动标点与数字规整（约 7 秒起）", "offlineItn", true);
+                ui.toggle(local, "自动标点与数字规整", "offlineItn", true);
+                ui.note(local, "预览保持原样，定稿时补逗号、句号和数字写法。句尾标点仍由下面的开关处理。");
                 ui.toggle(local, "优先识别「轻言输入法」", "offlineName", true);
                 ui.toggle(local, "听写去掉末尾标点", "trimSpeechEnd", true);
                 EditText hints = ui.field("离线热词，例如公司名、地名", 0);

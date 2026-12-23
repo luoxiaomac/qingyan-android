@@ -41,9 +41,9 @@ final class OfflineStream {
         this.result = result;
     }
 
-    // Previews and short commands keep literal spellings. A long final must
-    // run again even if its PCM happens to match the last raw preview.
-    private boolean formatFinal() { return longItn && total >= LONG_FRAMES * FRAME; }
+    // Previews keep literal spellings. Every final, including short commands,
+    // reruns with ITN when the setting is on, even if the PCM matches the last preview.
+    private boolean formatFinal() { return longItn; }
 
     void accept(byte[] block) {
         if (stopped || ending) return;

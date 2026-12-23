@@ -80,7 +80,16 @@ public class OfflineStreamTest {
         probe.reply("我");
         assert probe.shown.equals(Collections.singletonList("我")) && probe.result.isEmpty();
         probe.stream.finish();
-        assert probe.result.equals(Collections.singletonList("我"));
+        probe.reply("我。");
+        assert probe.result.equals(Collections.singletonList("我。"));
+        assert probe.modes.equals(Arrays.asList(false,true));
+        Test shortFinal=new Test(true);
+        shortFinal.feed(early);
+        shortFinal.reply("今天二十号");
+        shortFinal.stream.finish();
+        shortFinal.reply("今天20号。");
+        assert shortFinal.modes.equals(Arrays.asList(false,true));
+        assert shortFinal.result.equals(Collections.singletonList("今天20号。"));
         byte[] data=new byte[16640];
         random.nextBytes(data);
         Test t=new Test();
