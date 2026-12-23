@@ -18,8 +18,38 @@ import java.util.function.IntConsumer;
 
 /** Builds the Translation (文A) and Speech (语音输入) configuration pages. */
 final class ServiceSettings {
+    // Existing installations keep their active settings in the original keys.
+    // Only inactive providers use a suffix. Move ciphertext without decrypting it.
+    private static final class Slots {
+        final SharedPreferences prefs;
+        final String selector;
+        final String[] fields;
+        Slots(SharedPreferences prefs, boolean speech) {
+            this.prefs = prefs;
+            selector = speech ? "speech" : "provider";
+            fields = speech ? new String[]{"voiceBase", "voiceModel", "voiceSecret", "speechId"}
+                            : new String[]{"base", "model", "secret"};
+        }
+        String key(int index, String field) {
+            return prefs.getInt(selector, 0) == index ? field : field + "." + index;
+        }
+        String read(int index, String field, String fallback) {
+            return prefs.getString(key(index, field), fallback);
+        }
+        void activate(SharedPreferences.Editor edit, int index) {
+            int active = prefs.getInt(selector, 0);
+            if (active == index) return;
+            for (String field : fields) {
+                edit.putString(field + "." + active, prefs.getString(field, null));
+                edit.remove(field + "." + index);
+            }
+        }
+    }
+
     static LinearLayout build(MainActivity ui, LinearLayout body, boolean speech) {
         SharedPreferences p = Cloud.prefs(ui);
+        Slots slots = new Slots(p, speech);
+        LinearLayout buttons = new LinearLayout(ui);
         String urlKey = speech ? "voiceBase" : "base";
         String modelKey = speech ? "voiceModel" : "model";
         String tokenKey = speech ? "voiceSecret" : "secret";
@@ -89,6 +119,13 @@ final class ServiceSettings {
             details.setText(open ? "收起接口设置  ︿" : "接口与模型  ﹀");
         };
         details.setOnClickListener(v -> expand.accept(more.getVisibility() != View.VISIBLE));
+        Spinner services = speech ? channel : provider;
+        IntConsumer showKey = index -> {
+            boolean stored = p.contains(slots.key(index, tokenKey));
+            token.setHint(stored ? "已加密保存 · 留空保留" : speech && index == 1 ? "SecretKey" : "API Key");
+            for (int n = 1; n < buttons.getChildCount(); n++)
+                buttons.getChildAt(n).setVisibility(stored ? View.VISIBLE : View.GONE);
+        };
         if (speech) {
             TextView address = ui.label("接口地址", 13, ui.subtleColor, true);
             TextView modelTitle = ui.label("模型名称", 13, ui.subtleColor, true);
@@ -149,16 +186,17 @@ final class ServiceSettings {
                 words.setVisibility(i == 0 ? View.GONE : View.VISIBLE);
                 if (i != shown[0]) {
                     token.setText("");
-                    appId.setText(i == initial ? savedApp : "");
-                    identity.setText(i == initial ? savedIdentity : "");
-                    model.setText(i == initial ? p.getString("voiceModel", LiveSpeech.MODELS[i]) : LiveSpeech.MODELS[i]);
-                    base.setText(i == 0 && i == initial ? p.getString("voiceBase", Cloud.BASES[2]) : Cloud.BASES[2]);
+                    String ident = slots.read(i, "speechId", "");
+                    int split = i == 1 ? ident.indexOf(':') : -1;
+                    appId.setText(split < 0 ? "" : ident.substring(0, split));
+                    identity.setText(ident.substring(split + 1));
+                    model.setText(slots.read(i, modelKey, LiveSpeech.MODELS[i]));
+                    base.setText(i == 0 ? slots.read(i, urlKey, Cloud.BASES[2]) : Cloud.BASES[2]);
                     shown[0] = i;
                 }
                 expand.accept((i == 0 && !Cloud.BASES[2].contentEquals(base.getText()))
                         || !LiveSpeech.MODELS[i].contentEquals(model.getText()));
-                token.setHint(i == initial && p.contains(tokenKey) ? "已加密保存 · 留空保留"
-                        : i == 1 ? "SecretKey" : "API Key");
+                showKey.accept(i);
             };
             choose.accept(initial);
             ui.select(channel, i -> { if (i != shown[0]) choose.accept(i); });
@@ -196,27 +234,29 @@ final class ServiceSettings {
             ui.select(provider, i -> {
                 if (i == previous[0]) return;
                 previous[0] = i;
-                expand.accept(i == original && customModel);
-                base.setText(i == original ? p.getString("base", Cloud.BASES[i]) : Cloud.BASES[i]);
-                model.setText(i == original ? p.getString("model", Cloud.MODELS[i]) : Cloud.MODELS[i]);
+                base.setText(slots.read(i, urlKey, Cloud.BASES[i]));
+                model.setText(slots.read(i, modelKey, Cloud.MODELS[i]));
+                expand.accept(!Cloud.BASES[i].contentEquals(base.getText())
+                        || !Cloud.MODELS[i].contentEquals(model.getText()));
                 token.setText("");
-                token.setHint(i == original && p.contains(tokenKey) ? "已加密保存 · 留空保留" : "API Key");
+                showKey.accept(i);
             });
         }
-        LinearLayout buttons = new LinearLayout(ui);
         buttons.setBackgroundColor(ui.cardColor);
         buttons.setPadding(body.getPaddingLeft(), ui.dp(10), body.getPaddingRight(), ui.dp(12));
         TextView save = ui.action("保存并启用", true, v -> {});
-        TextView clear = ui.action("清除密钥", false, v ->
-                ui.showDialog(new AlertDialog.Builder(ui).setTitle("移除密钥并停用？").setNegativeButton("取消", null)
-                        .setPositiveButton("移除", (dialog, n) -> {
-                            p.edit().remove(tokenKey).apply();
-                            v.setVisibility(View.GONE);
-                            buttons.getChildAt(1).setVisibility(View.GONE);
-                            token.setText("");
-                            token.setHint(speech && channel.getSelectedItemPosition() == 1 ? "SecretKey" : "API Key");
-                            Toast.makeText(ui, "已关闭并清除密钥", 0).show();
-                        }).create()));
+        TextView clear = ui.action("清除密钥", false, v -> {
+            int index = services.getSelectedItemPosition();
+            String label = speech ? LiveSpeech.TYPES[index] : Cloud.PROVIDERS[index];
+            ui.showDialog(new AlertDialog.Builder(ui).setTitle("移除 " + label + " 的密钥？")
+                    .setMessage("其他服务的密钥会保留。").setNegativeButton("取消", null)
+                    .setPositiveButton("移除", (dialog, n) -> {
+                        p.edit().remove(slots.key(index, tokenKey)).apply();
+                        token.setText("");
+                        showKey.accept(index);
+                        Toast.makeText(ui, "已清除该服务的密钥", 0).show();
+                    }).create());
+        });
         buttons.addView(save, new LinearLayout.LayoutParams(0, ui.dp(48), 1));
         buttons.addView(new View(ui), ui.dp(10), 1);
         buttons.addView(clear, new LinearLayout.LayoutParams(0, ui.dp(48), 1));
@@ -265,7 +305,9 @@ final class ServiceSettings {
                 model.setError("请填写 Gemini 模型 ID，无需 models/ 前缀");
                 return;
             }
-            if (key.isEmpty() && (!p.contains(tokenKey) || !url.equals(p.getString(urlKey, "")))) {
+            int index = services.getSelectedItemPosition();
+            String stored = slots.read(index, tokenKey, null);
+            if (key.isEmpty() && (stored == null || !url.equals(slots.read(index, urlKey, "")))) {
                 token.requestFocus();
                 token.setError(mode == 1 ? "请填写 SecretKey" : "请填写该接口的 API Key");
                 return;
@@ -300,12 +342,13 @@ final class ServiceSettings {
                         .putString("custom", custom.getText().toString())
                         .putBoolean("autoTranslate", auto.isChecked());
             }
+            slots.activate(editor, index);
             save.setEnabled(false);
             clear.setEnabled(false);
             new Thread(() -> {
                 boolean success = false;
                 try {
-                    if (!key.isEmpty()) editor.putString(tokenKey, Cloud.seal(key, url));
+                    editor.putString(tokenKey, key.isEmpty() ? stored : Cloud.seal(key, url));
                     success = editor.commit();
                 } catch (Exception ignored) {}
                 boolean ok = success;

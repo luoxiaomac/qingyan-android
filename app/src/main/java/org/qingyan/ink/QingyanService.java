@@ -661,7 +661,7 @@ public final class QingyanService extends InputMethodService {
     }
 
     interface Work { String run(Cloud.Job task) throws Exception; }
-    void sendCloud(Work work,Runnable onFailure,java.util.function.Consumer<String> success) {
+    void sendCloud(Work work,java.util.function.Consumer<String> onFailure,java.util.function.Consumer<String> success) {
         Cloud.Job task=new Cloud.Job();
         job=task;
         refreshTools();
@@ -681,7 +681,7 @@ public final class QingyanService extends InputMethodService {
                     if(job!=task) return;
                     job=null;
                     render();
-                    if(onFailure!=null) { onFailure.run(); return; }
+                    if(onFailure!=null) { onFailure.accept(e instanceof Cloud.Status ? ((Cloud.Status)e).hint : null); return; }
                     notice(e instanceof Cloud.Status ? e.getMessage() : "请求失败，请检查网络、接口、模型和密钥");
                 });
             }

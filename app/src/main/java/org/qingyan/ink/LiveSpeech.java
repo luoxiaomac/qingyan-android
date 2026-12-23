@@ -116,7 +116,7 @@ final class LiveSpeech {
                 socket.send(2,packet(0x10,seedConfig(words)));
             } else {
                 socket.open(HOSTS[1],signed(id,secret,model,words),"");
-                if(new JSONObject(new String(socket.receive(1),UTF_8)).getInt("code")!=0) throw new IOException();
+                checkTencent(new JSONObject(new String(socket.receive(1),UTF_8)));
             }
             new Thread(this::read,"ink-speech-results").start();
             while(!result.isDone()) {
@@ -150,9 +150,13 @@ final class LiveSpeech {
             }
         } catch(Exception e) { fail(e); }
     }
+    private static void checkTencent(JSONObject json) throws Exception {
+        int code=json.getInt("code");
+        if(code!=0) throw ErrorText.tencent(code,json.optString("message",""));
+    }
     private boolean readTencent(byte[] data) throws Exception {
         JSONObject json=new JSONObject(new String(data,UTF_8));
-        if(json.getInt("code")!=0) throw new IOException();
+        checkTencent(json);
         JSONObject value=json.optJSONObject("result");
         if(value!=null && value.opt("voice_text_str") instanceof String) {
             parts.put(value.optInt("index",0),value.getString("voice_text_str"));
@@ -163,14 +167,15 @@ final class LiveSpeech {
     private boolean readSeed(byte[] data) throws Exception {
         ByteBuffer buf=ByteBuffer.wrap(data);
         int header=buf.get()&255, flags=buf.get()&255, codec=buf.get()&255;
-        if(header>>4!=1 || (header&15)==0 || flags>>4!=9 || (codec!=16 && codec!=17)) throw new IOException();
+        boolean error=(flags>>4)==15;
+        if(header>>4!=1 || (header&15)==0 || (error ? (codec&~17)!=0 : (flags>>4)!=9 || (codec!=16 && codec!=17))) throw new IOException();
         buf.position((header&15)*4);
-        if((flags&1)!=0) buf.getInt();
+        if(error || (flags&1)!=0) buf.getInt();
         if((flags&4)!=0) buf.getInt();
         int n=buf.getInt();
         if(n!=buf.remaining()) throw new IOException();
         InputStream input=new ByteArrayInputStream(data,buf.position(),n);
-        if(codec==17) input=new GZIPInputStream(input);
+        if((codec&1)!=0) input=new GZIPInputStream(input);
         ByteArrayOutputStream json=new ByteArrayOutputStream();
         try(InputStream stream=input) {
             byte[] block=new byte[4096];
@@ -179,7 +184,9 @@ final class LiveSpeech {
                 json.write(block,0,count);
             }
         }
-        JSONObject value=new JSONObject(json.toString("UTF-8")).optJSONObject("result");
+        String payload=json.toString("UTF-8");
+        if(error) throw ErrorText.speechError("豆包",payload);
+        JSONObject value=new JSONObject(payload).optJSONObject("result");
         if(value!=null && value.opt("text") instanceof String) last=value.getString("text");
         return (flags&2)!=0;
     }

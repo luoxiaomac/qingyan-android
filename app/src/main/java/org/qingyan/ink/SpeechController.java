@@ -322,11 +322,11 @@ final class SpeechController {
         }
     }
 
-    private void retrySpeech(SharedPreferences prefs, byte[] pcm, String partial, int lang) {
+    private void retrySpeech(SharedPreferences prefs, byte[] pcm, String partial, int lang, String hint) {
         if (!ime.isShowing() || ime.isPrivate() || ime.board == null || !ime.board.isAttachedToWindow()) return;
         AlertDialog.Builder prompt = new AlertDialog.Builder(ime)
                 .setTitle("听写未完成")
-                .setMessage(partial.isEmpty() ? "可以重试这次录音，无需重新说。" : "仅收到部分文字，可能缺少后半句。\n" + partial)
+                .setMessage((hint == null ? "" : hint + "。\n") + (partial.isEmpty() ? "可以重试这次录音，无需重新说。" : "仅收到部分文字，可能缺少后半句。\n" + partial))
                 .setPositiveButton("重试录音", (d, i) -> {
                     if (!ime.canSpeak()) return;
                     Microphone.Clip retry = new Microphone.Clip();
@@ -347,10 +347,10 @@ final class SpeechController {
     }
 
     private void translateSpeech(SharedPreferences prefs, String text, int lang) {
-        ime.sendCloud(task -> task.translate(prefs, text, lang), () -> {
+        ime.sendCloud(task -> task.translate(prefs, text, lang), hint -> {
             if (!ime.isShowing() || ime.isPrivate()) return;
             ime.openDraft(text, lang);
-            ime.notice("翻译失败，已保留听写草稿");
+            ime.notice(hint==null?"翻译失败，已保留听写草稿":hint+"，已保留听写草稿");
         }, ime::commitDirect);
     }
 
@@ -363,7 +363,7 @@ final class SpeechController {
                 clip = null;
                 if (text == null) {
                     resetVoiceState();
-                    ime.sendCloud(task -> task.transcribe(prefs, pcm), () -> retrySpeech(prefs, pcm, "", lang),
+                    ime.sendCloud(task -> task.transcribe(prefs, pcm), hint -> retrySpeech(prefs, pcm, "", lang, hint),
                             t -> { if (lang < 0) commitSpeech(prefs, t); else translateSpeech(prefs, t, lang); });
                 } else if (lang < 0) {
                     String chosen = recording.edits.revise(text);
@@ -387,9 +387,10 @@ final class SpeechController {
                 clearSpeech();
                 ime.render();
                 // A completed stream with no words is not a transport failure.
-                if (partial.isEmpty() && recording.live != null
+                String hint = ErrorText.hint(e);
+                if (hint == null && partial.isEmpty() && recording.live != null
                         && recording.live.emptyFinal()) return;
-                retrySpeech(prefs, pcm, partial, lang);
+                retrySpeech(prefs, pcm, partial, lang, hint);
             });
         }
     }

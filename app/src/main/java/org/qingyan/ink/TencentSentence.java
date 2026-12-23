@@ -79,9 +79,11 @@ final class TencentSentence {
                 if(cancelled.get()) throw new IOException();
                 out.write(body);
             }
-            if(h.getResponseCode()!=200) throw new IOException();
+            int status=h.getResponseCode();
+            if(status==402) throw ErrorText.speechError("腾讯云","PaymentRequired");
             ByteArrayOutputStream bytes=new ByteArrayOutputStream();
-            try(InputStream in=h.getInputStream()) {
+            try(InputStream in=status==200?h.getInputStream():h.getErrorStream()) {
+                if(in==null) throw new IOException();
                 byte[] buf=new byte[4096];
                 for(int n;(n=in.read(buf))!=-1;) {
                     if(cancelled.get() || bytes.size()+n>131072) throw new IOException();
@@ -89,7 +91,8 @@ final class TencentSentence {
                 }
             }
             JSONObject response=new JSONObject(bytes.toString("UTF-8")).getJSONObject("Response");
-            if(response.has("Error") || response.isNull("Result")) throw new IOException();
+            if(response.has("Error")) throw ErrorText.speechError("腾讯云",response.optString("Error"));
+            if(status!=200 || response.isNull("Result")) throw new IOException();
             String text=response.getString("Result").trim();
             if(text.isEmpty()) throw new IOException();
             return text;
