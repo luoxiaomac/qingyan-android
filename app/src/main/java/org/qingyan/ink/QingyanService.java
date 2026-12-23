@@ -719,8 +719,9 @@ public final class QingyanService extends InputMethodService {
             refreshTools();
         }
     }
-    private String[] replyChip;
-    private String replyChipFor;
+    boolean replyActions(String[] labels) {
+        return labels!=null && labels==clipState.replyLabels();
+    }
     private String pendingReplySource;
     private Cloud.Job replyJob;
     void openAiReplyFor(String text) {
@@ -820,16 +821,8 @@ public final class QingyanService extends InputMethodService {
         if(selLabels!=null && !hasPending()) return selLabels;
         String[] smart=clipState.smartLabels();
         if(smart!=null) return smart;
-        String src=clipState.replySource();
-        if(src!=null) {
-            if(!src.equals(replyChipFor)) {
-                String flat=src.replace('\n',' ').trim();
-                String preview=flat.length()>10 ? flat.substring(0,10)+"…" : flat;
-                replyChip=new String[]{"AI 怎么回 · "+preview};
-                replyChipFor=src;
-            }
-            return replyChip;
-        }
+        String[] reply=clipState.replyLabels();
+        if(reply!=null) return reply;
         if(!domainDismissed && emailField) return EMAIL_CHIPS;
         if(!domainDismissed && urlField) return URL_CHIPS;
         return null;
@@ -840,9 +833,13 @@ public final class QingyanService extends InputMethodService {
             commit(labels[index]);
             return;
         }
-        if(replyChip!=null && labels==replyChip) {
+        if(replyActions(labels)) {
+            if(index==0) {
+                clipState.dismissReply();
+                edit(android.R.id.paste);
+                return;
+            }
             pendingReplySource=clipState.consumeReply();
-            replyChip=null; replyChipFor=null;
             refreshTools();
             if(pendingReplySource!=null && board!=null) board.openPanel(5);
             return;
@@ -887,6 +884,8 @@ public final class QingyanService extends InputMethodService {
     boolean editableSpeech(){ return speech.editable(); }
     boolean waitingVoice(){ return speech.waiting(); }
     boolean cancellingVoice(){ return speech.cancelling(); }
+    boolean handsFreeSpeech(){ return speech.handsFree(); }
+    void releaseSpaceSpeech(boolean cancel){ speech.releaseSpace(cancel); }
     boolean activeSpaceSpeech(){ return speech.activeSpace(); }
     int[] voiceLanguages() { return speech.languages(prefs); }
     int voiceLanguage() { return speech.language(prefs); }

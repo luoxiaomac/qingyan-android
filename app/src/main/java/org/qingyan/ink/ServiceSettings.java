@@ -135,7 +135,7 @@ final class ServiceSettings {
             settings.addView(warning);
             int[] shown = {initial};
             IntConsumer choose = i -> {
-                sendInfo.setText(i == 0 ? "松手后上传录音。" : "录音时实时发送音频。");
+                sendInfo.setText(i == 0 ? "停止后上传录音。" : "录音时实时发送音频。");
                 second.setVisibility(i == 1 ? View.VISIBLE : View.GONE);
                 warning.setVisibility(second.getVisibility());
                 appId.setVisibility(i == 1 ? View.VISIBLE : View.GONE);

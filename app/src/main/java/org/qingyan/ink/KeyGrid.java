@@ -144,7 +144,7 @@ final class KeyGrid extends android.widget.FrameLayout {
         if(p.undo) { if(fire && p.clear) ime.undoDrag(); return; }
         if(p.recording) {
             if(fire) ime.tap(p.key,true);
-            ime.voice(false,!fire || p.clear);
+            ime.releaseSpaceSpeech(!fire || p.clear);
             return;
         }
         if(fire && !p.repeated && !p.sliding) {
@@ -191,7 +191,9 @@ final class KeyGrid extends android.widget.FrameLayout {
     @Override public boolean onInterceptTouchEvent(MotionEvent e) {
         int a=e.getActionMasked();
         if(a==MotionEvent.ACTION_DOWN) {
-            passThroughActive=false;
+            // The original hold belongs to this grid. Only a fresh gesture can stop it.
+            passThroughActive=ime.handsFreeSpeech() || ime.waitingVoice();
+            if(passThroughActive) return false;
             if(t9 && passthrough!=null && passthrough.isShown()
                     && !ime.activeSpaceSpeech() && !ime.startingSpaceSpeech() && !ime.waitingVoice()) {
                 passRect.set(0,0,passthrough.getWidth(),passthrough.getHeight());
@@ -365,6 +367,7 @@ final class KeyGrid extends android.widget.FrameLayout {
 
     @Override public boolean onTouchEvent(MotionEvent e) {
         int action = e.getActionMasked();
+        if (passThroughActive) return true; // Swallow misses at animated overlay edges.
         if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_CANCEL) cancelPresses();
         if (action == MotionEvent.ACTION_CANCEL) return true;
         // A rejected contact must not move the cursor or arm a swipe on its last sample.

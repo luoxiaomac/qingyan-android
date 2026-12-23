@@ -3,6 +3,14 @@ package org.qingyan.ink;
 
 /** Delay is fixed on DOWN. Moving, multitouch or releasing disarms the hold. */
 final class SpaceHold {
+    // PCM16 LE. Only suppress near-digital silence, not quiet speech or short words.
+    static boolean silent(byte[] pcm) {
+        for (int i=1; i<pcm.length; i+=2) {
+            int sample=(pcm[i]<<8) | (pcm[i-1]&255);
+            if (Math.abs(sample)>=32) return false;
+        }
+        return true;
+    }
     static boolean needsSetup(boolean recording,boolean canStart) {
         return !recording && !canStart;
     }

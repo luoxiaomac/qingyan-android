@@ -13,11 +13,13 @@ import android.os.SystemClock;
 import android.view.View;
 import android.view.animation.DecelerateInterpolator;
 
-/** Non-interactive fluid popup overlay shown when space-hold voice recording starts. */
+/** The original hold stays on KeyGrid. The next tap ends hands-free dictation. */
 final class VoiceOverlay extends View {
     private static final int CANCEL_RED = 0xffe5484d;
     private static final int CANCEL_RED_DEEP = 0xffb82c32;
 
+    private final QingyanService ime;
+    private boolean handsFree;
     private final Appearance theme;
     private final float unit;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -54,9 +56,12 @@ final class VoiceOverlay extends View {
         super(ime);
         this.theme = theme;
         this.unit = getResources().getDisplayMetrics().density;
-        setClickable(false);
-        setFocusable(false);
-        setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        this.ime = ime;
+        setOnClickListener(v -> {
+            if (!active || !handsFree || !ime.handsFreeSpeech()) return;
+            ime.tap(this,true);
+            ime.voice(false,false);
+        });
         setVisibility(GONE);
     }
 
@@ -66,6 +71,9 @@ final class VoiceOverlay extends View {
         cancelling = cancel;
         waiting = wait;
         starting = start;
+        handsFree = ime.handsFreeSpeech();
+        setFocusable(handsFree);
+        setContentDescription(handsFree ? "停止录音并上屏" : waiting ? "正在识别" : "松手继续录音，上滑取消");
         if (newlyShown) {
             transcript = "";
             targetAmp = 0.22f;
@@ -229,7 +237,11 @@ final class VoiceOverlay extends View {
         paint.setColor(Color.WHITE);
         paint.setStrokeCap(Paint.Cap.ROUND);
         paint.setStrokeWidth(orbR * 0.11f);
-        for (int i = -2; i <= 2; i++) {
+        if (handsFree) {
+            float r = orbR * 0.34f;
+            paint.setStyle(Paint.Style.FILL);
+            c.drawRoundRect(cx-r, cy-r, cx+r, cy+r, r*0.28f, r*0.28f, paint);
+        } else for (int i = -2; i <= 2; i++) {
             float weight = 1f - Math.abs(i) * 0.22f;
             float osc = 0.65f + 0.35f * (float) Math.sin(phase * 2.4f + i * 1.1f);
             float barH = orbR * (waiting ? 0.12f : Math.max(0.11f, amp * 0.42f * weight * osc));
@@ -252,8 +264,8 @@ final class VoiceOverlay extends View {
         // 5. Status pill below orb
         String pillText = waiting ? "正在识别…"
                 : cancelling ? "松开取消录音"
-                : starting ? "正在启动麦克风…"
-                : "正在聆听 · 上滑取消";
+                : handsFree ? "点击停止" : starting ? "正在启动麦克风…"
+                : "松手继续录音 · 上滑取消";
         textPaint.setTypeface(medium);
         textPaint.setTextSize(unit * 12.5f);
         textPaint.setTextAlign(Paint.Align.CENTER);

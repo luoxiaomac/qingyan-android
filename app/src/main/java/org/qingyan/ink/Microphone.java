@@ -44,11 +44,12 @@ public final class Microphone extends Activity {
         finish();
     }
 
+    static final class ShortClip extends IOException {}
     static final class RouteError extends IOException {}
     static final class Clip {
         SpeechText.Pauses pauses;
         volatile boolean released, cancelled;
-        boolean fromSpace,ready,cancelHint;
+        boolean fromSpace,ready,cancelHint,handsFree;
         volatile LiveSpeech live;
         int language;
         final Dictation edits=new Dictation();
@@ -111,11 +112,12 @@ public final class Microphone extends Activity {
             AudioRecord record=prepared;
             prepared=null;
             if(record==null) {
-                if(cancelled || released) throw new IOException();
+                if(cancelled || released) throw new ShortClip();
                 record=open(manager,false);
             }
             try {
-                if(cancelled || released || inCall(manager)) throw new IOException();
+                if(cancelled || released) throw new ShortClip();
+                if(inCall(manager)) throw new IOException();
                 if(record.getRecordingState()!=AudioRecord.RECORDSTATE_RECORDING) record.startRecording();
                 SpeechFrames bytes=new SpeechFrames();
                 byte[] block=new byte[640];
@@ -147,7 +149,7 @@ public final class Microphone extends Activity {
                     }
                     if(bytes.size()>=32000*60) released=true;
                 }
-                if(cancelled || bytes.size()<3840) throw new IOException();
+                if(cancelled || bytes.size()<3840) throw new ShortClip();
                 if(live!=null) bytes.drain(live::feed,true);
                 return bytes.toByteArray();
             } finally {

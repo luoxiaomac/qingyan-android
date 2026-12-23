@@ -54,19 +54,31 @@ final class Keyboard extends LinearLayout {
         quickBar.removeAllViews();
         quickBar.setVisibility(labels==null?GONE:VISIBLE);
         if(labels==null) return;
+        boolean reply=ime.replyActions(labels);
         for(int i=0;i<=labels.length;i++) {
+            if(reply && i==1) {
+                if((mask & Shortcut.CLIPS.bit())!=0) {
+                    TextView clips=toolIcon(KeyArt.CLIP,"剪贴板",muted);
+                    clips.setContentDescription("剪贴板");
+                    orderedTap(clips,v->{ KeyGrid.feedback(v); openPanel(1); });
+                    quickBar.addView(clips,dp(40),-1);
+                }
+                quickBar.addView(new View(ime),new LayoutParams(0,-1,1));
+            }
             int index=i;
             boolean close=i==labels.length;
             TextView item=text(close?"×":labels[i],close?19:13,close?muted:accent);
-            if(!close && labels.length>=4)
+            if(!close && (reply || labels.length>=4))
                 item.setAutoSizeTextTypeUniformWithConfiguration(9,13,1,android.util.TypedValue.COMPLEX_UNIT_SP);
             item.setBackground(new InsetDrawable(pillState(paper,active,12,0),dp(3),dp(5),dp(3),dp(5)));
             if(close) item.setContentDescription("关闭快捷操作");
             orderedTap(item,v->{
                 KeyGrid.feedback(v);
+                if(labels!=ime.quickLabels()) return;
                 if(close) ime.dismissQuick(); else ime.quickAction(labels,index);
             });
-            quickBar.addView(item,close?new LayoutParams(dp(40),-1):new LayoutParams(0,-1,1));
+            quickBar.addView(item,close?new LayoutParams(dp(40),-1):
+                    reply?new LayoutParams(dp(i==0?62:88),-1):new LayoutParams(0,-1,1));
         }
     }
 
@@ -137,6 +149,7 @@ final class Keyboard extends LinearLayout {
     }
     private VoicePanel voicePanel;
     private VoiceOverlay voiceOverlay;
+    private final TextView cancelDictation;
     private int voiceHeight() {
         return Math.min(gridHeight,dp(168));
     }
@@ -155,6 +168,7 @@ final class Keyboard extends LinearLayout {
     }
     private String voiceLabel() {
         return ime.waitingVoice() ? "识别中…"
+            : ime.handsFreeSpeech() ? "录音中 · 点击停止"
             : ime.cancellingVoice() ? "松开取消"
             : ime.startingSpaceSpeech() ? "准备中…"
             : "上滑取消";
@@ -367,7 +381,8 @@ final class Keyboard extends LinearLayout {
         String toolLabel=allowedTools?"工具":"轻言";
         if(!toolLabel.contentEquals(mark.getText())) mark.setText(toolLabel);
         mark.setClickable(menu);
-        setVis(mark, associating || suggesting || hint || (!menu && narrow && hasMic)?GONE:VISIBLE);
+        setVis(cancelDictation,recording && (ime.handsFreeSpeech() || ime.waitingVoice())?VISIBLE:GONE);
+        setVis(mark, recording || associating || suggesting || hint || (!menu && narrow && hasMic)?GONE:VISIBLE);
         setVis(pill, hint?VISIBLE:GONE);
         if(hint) pill.setText("验证码  "+otp);
         else if(pill.length()>0) pill.setText("");
@@ -716,6 +731,13 @@ final class Keyboard extends LinearLayout {
         mark.setContentDescription("工具菜单");
         mark.setTypeface(Typeface.DEFAULT_BOLD);
         idle.addView(mark,dp(42),-1);
+        cancelDictation=text("取消",15,accent);
+        cancelDictation.setContentDescription("取消听写");
+        cancelDictation.setVisibility(GONE);
+        cancelDictation.setOnClickListener(v->{
+            if(ime.handsFreeSpeech() || ime.waitingVoice()) ime.cancelVoice();
+        });
+        idle.addView(cancelDictation,dp(64),-1);
         status = text("",13,muted);
         status.setOnClickListener(v->{
             String label=status.getText().toString();

@@ -4,6 +4,10 @@ package org.qingyan.ink;
 public final class ToolsTest {
     public static void main(String[] args) throws Exception {
         // While recording canSpeak() is false. UP must still reach the stop logic.
+        assert SpaceHold.silent(new byte[32000*60]);
+        assert SpaceHold.silent(new byte[]{31,0,-31,-1});
+        assert !SpaceHold.silent(new byte[]{0,0,32,0});
+        assert !SpaceHold.silent(new byte[]{0,-128});
         assert !SpaceHold.needsSetup(true,false);
         assert !SpaceHold.needsSetup(false,true);
         assert SpaceHold.needsSetup(false,false);

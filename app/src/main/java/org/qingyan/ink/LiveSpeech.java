@@ -16,7 +16,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 
 /** Capture never waits on DNS, TLS, Keystore, or a slow recognizer. */
 final class LiveSpeech {
-    static final String[] TYPES={"Whisper 兼容 · 松手识别","腾讯混元 · 实时","豆包 Seed-ASR · 实时"};
+    static final String[] TYPES={"Whisper 兼容 · 停止后识别","腾讯混元 · 实时","豆包 Seed-ASR · 实时"};
     static final String[] MODELS={"whisper-1","Hy-ASR","volc.seedasr.sauc.duration"};
     static final String[] HOSTS={"","asr.cloud.tencent.com","openspeech.bytedance.com"};
     static final String DEFAULT_WORDS="轻言输入法";
@@ -28,7 +28,8 @@ final class LiveSpeech {
     private final boolean seed,secondPass;
     private static final byte[] END=new byte[0];
     private final java.util.concurrent.atomic.AtomicBoolean closed=new java.util.concurrent.atomic.AtomicBoolean();
-    private volatile boolean ending, stopRequested;
+    private volatile boolean ending, stopRequested, emptyFinal;
+    boolean emptyFinal() { return emptyFinal; }
     private final TencentSentence sentence=new TencentSentence();
     private final CompletableFuture<String> second=new CompletableFuture<>();
     private final String base,sealed,id,model,words;
@@ -137,7 +138,11 @@ final class LiveSpeech {
             while(!result.isDone()) {
                 boolean done=seed?readSeed(socket.receive(2)):readTencent(socket.receive(1));
                 if(done) {
-                    if(!ending || last.trim().isEmpty()) throw new IOException();
+                    if(last.trim().isEmpty()) {
+                        emptyFinal=true;
+                        throw new IOException();
+                    }
+                    if(!ending) throw new IOException();
                     result.complete(last);
                     return;
                 }

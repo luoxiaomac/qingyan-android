@@ -19,6 +19,11 @@ final class ClipboardController {
     private String otp;
     private Clips.Hint smart;
     private String replySource;
+    private String[] replyActions;
+
+    String[] replyLabels() {
+        return replySource() == null ? null : replyActions;
+    }
     private long codeStamp, smartStamp, replyStamp, lastClip = -1, usedCode = -1, usedSmart = -1, usedReply = -1, checkedClip = -1;
     private boolean allowRead;
 
@@ -195,6 +200,8 @@ final class ClipboardController {
                                     && !trimmed.matches("https?://\\S+")
                                     && !trimmed.matches("[0-9\\s+-]+")) {
                                 replySource = trimmed;
+                                // Identity ties a tap to this clip without putting its text in the toolbar.
+                                replyActions = new String[]{"粘贴", "AI 怎么回"};
                                 replyStamp = stamp;
                             }
                         }

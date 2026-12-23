@@ -70,6 +70,17 @@ final class SpeechController {
     boolean waiting() { return clip != null && clip.released; }
     boolean cancelling() { return clip != null && clip.cancelHint; }
     boolean activeSpace() { return clip != null && clip.fromSpace && !clip.released && !clip.cancelled; }
+    boolean handsFree() { return activeSpace() && clip.handsFree; }
+
+    void releaseSpace(boolean cancel) {
+        if (!activeSpace() || clip.handsFree) return;
+        if (cancel) { ime.cancelVoice(); return; }
+        // Finger up does not end capture, even if the mic is still starting.
+        clip.handsFree = true;
+        clip.cancelHint = false;
+        ime.refreshTools();
+    }
+
     boolean startingSpace() { return clip != null && clip.fromSpace && !clip.ready; }
 
     String[] receiptLabels(SharedPreferences prefs) {
@@ -375,6 +386,9 @@ final class SpeechController {
                 String partial = provisional;
                 clearSpeech();
                 ime.render();
+                // A completed stream with no words is not a transport failure.
+                if (recording.fromSpace && partial.isEmpty() && recording.live != null
+                        && recording.live.emptyFinal()) return;
                 retrySpeech(prefs, pcm, partial, lang);
             });
         }
@@ -392,13 +406,21 @@ final class SpeechController {
                         recording.ready = true;
                         ime.tap(ime.board, false);
                         ime.board.voiceState();
-                        if (recording.fromSpace && !recording.cancelHint) ime.board.audio(volume, "上滑取消");
+                        if (recording.fromSpace && !recording.cancelHint && !recording.handsFree) ime.board.audio(volume, "上滑取消");
                     }
                     ime.board.audio(volume, null);
                 }));
                 if (recording.cancelled) return;
-                ui.post(() -> { if (clip == recording) ime.refreshTools(); });
-                new Thread(() -> recognize(prefs, recording, pcm, recording.language, false), "ink-final").start();
+                boolean silent = recording.fromSpace && SpaceHold.silent(pcm);
+                ui.post(() -> {
+                    if (clip != recording || recording.cancelled) return;
+                    if (silent && provisional.isEmpty()) {
+                        ime.cancelVoice();
+                        return;
+                    }
+                    ime.refreshTools();
+                    new Thread(() -> recognize(prefs, recording, pcm, recording.language, false), "ink-final").start();
+                });
             } catch (Exception failure) {
                 recording.cancel();
                 ui.post(() -> {
@@ -406,6 +428,8 @@ final class SpeechController {
                     clip = null;
                     clearSpeech();
                     ime.render();
+                    // Stop can beat mic startup or the 120 ms minimum clip length.
+                    if (recording.fromSpace && recording.released && failure instanceof Microphone.ShortClip) return;
                     ime.notice(failure instanceof Microphone.RouteError
                             ? "蓝牙通话占用麦克风，请断开通话音频后重试"
                             : "未能完成听写，请检查麦克风或重试");
