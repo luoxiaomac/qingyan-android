@@ -87,26 +87,71 @@ public final class Microphone extends Activity {
                 // Hardware may have gone away during capture.
             } finally { record.release(); }
         }
-        private AudioRecord open(AudioManager manager,boolean preRoll) throws IOException {
-            AudioDeviceInfo mic=null;
-            for(AudioDeviceInfo d:manager.getDevices(AudioManager.GET_DEVICES_INPUTS))
-                if(d.getType()==AudioDeviceInfo.TYPE_BUILTIN_MIC) { mic=d; break; }
-            if(inCall(manager)) throw new IOException();
-            int channel=AudioFormat.CHANNEL_IN_MONO, format=AudioFormat.ENCODING_PCM_16BIT;
-            int min=AudioRecord.getMinBufferSize(16000,channel,format);
-            if(min<=0) throw new IOException();
-            AudioRecord record=new AudioRecord(MediaRecorder.AudioSource.MIC,16000,channel,format,Math.max(min*2,preRoll?24000:8192));
+        private static AudioDeviceInfo preferredInput(AudioManager manager) {
+            AudioDeviceInfo wired=null, builtin=null;
+            for(AudioDeviceInfo d:manager.getDevices(AudioManager.GET_DEVICES_INPUTS)) {
+                int t=d.getType();
+                if(t==AudioDeviceInfo.TYPE_WIRED_HEADSET || t==AudioDeviceInfo.TYPE_USB_HEADSET
+                        || t==AudioDeviceInfo.TYPE_USB_DEVICE) {
+                    if(wired==null) wired=d;
+                } else if(t==AudioDeviceInfo.TYPE_BUILTIN_MIC) {
+                    if(builtin==null) builtin=d;
+                }
+            }
+            // Prefer zero-latency wired/USB-C mic if plugged in; otherwise built-in phone mic.
+            // Never pick Bluetooth SCO so car head units never switch into "In Call" mode
+            // and TWS earbuds keep A2DP music intact without 1s HFP switch delay.
+            return wired!=null ? wired : builtin;
+        }
+        private static AudioRecord createRecord(int source,int bufSize) {
             try {
-                // A routing preference can be declined by USB or wired headsets.
+                AudioRecord r=new AudioRecord(source,16000,AudioFormat.CHANNEL_IN_MONO,
+                        AudioFormat.ENCODING_PCM_16BIT,bufSize);
+                if(r.getState()==AudioRecord.STATE_INITIALIZED) return r;
+                r.release();
+            } catch(RuntimeException ignored) {}
+            return null;
+        }
+        private AudioRecord open(AudioManager manager,boolean preRoll) throws IOException {
+            if(inCall(manager)) throw new IOException();
+            int min=AudioRecord.getMinBufferSize(16000,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT);
+            if(min<=0) throw new IOException();
+            int bufSize=Math.max(min*2,preRoll?24000:8192);
+            // Prefer VOICE_RECOGNITION (OEM dual-mic/beamforming HAL path, never triggers call mode);
+            // fall back cleanly to MIC if a device rejects VOICE_RECOGNITION.
+            AudioRecord record=createRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION,bufSize);
+            if(record==null) record=createRecord(MediaRecorder.AudioSource.MIC,bufSize);
+            if(record==null) throw new IOException();
+            try {
+                AudioDeviceInfo mic=preferredInput(manager);
                 if(mic!=null) record.setPreferredDevice(mic);
-                if(record.getState()!=AudioRecord.STATE_INITIALIZED) throw new IOException();
                 return record;
-            } catch(IOException | RuntimeException failure) {
+            } catch(RuntimeException failure) {
                 record.release();
                 throw failure;
             }
         }
-        byte[] capture(android.content.Context context,java.util.function.IntConsumer meter) throws IOException {
+        // Gentle 75Hz 1st-order high-pass filter (16kHz PCM16) removes DC bias,
+        // thumb handling thumps and car cabin rumble without touching speech (85Hz-8kHz).
+        private float hpfPrevIn, hpfPrevOut;
+        private void highPass(byte[] pcm,int len) {
+            final float alpha=0.971f;
+            float prevIn=hpfPrevIn, prevOut=hpfPrevOut;
+            for(int i=0;i+1<len;i+=2) {
+                int s=(short)((pcm[i+1]<<8)|(pcm[i]&255));
+                float y=alpha*(prevOut+s-prevIn);
+                prevIn=s;
+                prevOut=y;
+                int out=Math.round(y);
+                if(out>32767) out=32767; else if(out<-32768) out=-32768;
+                pcm[i]=(byte)(out&255);
+                pcm[i+1]=(byte)((out>>8)&255);
+            }
+            hpfPrevIn=prevIn;
+            hpfPrevOut=prevOut;
+        }
+        byte[] capture(android.content.Context context,java.util.function.IntConsumer meter,
+                       java.util.function.IntConsumer countdown) throws IOException {
             android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO);
             AudioManager manager=context.getSystemService(AudioManager.class);
             AudioRecord record=prepared;
@@ -115,44 +160,75 @@ public final class Microphone extends Activity {
                 if(cancelled || released) throw new ShortClip();
                 record=open(manager,false);
             }
+            // Gently duck background music/podcasts only during confirmed capture (never pre-roll).
+            // USAGE_ASSISTANT + MAY_DUCK stays on media/assistant path and never triggers car call mode.
+            AudioFocusRequest focus=null;
             try {
                 if(cancelled || released) throw new ShortClip();
                 if(inCall(manager)) throw new IOException();
+                focus=new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+                        .setAudioAttributes(new AudioAttributes.Builder()
+                                .setUsage(AudioAttributes.USAGE_ASSISTANT)
+                                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                                .build())
+                        .setOnAudioFocusChangeListener(change -> {})
+                        .build();
+                try { manager.requestAudioFocus(focus); } catch(RuntimeException ignored) { focus=null; }
                 if(record.getRecordingState()!=AudioRecord.RECORDSTATE_RECORDING) record.startRecording();
                 SpeechFrames bytes=new SpeechFrames();
                 byte[] block=new byte[640];
                 int nextMeter=320;
+                int lastRemain=-1;
+                long releaseTailEnd=0;
                 long lastData=android.os.SystemClock.elapsedRealtime();
-                while(!cancelled && !released) {
+                while(!cancelled) {
+                    long now=android.os.SystemClock.elapsedRealtime();
+                    if(released) {
+                        if(releaseTailEnd==0) {
+                            // Tail padding prevents cutting off the final syllable when the thumb lifts early.
+                            int tailMs=(fromSpace && !handsFree) ? 180 : 100;
+                            releaseTailEnd=now+tailMs;
+                        } else if(now>=releaseTailEnd) {
+                            break;
+                        }
+                    }
                     // Signal readiness after 10 ms of PCM, even if the driver
                     // returns partial blocks. SpeechFrames handles 40 ms framing.
                     // Never wait for a stalled route to complete a blocking read on UP.
                     int n=record.read(block,0,bytes.size()<320?320-bytes.size():block.length,AudioRecord.READ_NON_BLOCKING);
                     if(n==0) {
-                        if(android.os.SystemClock.elapsedRealtime()-lastData>1500) throw new IOException();
+                        if(now-lastData>1500) throw new IOException();
                         android.os.SystemClock.sleep(5);
                         continue;
                     }
-                    lastData=android.os.SystemClock.elapsedRealtime();
+                    lastData=now;
                     AudioDeviceInfo route=record.getRoutedDevice();
                     // Android can report no route during startup. Keep those initial samples.
                     if(route!=null && route.getType()==AudioDeviceInfo.TYPE_BLUETOOTH_SCO)
                         throw new RouteError();
                     if(n<=0 || inCall(manager)) throw new IOException();
+                    highPass(block,n);
                     bytes.write(block,0,n);
                     if(live!=null && !cancelled) bytes.drain(live::feed,false);
-                    if(bytes.size()>=nextMeter) {
+                    if(bytes.size()>=nextMeter && !released) {
                         nextMeter=bytes.size()+2560;
                         int peak=0;
                         for(int i=1;i<n;i+=2) peak=Math.max(peak,Math.abs((block[i]<<8)|(block[i-1]&255)));
                         meter.accept(peak);
                     }
-                    if(bytes.size()>=32000*60) released=true;
+                    if(!released && bytes.size()>=32000*50 && countdown!=null) {
+                        int remain=Math.max(1,60-bytes.size()/32000);
+                        if(remain!=lastRemain) { lastRemain=remain; countdown.accept(remain); }
+                    }
+                    if(bytes.size()>=32000*60) { released=true; break; }
                 }
                 if(cancelled || bytes.size()<3840) throw new ShortClip();
                 if(live!=null) bytes.drain(live::feed,true);
                 return bytes.toByteArray();
             } finally {
+                if(focus!=null) {
+                    try { manager.abandonAudioFocusRequest(focus); } catch(RuntimeException ignored) {}
+                }
                 close(record);
             }
         }

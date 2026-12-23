@@ -991,6 +991,19 @@ final class Keyboard extends LinearLayout {
         return super.dispatchTouchEvent(e);
     }
 
+    private static final class ExpandedItem {
+        final String word, sound;
+        final boolean whole;
+        final int pageOffset, pageIndex;
+        ExpandedItem(String word, String sound, boolean whole, int pageOffset, int pageIndex) {
+            this.word = word;
+            this.sound = sound;
+            this.whole = whole;
+            this.pageOffset = pageOffset;
+            this.pageIndex = pageIndex;
+        }
+    }
+
     private void showSentences() {
         if(current==null || expanded) return;
         ime.freezeRanking();
@@ -1001,7 +1014,8 @@ final class Keyboard extends LinearLayout {
         expand.invalidate();
         expand.setContentDescription("收起候选字词");
         expand.setVisibility(VISIBLE);
-        if(ime.pending.canSegment()) option("单字与前段",true,()->browse(0,null));
+        boolean canSeg=ime.pending.canSegment();
+        if(canSeg) option("单字",true,this::browseSingles);
         option("分词",false,()->{ closeEditor(); ime.key("break"); });
         option("←",false,()->ime.moveCursor(-1));
         option("→",false,()->ime.moveCursor(1));
@@ -1016,42 +1030,104 @@ final class Keyboard extends LinearLayout {
         scroller.addView(list,-1,-2);
         int height=gridHeight;
         panel.addView(scroller,-1,height);
+        // Build one flat, unfolded candidate list ranked by frequency:
+        // top whole-sentence picks first, then frequency-rank-interleaved prefixes & single chars
+        // (so high-frequency single chars aren't buried behind obscure 2-char words).
+        java.util.ArrayList<ExpandedItem> items=new java.util.ArrayList<>(64);
+        java.util.HashSet<String> seen=new java.util.HashSet<>(96);
+        int wholeCap=Math.min(snapshot.length, canSeg ? 12 : snapshot.length);
+        for(int i=0;i<wholeCap;i+=2) {
+            String w=snapshot[i], s=snapshot[i+1].replace((char)39,' ');
+            if(seen.add(w)) items.add(new ExpandedItem(w,s,true,-1,-1));
+        }
+        if(canSeg) {
+            java.util.ArrayList<ExpandedItem> multi=new java.util.ArrayList<>(48);
+            java.util.ArrayList<ExpandedItem> single=new java.util.ArrayList<>(48);
+            int off=0;
+            for(int step=0;step<8 && off>=0;step++) {
+                Session.Page p=ime.segments(off,null);
+                if(p==null || p.count()==0) break;
+                for(int i=0;i<p.count();i++) {
+                    String w=p.word(i), py=p.spelling(i).replace((char)39,' ');
+                    if(!seen.add(w)) continue;
+                    ExpandedItem it=new ExpandedItem(w,py,false,off,i);
+                    if(w.length()==1) single.add(it); else multi.add(it);
+                }
+                off=p.next();
+            }
+            // Also append any remaining whole-sentence candidates after top picks
+            java.util.ArrayList<ExpandedItem> restWhole=new java.util.ArrayList<>();
+            for(int i=wholeCap;i<snapshot.length;i+=2) {
+                String w=snapshot[i], s=snapshot[i+1].replace((char)39,' ');
+                if(seen.add(w)) restWhole.add(new ExpandedItem(w,s,true,-1,-1));
+            }
+            // Merge by within-group frequency rank so common single chars & common words appear together.
+            int mi=0, si=0, wi=0;
+            while(mi<multi.size() || si<single.size() || wi<restWhole.size()) {
+                if(mi<multi.size()) items.add(multi.get(mi++));
+                if(si<single.size()) items.add(single.get(si++));
+                if(wi<restWhole.size()) items.add(restWhole.get(wi++));
+                if(si<single.size()) items.add(single.get(si++));
+            }
+        }
         int width=getWidth()>0 ? getWidth() : getResources().getDisplayMetrics().widthPixels;
         int columns=Math.min(5,Math.max(1,width/dp(60)));
+        int rowHeight=dp(48);
         int free=0;
         LinearLayout line=null;
-        for(int i=0;i<snapshot.length;i+=2) {
-            String word=snapshot[i], sound=snapshot[i+1].replace((char)39,' ');
-            int desired=dp(Math.max(48,candidateSp*word.length()+18));
+        for(int idx=0;idx<items.size();idx++) {
+            final ExpandedItem item=items.get(idx);
+            int desired=dp(Math.max(48,candidateSp*item.word.length()+18));
             int span=Math.min(columns,(desired*columns+width-1)/width);
             if(line==null || free<span) {
                 if(free>0) gap(line,free);
                 line=line();
-                list.addView(line,-1,-2);
+                list.addView(line,-1,rowHeight);
                 free=columns;
             }
-            TextView title=text(word,Math.max(18,candidateSp-1),i==0 ? accent : ink);
+            TextView title=text(item.word,Math.max(18,candidateSp-1),idx==0 ? accent : ink);
             title.setGravity(Gravity.CENTER);
-            title.setMinimumHeight(dp(48));
-            title.setPadding(dp(6),dp(5),dp(6),dp(5));
+            title.setPadding(dp(6),dp(4),dp(6),dp(4));
             title.setBackground(new InsetDrawable(pillState(paper,active,8,divider),dp(2)));
             title.setSingleLine(false);
             title.setHorizontallyScrolling(false);
-            if(i==0) title.setTypeface(medium);
-            title.setContentDescription(word+" "+sound);
-            candidateMenu(title);
+            if(idx==0) title.setTypeface(medium);
+            title.setContentDescription(item.word+" "+item.sound);
+            if(item.whole) candidateMenu(title);
             orderedTap(title,v -> {
                 if(!expanded || current!=snapshot) return;
                 KeyGrid.feedback(v);
-                ime.choose(word);
+                if(item.whole) ime.choose(item.word);
+                else {
+                    Session.Page fresh=ime.segments(item.pageOffset,null);
+                    if(fresh!=null && item.pageIndex<fresh.count()) ime.segment(fresh,item.pageIndex);
+                }
             });
             line.addView(title,new LayoutParams(0,LayoutParams.MATCH_PARENT,span));
             free-=span;
         }
-        if(snapshot.length==0) list.addView(text("暂无匹配，试试分词或删除一键",14,muted),-1,dp(60));
+        if(items.isEmpty()) list.addView(text("暂无匹配，试试分词或删除一键",14,muted),-1,dp(52));
         if(free>0) gap(line,free);
         panel.setVisibility(VISIBLE);
+        if(getWidth()>0) {
+            panel.measure(MeasureSpec.makeMeasureSpec(getWidth(),MeasureSpec.EXACTLY),
+                          MeasureSpec.makeMeasureSpec(height,MeasureSpec.EXACTLY));
+            panel.layout(0,oneHandWrap.getTop(),getWidth(),oneHandWrap.getTop()+height);
+        }
         placeOptions();
+    }
+
+    private void browseSingles() {
+        int off=0;
+        for(int step=0;step<12 && off>=0;step++) {
+            Session.Page p=ime.segments(off,null);
+            if(p==null || p.count()==0) break;
+            for(int i=0;i<p.count();i++) {
+                if(p.word(i).length()==1) { browse(off,null); return; }
+            }
+            off=p.next();
+        }
+        browse(0,null);
     }
 
     private void closeEditor() {

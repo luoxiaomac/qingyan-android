@@ -409,6 +409,9 @@ final class SpeechController {
                         if (recording.fromSpace && !recording.cancelHint && !recording.handsFree) ime.board.audio(volume, "上滑取消");
                     }
                     ime.board.audio(volume, null);
+                }), remain -> ui.post(() -> {
+                    if (clip != recording || recording.released || recording.cancelled || ime.board == null) return;
+                    if (!recording.cancelHint) ime.board.audio(0, "还剩 " + remain + " 秒");
                 }));
                 if (recording.cancelled) return;
                 boolean silent = SpaceHold.silent(pcm);
