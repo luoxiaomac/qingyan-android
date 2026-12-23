@@ -67,6 +67,7 @@ final class DictionaryStore {
     static String current() { return current; }
     static boolean downloading() { return download!=null; }
     static boolean cancellable() { return downloading() && download.cancellable(); }
+    static String progress() { return progress == null ? "" : progress; }
     static int percent() { return percent; }
     private static void notifyStatus() {
         if (observer!=null) observer.display(downloading() ? progress : message,
@@ -113,15 +114,16 @@ final class DictionaryStore {
                 int totalSteps=0;
                 for(PackDownload item=job;item!=null;item=item.next) totalSteps++;
                 int step=0;
-                PackDownload neuralItem=null;
+                PackDownload neuralItem=null, voiceItem=null;
                 PackDownload packHead=null, packTail=null;
                 for(PackDownload item=job;item!=null;item=item.next) {
                     job.checkCancelled();
                     step++;
-                    String base=item.neural?"4M 模型":(item.grammar?"语法模型":"大词典");
+                    String base=item.onnx?"离线语音模型":(item.neural?"4M 模型":(item.grammar?"语法模型":"大词典"));
                     String label=totalSteps>1 ? base+" "+step+"/"+totalSteps : base;
-                    File dest=staging(app,item.grammar,item.neural);
-                    item.fetch(dest,item.neural?Neural.SIZE:LIMIT[item.grammar ? GRAMMAR : LEXICON],(bytes,total) -> {
+                    File dest=item.onnx ? voiceStage(app) : staging(app,item.grammar,item.neural);
+                    long limit=item.onnx ? OfflineVoice.MODEL_LIMIT : (item.neural?Neural.SIZE:LIMIT[item.grammar ? GRAMMAR : LEXICON]);
+                    item.fetch(dest,limit,(bytes,total) -> {
                         int pct=total>0 ? (int)(100*bytes/total) : -1;
                         String size=android.text.format.Formatter.formatShortFileSize(app,bytes);
                         main.post(() -> {
@@ -131,13 +133,32 @@ final class DictionaryStore {
                             notifyStatus();
                         });
                     });
-                    if(item.neural) neuralItem=item;
+                    if(item.onnx) voiceItem=item;
+                    else if(item.neural) neuralItem=item;
                     else {
                         if(packHead==null) packHead=packTail=item;
                         else { packTail.next=item; packTail=item; }
                     }
                 }
                 if(packTail!=null) packTail.next=null;
+                if(voiceItem!=null) {
+                    voiceItem.beginCommit();
+                    File vf=voiceStage(app);
+                    File target=OfflineVoice.modelFile(app);
+                    File dir=target.getParentFile();
+                    if(dir!=null && !dir.isDirectory() && !dir.mkdirs())
+                        throw new PackDownload.Failure("无法创建离线语音目录");
+                    if(target.exists()) target.delete();
+                    if(!vf.renameTo(target)) {
+                        try (InputStream in=new FileInputStream(vf); FileOutputStream out=new FileOutputStream(target)) {
+                            byte[] buf=new byte[65536];
+                            for(int n;(n=in.read(buf))!=-1;) out.write(buf,0,n);
+                            out.getFD().sync();
+                        }
+                        vf.delete();
+                    }
+                    Cloud.prefs(app).edit().putBoolean(OfflineVoice.KEY,true).apply();
+                }
                 if(neuralItem!=null) {
                     neuralItem.beginCommit();
                     File nf=staging(app,false,true);
@@ -145,9 +166,10 @@ final class DictionaryStore {
                     nf.delete();
                 }
                 if(packHead==null) {
+                    final String doneMsg=voiceItem!=null ? "离线语音模型已下载并启用" : "4M 模型已启用";
                     main.post(()->{
                         download=null;
-                        message="4M 模型已启用";
+                        message=doneMsg;
                         notifyStatus();
                     });
                     return;
@@ -179,10 +201,14 @@ final class DictionaryStore {
     private static File staging(Context app,boolean grammar,boolean neural) {
         return new File(app.getNoBackupFilesDir(),neural?"incoming/neural.part":grammar?"incoming/model.part":"incoming/pack.part");
     }
+    private static File voiceStage(Context app) {
+        return new File(app.getNoBackupFilesDir(),"incoming/voice.part");
+    }
     private static void clearStage(Context app) {
         staging(app,false,false).delete();
         staging(app,true,false).delete();
         staging(app,false,true).delete();
+        voiceStage(app).delete();
     }
     // Only called on the dictionary worker. Publish a usable small session before
     // validating large external files, even if the activity starts before the IME.

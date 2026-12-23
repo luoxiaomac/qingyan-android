@@ -76,6 +76,7 @@ def apk(with_model):
     run("jar", "cf", work/"java.jar", "-C", work/"classes", ".")
     run(bt/"d8", "--min-api", "26", "--lib", jar, "--output", work/"dex", work/"java.jar")
     asr = voice.prepare(with_model)
+    voice.terms(root)
     libs = asr/"jni"/"arm64-v8a"
     run(sys.executable,"offline-asr/words.py",asr/"tokens.txt",work/"vocabulary.inc")
     run(tools/"aarch64-linux-android26-clang++","-std=c++17","-O3","-fPIC","-shared","-static-libstdc++",
@@ -92,6 +93,8 @@ def apk(with_model):
         for name in ("en_words.tsv","en_shortcuts.tsv","en_mixed.tsv","zh_s2t.tsv"):
             package.write(root/"data"/name,"assets/"+name,compress_type=zipfile.ZIP_DEFLATED)
         package.writestr("assets/voice.bin", voice_readings(), compress_type=zipfile.ZIP_DEFLATED)
+        package.write(asr/"tokens.txt", "assets/tokens.txt", compress_type=zipfile.ZIP_DEFLATED)
+        package.write(asr/"default.dat", "assets/terms.dat", compress_type=zipfile.ZIP_DEFLATED)
         package.write(dest/"ink.qyd","assets/ink.qyd",compress_type=zipfile.ZIP_STORED)
         package.write(native, "lib/arm64-v8a/libink.so")
         for lib in (libs/"libonnxruntime.so",work/"libqyvoice.so"):
@@ -107,7 +110,6 @@ def apk(with_model):
             package.write(ndk/name, "assets/legal/NDK-" + name + ".txt")
     sign(work/"base.apk", dest/"qingyan-arm64-preview.apk")
     if with_model:
-        voice.terms(root)
         data = work/"model.apk"
         run(bt/"aapt2","link","-I",jar,"--manifest",root/"offline-asr/pack/AndroidManifest.xml","-o",data)
         with zipfile.ZipFile(data,"a",compression=zipfile.ZIP_DEFLATED) as package:

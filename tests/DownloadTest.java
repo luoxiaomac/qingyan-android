@@ -88,6 +88,11 @@ public final class DownloadTest {
             reject(() -> new PackDownload(base+"/a.qyd","f".repeat(64)).fetch(target,data.length,ignore));
             for(String name:new String[]{"a.qyd","chunk.qyd"})
                 reject(() -> new PackDownload(base+"/"+name,"").fetch(target,1024,ignore));
+            PackDownload fallback=new PackDownload(new String[]{base+"/error.qyd", base+"/a.qyd"}, digest);
+            fallback.fetch(target,data.length,ignore);
+            assert Arrays.equals(Files.readAllBytes(target.toPath()),data);
+            PackDownload voice=new PackDownload(base+"/model.int8.onnx","");
+            assert voice.onnx && !voice.grammar && !voice.neural;
             PackDownload slow=new PackDownload(base+"/chunk.qyd","");
             try {
                 slow.fetch(target,data.length,(n,total) -> slow.cancel());

@@ -66,19 +66,78 @@ final class ServiceSettings {
             Switch offline = ui.option(local, "使用离线中文", OfflineVoice.enabled(p));
             TextView status = ui.label("", 13, ui.subtleColor, false);
             local.addView(status);
-            ui.refreshOffline = () -> {
-                boolean installed = OfflineVoice.installed(ui);
-                offline.setEnabled(installed || offline.isChecked());
-                status.setText(installed && !OfflineVoice.supportsTerms(ui)
-                        ? "离线听写已安装，更新扩展至第 2 版后可使用离线热词。"
-                        : installed ? "已安装 · 最长 60 秒，边说边预览，停止后定稿。无需密钥，不自动转云端。"
-                        : "请安装同版本轻言离线听写扩展包，约 228 MiB。");
-            };
-            local.addView(ui.action("离线自检（不使用麦克风）",false,v->{
+            android.widget.ProgressBar voiceProg = new android.widget.ProgressBar(ui, null, android.R.attr.progressBarStyleHorizontal);
+            local.addView(voiceProg, -1, ui.dp(18));
+            TextView voiceAction = ui.action("一键下载离线语音模型（约 228 MiB）", true, v -> {
+                if (DictionaryStore.downloading()) return;
+                if (OfflineVoice.hasLocalModel(ui)) {
+                    ui.showDialog(new AlertDialog.Builder(ui).setTitle("移除离线语音模型？")
+                            .setMessage("只删除已下载的模型文件，可随时重新下载。")
+                            .setNegativeButton("取消", null)
+                            .setPositiveButton("移除", (d, w) -> {
+                                OfflineVoice.removeLocalModel(ui);
+                                if (!OfflineVoice.hasExtension(ui))
+                                    p.edit().putBoolean(OfflineVoice.KEY, false).apply();
+                                ui.recreate();
+                            }).create());
+                    return;
+                }
+                int m = PackSources.mirror(ui);
+                try {
+                    DictionaryStore.download(ui, new PackDownload(PackSources.VOICE.urlsForMirror(m), PackSources.VOICE.sha256));
+                } catch (PackDownload.Failure err) {
+                    Toast.makeText(ui, err.getMessage(), Toast.LENGTH_LONG).show();
+                }
+            });
+            LinearLayout.LayoutParams valp = new LinearLayout.LayoutParams(-1, ui.dp(46));
+            valp.topMargin = ui.dp(8);
+            local.addView(voiceAction, valp);
+            TextView voiceCancel = ui.action("取消下载", false, v -> DictionaryStore.cancel());
+            LinearLayout.LayoutParams vclp = new LinearLayout.LayoutParams(-1, ui.dp(42));
+            vclp.topMargin = ui.dp(6);
+            local.addView(voiceCancel, vclp);
+            TextView probeBtn = ui.action("离线自检（不使用麦克风）",false,v->{
                 v.setEnabled(false);
                 status.setText("正在测试离线模型…");
                 OfflineVoice.probe(ui,result->{status.setText(result);v.setEnabled(true);});
-            }));
+            });
+            LinearLayout.LayoutParams pblp = new LinearLayout.LayoutParams(-1, ui.dp(44));
+            pblp.topMargin = ui.dp(8);
+            local.addView(probeBtn, pblp);
+            boolean[] wasLocal = {OfflineVoice.installed(ui)};
+            ui.refreshOffline = () -> {
+                boolean installed = OfflineVoice.installed(ui);
+                boolean hasLocal = OfflineVoice.hasLocalModel(ui);
+                boolean fetching = DictionaryStore.downloading();
+                offline.setEnabled(installed || offline.isChecked());
+                voiceProg.setVisibility(fetching ? View.VISIBLE : View.GONE);
+                voiceCancel.setVisibility(fetching ? View.VISIBLE : View.GONE);
+                voiceCancel.setEnabled(DictionaryStore.cancellable());
+                if (fetching) {
+                    int pct = DictionaryStore.percent();
+                    voiceProg.setIndeterminate(pct < 0);
+                    voiceProg.setProgress(pct);
+                    status.setText(DictionaryStore.progress());
+                    voiceAction.setVisibility(View.GONE);
+                    probeBtn.setVisibility(View.GONE);
+                } else {
+                    if (!wasLocal[0] && installed && OfflineVoice.enabled(p)) {
+                        wasLocal[0] = true;
+                        ui.recreate();
+                        return;
+                    }
+                    wasLocal[0] = installed;
+                    voiceAction.setVisibility(View.VISIBLE);
+                    voiceAction.setText(hasLocal ? "移除已下载的离线语音模型"
+                            : "一键下载离线语音模型（约 228 MiB）");
+                    voiceAction.setEnabled(true);
+                    probeBtn.setVisibility(installed ? View.VISIBLE : View.GONE);
+                    status.setText(installed && !OfflineVoice.supportsTerms(ui)
+                            ? "离线听写已安装，更新扩展至第 2 版或下载内置模型后可使用离线热词。"
+                            : installed ? "已就绪 · 最长 60 秒，边说边预览，停止后定稿。无需密钥，不自动转云端。"
+                            : "未安装 · 点击下方按钮自动选择国内镜像（hf-mirror）下载，失败自动切官方源，SHA-256 校验。");
+                }
+            };
             offline.setOnCheckedChangeListener((v, checked) -> {
                 p.edit().putBoolean(OfflineVoice.KEY, checked).apply();
                 ui.recreate();

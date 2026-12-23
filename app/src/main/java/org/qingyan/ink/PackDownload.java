@@ -18,24 +18,42 @@ final class PackDownload {
         Failure(String reason) { super(reason); }
     }
     PackDownload next;
-    final boolean grammar,neural;
-    private final URI source;
+    final boolean grammar,neural,onnx;
+    private final URI[] sources;
     private final String expected;
     private volatile HttpURLConnection connection;
     private volatile boolean cancelled, committing;
 
     PackDownload(String url, String sha) throws Failure {
-        try {
-            source = URI.create(url.trim());
-        } catch (IllegalArgumentException badLink) {
-            throw new Failure("请填写有效的 HTTPS 直链");
+        this(new String[]{url}, sha);
+    }
+
+    PackDownload(String[] urls, String sha) throws Failure {
+        if (urls==null || urls.length==0) throw new Failure("请填写有效的 HTTPS 直链");
+        sources = new URI[urls.length];
+        boolean isGrammar=false, isNeural=false, isOnnx=false;
+        for (int i=0; i<urls.length; i++) {
+            if (urls[i]==null) throw new Failure("请填写有效的 HTTPS 直链");
+            URI uri;
+            try {
+                uri = URI.create(urls[i].trim());
+            } catch (IllegalArgumentException badLink) {
+                throw new Failure("请填写有效的 HTTPS 直链");
+            }
+            checkLink(uri);
+            String path = uri.getPath().toLowerCase(Locale.ROOT);
+            boolean g = path.endsWith(".gram");
+            boolean n = path.endsWith(".safetensors");
+            boolean o = path.endsWith(".onnx");
+            if (!g && !n && !o && !path.endsWith(".qyd"))
+                throw new Failure("链接路径需以 .qyd、.gram、.safetensors 或 .onnx 结尾");
+            if (i==0) { isGrammar=g; isNeural=n; isOnnx=o; }
+            else if (g!=isGrammar || n!=isNeural || o!=isOnnx) throw new Failure("镜像地址文件类型不一致");
+            sources[i] = uri;
         }
-        checkLink(source);
-        String path = source.getPath().toLowerCase(Locale.ROOT);
-        grammar = path.endsWith(".gram");
-        neural=path.endsWith(".safetensors");
-        if (!grammar && !neural && !path.endsWith(".qyd"))
-            throw new Failure("链接路径需以 .qyd、.gram 或 .safetensors 结尾");
+        grammar = isGrammar;
+        neural = isNeural;
+        onnx = isOnnx;
         expected = sha.trim();
         if (!expected.isEmpty() && !expected.matches("[0-9a-fA-F]{64}"))
             throw new Failure("SHA-256 应为 64 位十六进制字符");
@@ -68,7 +86,24 @@ final class PackDownload {
     }
 
     void fetch(File target, long limit, Progress progress) throws IOException {
-        URI uri = source;
+        IOException lastError = null;
+        for (int i=0; i<sources.length; i++) {
+            checkCancelled();
+            boolean hasMore = i + 1 < sources.length;
+            try {
+                fetchOne(sources[i], target, limit, progress, hasMore ? 7000 : 12000);
+                return;
+            } catch (IOException err) {
+                if (cancelled) throw new Failure("下载已取消");
+                target.delete();
+                lastError = err;
+            }
+        }
+        throw lastError != null ? lastError : new Failure("下载失败");
+    }
+
+    private void fetchOne(URI start, File target, long limit, Progress progress, int connectTimeoutMs) throws IOException {
+        URI uri = start;
         for (int redirects=0; redirects<=5; ++redirects) {
             checkCancelled();
             checkLink(uri);
@@ -77,7 +112,7 @@ final class PackDownload {
             try {
                 http.setInstanceFollowRedirects(false);
                 http.setUseCaches(false);
-                http.setConnectTimeout(12000);
+                http.setConnectTimeout(connectTimeoutMs);
                 http.setReadTimeout(15000);
                 http.setRequestProperty("Accept-Encoding","identity");
                 checkCancelled();
@@ -115,7 +150,7 @@ final class PackDownload {
             for (int n; (n=in.read(block))!=-1;) {
                 checkCancelled();
                 if (n==0 || n>limit-bytes || (total>=0 && n>total-bytes)) throw new Failure("文件异常或超过大小限制");
-                if (!neural && bytes==0 && block[0]!=(grammar ? 'R' : 'Q'))
+                if (!neural && !onnx && bytes==0 && block[0]!=(grammar ? 'R' : 'Q'))
                     throw new Failure("内容与文件类型不符");
                 out.write(block,0,n);
                 if (sha!=null) sha.update(block,0,n);

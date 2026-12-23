@@ -56,7 +56,7 @@ final class Starter {
     private static PackDownload chain(ArrayList<PackSources> list, int mirror) throws PackDownload.Failure {
         PackDownload head=null, tail=null;
         for(PackSources s:list) {
-            PackDownload job=new PackDownload(s.urlForMirror(mirror), s.sha256);
+            PackDownload job=new PackDownload(s.urlsForMirror(mirror), s.sha256);
             if(head==null) head=tail=job;
             else { tail.next=job; tail=job; }
         }

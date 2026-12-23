@@ -14,6 +14,7 @@ import java.util.concurrent.Executors;
 /** One bound session. Only the signed keyboard can pass anonymous PCM pipes. */
 public final class DecoderService extends Service {
     private static native long open(AssetManager assets);
+    private static native long openFile(AssetManager assets, String modelPath);
     private static native int[] decode(long handle, byte[] pcm, boolean boost, int[] hints, boolean itn);
     private static native void close(long handle);
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
@@ -29,7 +30,11 @@ public final class DecoderService extends Service {
         try {
             PackageManager pm=getPackageManager();
             String pkg="org.qingyan.offline";
-            if(pm.checkSignatures(pkg,getPackageName())!=PackageManager.SIGNATURE_MATCH)return;
+            boolean sameSig=false;
+            try { sameSig=pm.checkSignatures(pkg,getPackageName())==PackageManager.SIGNATURE_MATCH; }
+            catch(Exception ignored){}
+            boolean localModel=new File(getFilesDir(),"voice/model.int8.onnx").isFile();
+            if(!sameSig && !localModel)return;
             host=android.os.Process.myUid();
         } catch(SecurityException missing){return;}
         worker.execute(this::load);
@@ -47,7 +52,10 @@ public final class DecoderService extends Service {
     }
     private void load() {
         try {
-            AssetManager data=getPackageManager().getResourcesForApplication("org.qingyan.offline").getAssets();
+            File localModel=new File(getFilesDir(),"voice/model.int8.onnx");
+            boolean useLocal=localModel.isFile() && localModel.length()>=100_000_000L;
+            AssetManager data=useLocal ? getAssets()
+                    : getPackageManager().getResourcesForApplication("org.qingyan.offline").getAssets();
             try(BufferedReader in=new BufferedReader(new InputStreamReader(
                 data.open("tokens.txt"),StandardCharsets.UTF_8))) {
             for(String line;(line=in.readLine())!=null;){
@@ -59,7 +67,7 @@ public final class DecoderService extends Service {
             }
             }
             System.loadLibrary("qyvoice");
-            handle=open(data);
+            handle=useLocal ? openFile(data,localModel.getAbsolutePath()) : open(data);
         } catch(Exception | LinkageError failed){handle=0;}
     }
     private int[] encode(String terms) {

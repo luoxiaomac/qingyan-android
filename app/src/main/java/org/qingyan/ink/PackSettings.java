@@ -21,8 +21,8 @@ final class PackSettings {
     private final MainActivity ui;
     private final Starter starter;
     private TextView status, mirrorBtn, quickAllBtn, openPack, neuralImportBtn;
-    private TextView dictBadge, neuralBadge, gramBadge;
-    private TextView dictBtn, neuralBtn, gramBtn;
+    private TextView dictBadge, neuralBadge, gramBadge, voiceBadge;
+    private TextView dictBtn, neuralBtn, gramBtn, voiceBtn;
     private TextView download, cancel, transfer, customLink;
     private EditText address, hash;
     private ProgressBar progress;
@@ -62,6 +62,15 @@ final class PackSettings {
             gramBtn.setText(hasGrammar ? "移除" : "下载");
             gramBtn.setEnabled(!busy);
             gramBtn.setAlpha(busy ? .45f : 1f);
+        }
+        if (voiceBadge != null) {
+            boolean hasLocalVoice = OfflineVoice.hasLocalModel(ui);
+            boolean hasVoice = OfflineVoice.installed(ui);
+            voiceBadge.setText(hasLocalVoice ? "已下载并就绪" : (hasVoice ? "已由扩展提供" : "未安装"));
+            voiceBadge.setTextColor(hasVoice ? ui.accentColor : ui.subtleColor);
+            voiceBtn.setText(hasLocalVoice ? "移除" : "下载");
+            voiceBtn.setEnabled(!busy);
+            voiceBtn.setAlpha(busy ? .45f : 1f);
         }
         if (quickAllBtn != null) {
             boolean allDone = hasExternal && hasNeural && hasGrammar;
@@ -167,20 +176,8 @@ final class PackSettings {
 
     private void downloadPreset(PackSources preset) {
         int m = PackSources.mirror(ui);
-        if (preset.urls.length > 1) {
-            String[] opts = new String[preset.urls.length];
-            for (int i = 0; i < preset.urls.length; i++) {
-                String host = Uri.parse(preset.urls[i]).getHost();
-                opts[i] = preset.sourceNames[i] + "  (" + host + ")" + (i == Math.min(m, preset.urls.length - 1) ? "  ✓" : "");
-            }
-            ui.showDialog(DialogStyle.menu(ui, "选择下载源 · " + preset.label, opts, which -> {
-                try { DictionaryStore.download(ui, new PackDownload(preset.urls[which], preset.sha256)); }
-                catch (PackDownload.Failure err) { Toast.makeText(ui, err.getMessage(), Toast.LENGTH_LONG).show(); }
-            }));
-        } else {
-            try { DictionaryStore.download(ui, new PackDownload(preset.urlForMirror(m), preset.sha256)); }
-            catch (PackDownload.Failure err) { Toast.makeText(ui, err.getMessage(), Toast.LENGTH_LONG).show(); }
-        }
+        try { DictionaryStore.download(ui, new PackDownload(preset.urlsForMirror(m), preset.sha256)); }
+        catch (PackDownload.Failure err) { Toast.makeText(ui, err.getMessage(), Toast.LENGTH_LONG).show(); }
     }
 
     private TextView[] addPackRow(LinearLayout parent, PackSources preset, Runnable onAction) {
@@ -260,6 +257,17 @@ final class PackSettings {
             else downloadPreset(PackSources.GRAMMAR);
         });
         gramBadge = g[0]; gramBtn = g[1];
+
+        TextView[] vo = addPackRow(body, PackSources.VOICE, () -> {
+            if (OfflineVoice.hasLocalModel(ui)) confirmRemoval("移除离线语音模型？", () -> {
+                OfflineVoice.removeLocalModel(ui);
+                if (!OfflineVoice.hasExtension(ui))
+                    Cloud.prefs(ui).edit().putBoolean(OfflineVoice.KEY, false).apply();
+                refreshRowStates();
+            });
+            else downloadPreset(PackSources.VOICE);
+        });
+        voiceBadge = vo[0]; voiceBtn = vo[1];
 
         LinearLayout local = ui.card(root, "本地导入与自定义链接");
         local.addView(ui.label("也可从手机本地选择 .qyd / .gram / .safetensors 文件，或粘贴任意 HTTPS 直链。", 13, ui.subtleColor, false));

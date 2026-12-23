@@ -32,15 +32,19 @@ struct Decoder {
     qy::Frontend frontend;
     std::unique_ptr<qy::Hotwords> hot;
     std::array<float,560> mean,inv;
-    explicit Decoder(AAssetManager* mgr) {
+    explicit Decoder(AAssetManager* mgr,const char* modelPath=nullptr) {
         auto terms=openAsset(mgr,"terms.dat");
         std::istringstream in(std::string(static_cast<const char*>(AAsset_getBuffer(terms.get())),AAsset_getLength(terms.get())));
         hot=std::make_unique<qy::Hotwords>(in);
-        auto model=openAsset(mgr,"model.int8.onnx");
         Ort::SessionOptions options;
         options.SetIntraOpNumThreads(2);
         options.AddConfigEntry("session.intra_op.allow_spinning","0");
-        session=Ort::Session(env,AAsset_getBuffer(model.get()),AAsset_getLength(model.get()),options);
+        if(modelPath && *modelPath) {
+            session=Ort::Session(env,modelPath,options);
+        } else {
+            auto model=openAsset(mgr,"model.int8.onnx");
+            session=Ort::Session(env,AAsset_getBuffer(model.get()),AAsset_getLength(model.get()),options);
+        }
         auto meta=session.GetModelMetadata();
         mean=cmvn(meta,"neg_mean");
         inv=cmvn(meta,"inv_stddev");
@@ -74,6 +78,18 @@ extern "C" JNIEXPORT jlong JNICALL Java_org_qingyan_offline_DecoderService_open(
         auto mgr=AAssetManager_fromJava(e,assets);
         return mgr?reinterpret_cast<jlong>(new Decoder(mgr)):0;
     } catch(...) {return 0;}
+}
+extern "C" JNIEXPORT jlong JNICALL Java_org_qingyan_offline_DecoderService_openFile(JNIEnv* e,jclass,jobject assets,jstring modelPath) {
+    if(!assets || !modelPath)return 0;
+    const char* path=e->GetStringUTFChars(modelPath,nullptr);
+    if(!path)return 0;
+    jlong result=0;
+    try {
+        auto mgr=AAssetManager_fromJava(e,assets);
+        if(mgr)result=reinterpret_cast<jlong>(new Decoder(mgr,path));
+    } catch(...) {result=0;}
+    e->ReleaseStringUTFChars(modelPath,path);
+    return result;
 }
 extern "C" JNIEXPORT void JNICALL Java_org_qingyan_offline_DecoderService_close(JNIEnv*,jclass,jlong ptr) {
     delete reinterpret_cast<Decoder*>(ptr);

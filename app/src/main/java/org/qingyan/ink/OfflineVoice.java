@@ -5,6 +5,7 @@ import android.content.*;
 import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
 import android.os.*;
+import java.io.File;
 import java.io.IOException;
 import java.util.function.Consumer;
 
@@ -12,6 +13,8 @@ import java.util.function.Consumer;
 final class OfflineVoice {
     static final String KEY="offlineVoice";
     static final String PACKAGE="org.qingyan.offline";
+    static final long MODEL_LIMIT=300L<<20;
+    private static final long MIN_MODEL_BYTES=100_000_000L;
     private static final ComponentName SERVICE=new ComponentName("org.qingyan.ink",PACKAGE+".DecoderService");
     private final Context app;
     private final Handler ui=new Handler(Looper.getMainLooper());
@@ -33,19 +36,33 @@ final class OfflineVoice {
         }
     }
     OfflineVoice(Context context){app=context.getApplicationContext();}
+    static File modelFile(Context c){return new File(c.getFilesDir(),"voice/model.int8.onnx");}
+    static boolean hasLocalModel(Context c){
+        File f=modelFile(c);
+        return f.isFile() && f.length()>=MIN_MODEL_BYTES;
+    }
+    static boolean removeLocalModel(Context c){
+        File f=modelFile(c);
+        return !f.exists() || f.delete();
+    }
     static boolean enabled(SharedPreferences p){return p.getBoolean(KEY,false);}
     static boolean configured(SharedPreferences p){return enabled(p)||p.contains("voiceSecret");}
     static boolean supportsTerms(Context c){
+        if(hasLocalModel(c))return true;
         try {return c.getPackageManager().getPackageInfo(PACKAGE,0).versionCode>=2;}
         catch(PackageManager.NameNotFoundException missing){return false;}
     }
-    static boolean installed(Context c){
+    static boolean hasExtension(Context c){
         PackageManager pm=c.getPackageManager();
         try {
             ServiceInfo s=pm.getServiceInfo(SERVICE,0);
             return s.enabled && !s.exported && s.applicationInfo.enabled &&
                     pm.checkSignatures(c.getPackageName(),PACKAGE)==PackageManager.SIGNATURE_MATCH;
         } catch(PackageManager.NameNotFoundException | SecurityException absent){return false;}
+    }
+    static boolean installed(Context c){
+        if(hasLocalModel(c))return true;
+        return hasExtension(c);
     }
     static void probe(Context context,Consumer<String> status){
         OfflineVoice client=new OfflineVoice(context);
