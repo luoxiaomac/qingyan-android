@@ -11,6 +11,7 @@ import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.os.SystemClock;
 import android.view.View;
+import android.view.MotionEvent;
 import android.view.animation.DecelerateInterpolator;
 
 /** The original hold stays on KeyGrid. The next tap ends hands-free dictation. */
@@ -19,7 +20,7 @@ final class VoiceOverlay extends View {
     private static final int CANCEL_RED_DEEP = 0xffb82c32;
 
     private final QingyanService ime;
-    private boolean handsFree;
+    private boolean handsFree, stopPress;
     private final Appearance theme;
     private final float unit;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -65,6 +66,21 @@ final class VoiceOverlay extends View {
         setVisibility(GONE);
     }
 
+    @Override public boolean onTouchEvent(MotionEvent event) {
+        int action=event.getActionMasked();
+        boolean target=active && handsFree && event.getPointerCount()==1
+                && SpaceHold.stopTarget(event.getX(),event.getY(),getWidth(),getHeight(),unit);
+        if(action==MotionEvent.ACTION_DOWN) stopPress=target;
+        else if(action==MotionEvent.ACTION_CANCEL || !target) stopPress=false;
+        else if(action==MotionEvent.ACTION_UP) {
+            boolean fire=stopPress && (android.os.Build.VERSION.SDK_INT<33
+                    || (event.getFlags() & MotionEvent.FLAG_CANCELED)==0);
+            stopPress=false;
+            if(fire) performClick();
+        }
+        return true;
+    }
+
     void show(boolean cancel, boolean wait, boolean start) {
         boolean newlyShown = !active;
         active = true;
@@ -84,10 +100,7 @@ final class VoiceOverlay extends View {
             animate().cancel();
             if (ValueAnimator.areAnimatorsEnabled()) {
                 setAlpha(0f);
-                setScaleX(0.95f);
-                setScaleY(0.95f);
-                setTranslationY(unit * 12f);
-                animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f)
+                animate().alpha(1f)
                         .setDuration(210).setInterpolator(easeOut).start();
             } else {
                 setAlpha(1f);
@@ -103,14 +116,15 @@ final class VoiceOverlay extends View {
     }
 
     void hide() {
-        if (!active && getVisibility() == GONE) return;
+        if (!active) return;
+        stopPress = false;
         active = false;
         animating = false;
         removeCallbacks(tick);
         animate().cancel();
         transcript = "";
         if (ValueAnimator.areAnimatorsEnabled() && getVisibility() == VISIBLE) {
-            animate().alpha(0f).scaleX(0.97f).scaleY(0.97f).setDuration(110)
+            animate().alpha(0f).setDuration(110)
                     .withEndAction(() -> { if (!active) setVisibility(GONE); }).start();
         } else {
             setVisibility(GONE);
@@ -170,7 +184,7 @@ final class VoiceOverlay extends View {
         // 1. Frosted surface backdrop + crisp top accent hairline
         paint.setShader(null);
         paint.setStyle(Paint.Style.FILL);
-        paint.setColor(withAlpha(theme.surface, theme.dark ? 236 : 238));
+        paint.setColor(theme.surface);
         c.drawRect(0, 0, w, h, paint);
         paint.setColor(withAlpha(accent, 95));
         c.drawRect(0, 0, w, Math.max(1f, unit * 1.2f), paint);

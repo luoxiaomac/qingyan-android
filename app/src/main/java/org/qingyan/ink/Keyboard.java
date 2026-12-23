@@ -56,21 +56,27 @@ final class Keyboard extends LinearLayout {
         if(labels==null) return;
         boolean reply=ime.replyActions(labels);
         for(int i=0;i<=labels.length;i++) {
-            if(reply && i==1) {
-                if((mask & Shortcut.CLIPS.bit())!=0) {
-                    TextView clips=toolIcon(KeyArt.CLIP,"剪贴板",muted);
-                    clips.setContentDescription("剪贴板");
-                    orderedTap(clips,v->{ KeyGrid.feedback(v); openPanel(1); });
-                    quickBar.addView(clips,dp(40),-1);
-                }
-                quickBar.addView(new View(ime),new LayoutParams(0,-1,1));
-            }
             int index=i;
             boolean close=i==labels.length;
-            TextView item=text(close?"×":labels[i],close?19:13,close?muted:accent);
-            if(!close && (reply || labels.length>=4))
-                item.setAutoSizeTextTypeUniformWithConfiguration(9,13,1,android.util.TypedValue.COMPLEX_UNIT_SP);
-            item.setBackground(new InsetDrawable(pillState(paper,active,12,0),dp(3),dp(5),dp(3),dp(5)));
+            boolean preview=reply && i==0;
+            TextView item=text(preview?ime.pastePreview():close?"×":labels[i],
+                    preview?14:close?19:13,preview?ink:close?muted:accent);
+            if(preview) {
+                item.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+                item.setEllipsize(TextUtils.TruncateAt.END);
+                item.setContentDescription("粘贴剪贴板全文");
+                item.setBackground(new InsetDrawable(pillState(paper,active,13,0),dp(6),dp(5),dp(3),dp(5)));
+                item.setPaddingRelative(dp(18),0,dp(15),0);
+            } else if(reply && !close) {
+                item.setTypeface(medium);
+                item.setBackground(new InsetDrawable(pillState(accentSoft,active,13,0),dp(3),dp(5),dp(1),dp(5)));
+            } else if(reply) {
+                item.setBackground(new InsetDrawable(pillState(0,accentSoft,14,0),dp(5),dp(6),dp(5),dp(6)));
+            } else {
+                if(!close && labels.length>=4)
+                    item.setAutoSizeTextTypeUniformWithConfiguration(9,13,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+                item.setBackground(new InsetDrawable(pillState(paper,active,12,0),dp(3),dp(5),dp(3),dp(5)));
+            }
             if(close) item.setContentDescription("关闭快捷操作");
             orderedTap(item,v->{
                 KeyGrid.feedback(v);
@@ -78,7 +84,7 @@ final class Keyboard extends LinearLayout {
                 if(close) ime.dismissQuick(); else ime.quickAction(labels,index);
             });
             quickBar.addView(item,close?new LayoutParams(dp(40),-1):
-                    reply?new LayoutParams(dp(i==0?62:88),-1):new LayoutParams(0,-1,1));
+                    reply && !preview?new LayoutParams(dp(84),-1):new LayoutParams(0,-1,1));
         }
     }
 
@@ -283,13 +289,16 @@ final class Keyboard extends LinearLayout {
         if(recording && voicePanel==null) {
             if(voiceOverlay==null) {
                 voiceOverlay=new VoiceOverlay(ime,theme);
+                rows.voiceShield=voiceOverlay;
                 rows.addView(voiceOverlay,new FrameLayout.LayoutParams(-1,-1));
             }
             if(sideGutter.getVisibility()==VISIBLE) sideGutter.setVisibility(INVISIBLE);
+            if(page!=null) page.setVisibility(INVISIBLE);
             voiceOverlay.bringToFront();
             voiceOverlay.show(ime.cancellingVoice(),ime.waitingVoice(),ime.startingSpaceSpeech());
         } else if(voiceOverlay!=null) {
             voiceOverlay.hide();
+            if(page!=null) page.setVisibility(VISIBLE);
             if(oneHandActive!=0 && sideGutter.getVisibility()==INVISIBLE) sideGutter.setVisibility(VISIBLE);
         }
         boolean writing=draft!=null, voice=sending && !writing;

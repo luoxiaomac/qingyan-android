@@ -195,12 +195,12 @@ final class ClipboardController {
                             smart = Clips.hint(value);
                             smartStamp = stamp;
                         }
-                        if (reply && otp == null && smart == null && !Clips.isSecret(value)) {
+                        if (reply && otp == null && smart == null && !Clips.isSecret(value) && CodeHint.find(value) == null) {
                             if (trimmed.length() >= 4 && trimmed.length() <= 1200
                                     && !trimmed.matches("https?://\\S+")
                                     && !trimmed.matches("[0-9\\s+-]+")) {
                                 replySource = trimmed;
-                                // Identity ties a tap to this clip without putting its text in the toolbar.
+                                // Keep action identity separate from the transient preview.
                                 replyActions = new String[]{"粘贴", "AI 怎么回"};
                                 replyStamp = stamp;
                             }

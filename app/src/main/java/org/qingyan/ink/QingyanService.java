@@ -718,6 +718,11 @@ public final class QingyanService extends InputMethodService {
             refreshTools();
         }
     }
+    String pastePreview() {
+        String source=clipState.replySource();
+        return source==null ? "" : Clips.preview(source);
+    }
+
     boolean replyActions(String[] labels) {
         return labels!=null && labels==clipState.replyLabels();
     }

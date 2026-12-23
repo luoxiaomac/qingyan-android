@@ -14,8 +14,16 @@ final class SpaceHold {
     static boolean needsSetup(boolean recording,boolean canStart) {
         return !recording && !canStart;
     }
-    static boolean finishPanel(boolean armed,boolean second,boolean dragged,boolean held,long elapsed) {
-        return armed || second || dragged || held || elapsed>=320;
+    // The initial press never submits, regardless of duration or incidental movement.
+    static boolean finishPanel(boolean armed,boolean second) {
+        return armed || second;
+    }
+
+    static boolean stopTarget(float x,float y,float width,float height,float density) {
+        float radius=Math.min(31*density,height*.19f);
+        float dx=Math.abs(x-width*.5f), dy=y-height*.45f;
+        // The stop orb and the label beneath it share one thumb-sized target.
+        return dx<=48*density && dy>=-radius-10*density && dy<=radius+54*density;
     }
     static int delay(int mode,long now,long lastLetter) {
         boolean typing=lastLetter>0 && now>=lastLetter && now-lastLetter<400;

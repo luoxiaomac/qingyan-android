@@ -18,12 +18,11 @@ final class VoicePanel extends LinearLayout {
     private final Orb orb;
     private final Runnable repeat=this::erase;
     private android.app.AlertDialog langMenu;
-    private boolean armed, dragging, active, busy, second, held, pressing;
+    private boolean armed, active, busy, second, pressing, setupPress;
     private float x,y;
     private float wavePhase, waveEnergy, waveAlpha, cancelMix;
     private final Paint wavePaint=new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path waveBack=new Path(), waveFront=new Path();
-    private final Runnable hold=()->{ held=true; refresh(); };
     private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
     private TextView label(String s,int size,int color) {
         TextView t=new TextView(ime);
@@ -67,6 +66,7 @@ final class VoicePanel extends LinearLayout {
     }
     VoicePanel(QingyanService service,int height,Appearance colors,Runnable setup,Runnable exit) {
         super(service);
+        setMotionEventSplittingEnabled(false);
         this.ime=service; this.theme=colors; this.setup=setup;
         setGravity(Gravity.CENTER);
         setBackgroundColor(colors.surface);
@@ -192,35 +192,34 @@ final class VoicePanel extends LinearLayout {
             else { v.setScaleX(1); v.setScaleY(1); }
         }
         if(busy) return true;
-        // canSpeak gates only a new recording. It is false throughout capture.
-        if(SpaceHold.needsSetup(active,ime.canSpeak())) {
+        if(a==ACTION_DOWN) setupPress=SpaceHold.needsSetup(active,ime.canSpeak());
+        if(setupPress) {
             if(a==ACTION_UP) { KeyGrid.feedback(v); setup.run(); }
+            if(a!=ACTION_MOVE && a!=ACTION_DOWN) setupPress=false;
             return true;
         }
+        if(a!=ACTION_DOWN && !pressing) return true;
         if(a==ACTION_DOWN) {
-            second=active; armed=dragging=held=false; pressing=true; x=e.getRawX();y=e.getRawY();
+            second=active; armed=false; pressing=true; y=e.getRawY();
             KeyGrid.feedback(v);
             orb.syncAnimation();
             if(!second) ime.voice(true,false);
-            if(active) postDelayed(hold,320);
+            if(active) refresh();
         } else if(a==ACTION_CANCEL || a==ACTION_POINTER_DOWN
                 || (a==ACTION_UP && android.os.Build.VERSION.SDK_INT>=33
                     && (e.getFlags()&MotionEvent.FLAG_CANCELED)!=0)) {
             pressing=false;
-            removeCallbacks(hold);
             if(active) ime.cancelVoice();
             orb.syncAnimation();
         } else if(active && (a==ACTION_MOVE || a==ACTION_UP)) {
-            float dy=y-e.getRawY(),dx=e.getRawX()-x;
-            dragging|=Math.hypot(dx,dy)>dp(18);
+            float dy=y-e.getRawY();
             boolean next=dy>dp(armed?39:52);
             if(armed!=next){ armed=next; KeyGrid.feedback(v); refresh(); }
             if(a==ACTION_UP) {
                 pressing=false;
-                removeCallbacks(hold);
-                if(SpaceHold.finishPanel(armed,second,dragging,held,e.getEventTime()-e.getDownTime())) {
+                if(SpaceHold.finishPanel(armed,second)) {
                     ime.tap(v,true); ime.voice(false,armed);
-                } else { held=false; refresh(); }
+                } else refresh();
                 orb.syncAnimation();
             }
         } else if(a==ACTION_UP) {
@@ -232,7 +231,7 @@ final class VoicePanel extends LinearLayout {
     void state(boolean listening,boolean waiting) {
         boolean changed=listening!=active || waiting!=busy;
         active=listening; busy=waiting;
-        if(!listening){ armed=held=dragging=false; if(!waiting) pressing=false; removeCallbacks(hold); }
+        if(!listening) armed=pressing=false;
         if(changed) {
             removeCallbacks(repeat);
             delete.setPressed(false);
@@ -288,7 +287,7 @@ final class VoicePanel extends LinearLayout {
             boolean enabled=idle || (active && (v==back || ime.editableSpeech()));
             v.setEnabled(enabled); v.setAlpha(enabled?1f:.38f);
         }
-        hint.setText(busy?"处理中…":armed?"松开取消":active?(held || dragging?"松开结束":"再点结束"):"轻点或按住说话");
+        hint.setText(busy?"处理中…":armed?"松开取消":active?(pressing && !second?"松手继续":"点击停止"):"轻点或按住说话");
         hint.setTextColor(armed?0xffd14343:theme.muted);
         orb.setContentDescription(idle?(ime.canSpeak()?"开始录音":"设置语音"):hint.getText());
         orb.invalidate();
@@ -297,7 +296,7 @@ final class VoicePanel extends LinearLayout {
         if(langMenu!=null) { langMenu.dismiss(); langMenu=null; }
         orb.animate().cancel();
         orb.setScaleX(1); orb.setScaleY(1);
-        removeCallbacks(repeat);removeCallbacks(hold);super.onDetachedFromWindow();
+        removeCallbacks(repeat);super.onDetachedFromWindow();
     }
     private final class Orb extends View {
         int level;
@@ -405,7 +404,11 @@ final class VoicePanel extends LinearLayout {
             canvas.drawCircle(0,0,r-paint.getStrokeWidth()*.5f,paint);
 
             paint.setColor(Color.WHITE); paint.setStrokeCap(Paint.Cap.ROUND); paint.setStrokeWidth(r*.095f);
-            if(live || busy) {
+            if(active && !busy && !armed && (!pressing || second)) {
+                paint.setStyle(Paint.Style.FILL);
+                float side=r*.34f;
+                canvas.drawRoundRect(-side,-side,side,side,side*.28f,side*.28f,paint);
+            } else if(live || busy) {
                 paint.setStyle(Paint.Style.STROKE);
                 float e=Math.max(smoothEnergy,active && !busy ? Math.min(1f,level/9000f) : 0.25f);
                 for(int i=-2;i<=2;i++) {

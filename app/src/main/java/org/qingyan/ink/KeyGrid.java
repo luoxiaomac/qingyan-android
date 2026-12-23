@@ -188,12 +188,26 @@ final class KeyGrid extends android.widget.FrameLayout {
         super.onDetachedFromWindow();
     }
 
+    VoiceOverlay voiceShield;
+    private boolean shieldGesture;
+
+    @Override public boolean dispatchTouchEvent(MotionEvent e) {
+        int a=e.getActionMasked();
+        // The DOWN that started the space hold still belongs to the grid.
+        // Every later DOWN belongs exclusively to the full-size overlay, even
+        // if its fade ends before UP. Never offer a miss to the key views.
+        if(a==MotionEvent.ACTION_DOWN)
+            shieldGesture=voiceShield!=null && voiceShield.getVisibility()==VISIBLE;
+        if(!shieldGesture) return super.dispatchTouchEvent(e);
+        if(a==MotionEvent.ACTION_UP || a==MotionEvent.ACTION_CANCEL) shieldGesture=false;
+        voiceShield.dispatchTouchEvent(e);
+        return true;
+    }
+
     @Override public boolean onInterceptTouchEvent(MotionEvent e) {
         int a=e.getActionMasked();
         if(a==MotionEvent.ACTION_DOWN) {
-            // The original hold belongs to this grid. Only a fresh gesture can stop it.
-            passThroughActive=ime.handsFreeSpeech() || ime.waitingVoice();
-            if(passThroughActive) return false;
+            passThroughActive=false;
             if(t9 && passthrough!=null && passthrough.isShown()
                     && !ime.activeSpaceSpeech() && !ime.startingSpaceSpeech() && !ime.waitingVoice()) {
                 passRect.set(0,0,passthrough.getWidth(),passthrough.getHeight());

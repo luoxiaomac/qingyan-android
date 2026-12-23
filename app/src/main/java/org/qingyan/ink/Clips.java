@@ -8,6 +8,10 @@ final class Clips {
     private static final Pattern SECRET=Pattern.compile(
             "验证码|校验码|动态码|安全码|密码|口令|密钥|\\b(?:otp|verification code|security code|passcode|password|api[_ -]?key|bearer)\\b",
             Pattern.CASE_INSENSITIVE);
+    private static final Pattern LINE_BREAKS=Pattern.compile("[\\p{Cc}\\p{Zl}\\p{Zp} ]+");
+    static String preview(String source) {
+        return LINE_BREAKS.matcher(source).replaceAll(" ").trim();
+    }
     static boolean isSecret(CharSequence value) {
         return value!=null && SECRET.matcher(value).find();
     }

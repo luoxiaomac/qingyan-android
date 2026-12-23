@@ -387,7 +387,7 @@ final class SpeechController {
                 clearSpeech();
                 ime.render();
                 // A completed stream with no words is not a transport failure.
-                if (recording.fromSpace && partial.isEmpty() && recording.live != null
+                if (partial.isEmpty() && recording.live != null
                         && recording.live.emptyFinal()) return;
                 retrySpeech(prefs, pcm, partial, lang);
             });
@@ -411,7 +411,7 @@ final class SpeechController {
                     ime.board.audio(volume, null);
                 }));
                 if (recording.cancelled) return;
-                boolean silent = recording.fromSpace && SpaceHold.silent(pcm);
+                boolean silent = SpaceHold.silent(pcm);
                 ui.post(() -> {
                     if (clip != recording || recording.cancelled) return;
                     if (silent && provisional.isEmpty()) {
@@ -429,7 +429,7 @@ final class SpeechController {
                     clearSpeech();
                     ime.render();
                     // Stop can beat mic startup or the 120 ms minimum clip length.
-                    if (recording.fromSpace && recording.released && failure instanceof Microphone.ShortClip) return;
+                    if (recording.released && failure instanceof Microphone.ShortClip) return;
                     ime.notice(failure instanceof Microphone.RouteError
                             ? "蓝牙通话占用麦克风，请断开通话音频后重试"
                             : "未能完成听写，请检查麦克风或重试");
