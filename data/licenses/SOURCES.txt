@@ -51,7 +51,9 @@ No upstream program or original conversation transcripts are included.
 
 8. Qingyan Self-Authored Curated Tables (MIT License)
    Original modern computer science, software engineering, AI/LLM, everyday
-   digital life, and conversational phrase tables authored for Qingyan IME.
+   digital life, conversational phrases, and everyday food vocabulary authored
+   for Qingyan IME. Food additions are original entries only; existing dictionary
+   rows were left unchanged.
 
 Input snapshots (SHA-256, before Qingyan corrections)
 9d39995b5de714e8ce93716ed5d15eaa0792d68e407cdf8a0add2893b8f4150b  unihan_readings / Unihan_Readings.txt
