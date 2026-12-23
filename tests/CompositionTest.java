@@ -87,6 +87,13 @@ final class CompositionTest {
         c.update(true,s);
         choosePrefix(c,s,"晚上");
         assert c.readings.pin().equals("xiang");
+        assert c.reselectPin().equals("wan'shang'xiang");
+        Composition reopened=input(s,c.all());
+        reopened.readings.restore(c.reselectPin());
+        assert reopened.update(true,s)[0].startsWith("晚上");
+        assert reopened.reselectPin().equals("wan'shang'xiang");
+        reopened.clear();
+        assert reopened.reselectPin()==null;
         c.erase();
         assert c.readings.pin().equals("wan'shang'xiang");
         c=input(s,"92674264'94264244");

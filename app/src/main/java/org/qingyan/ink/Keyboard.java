@@ -42,7 +42,7 @@ final class Keyboard extends LinearLayout {
     private final int candidateSp;
     private int selectedTab=-1;
     private final TextView[] completions=new TextView[3];
-    private HorizontalScrollView assocScroll;
+    private HorizontalScrollView assocScroll, completionScroll;
     private final TextView[] assocViews=new TextView[7];
     private TextView assocClose, reselect;
     private String[] lastAssoc;
@@ -353,12 +353,18 @@ final class Keyboard extends LinearLayout {
         } else if(draftText.length()>0) draftText.setText("");
         String[] tips=ime.englishTips();
         boolean suggesting=allowed && !hint && !writing && !voice && !recording && !symbols && tips.length>0;
+        setVis(completionScroll,suggesting?VISIBLE:GONE);
+        boolean tipsChanged=!suggesting;
         for(int i=0;i<completions.length;i++) {
             TextView v=completions[i];
             boolean show=suggesting && i<tips.length;
             setVis(v, show?VISIBLE:GONE);
-            if(show && !tips[i].contentEquals(v.getText())) v.setText(tips[i]);
+            if(show && !tips[i].contentEquals(v.getText())) {
+                tipsChanged=true;
+                v.setText(tips[i]);
+            }
         }
+        if(tipsChanged && completionScroll.getScrollX()!=0) completionScroll.scrollTo(0,0);
         boolean allowedTools=allowed && !writing && !voice && !recording && !symbols;
         String[] assoc=allowedTools && !hint && !suggesting ? ime.associations() : null;
         boolean associating=assoc!=null && assoc.length>0;
@@ -379,13 +385,16 @@ final class Keyboard extends LinearLayout {
         }
         boolean offerReselect=allowedTools && !hint && !suggesting && ime.canReselect();
         setVis(reselect,offerReselect?VISIBLE:GONE);
-        int room=getResources().getDisplayMetrics().widthPixels-dp(42+7+56);
+        boolean menu=ime.layoutAllowed() && !symbols;
+        boolean showMark=!(recording || associating || suggesting || hint || (!menu && narrow && hasMic));
+        int room=innerWidth(idle)-(showMark?mark.getLayoutParams().width:0)
+                -(offerReselect?reselect.getLayoutParams().width:0);
         int count=0;
         for(java.util.Map.Entry<Shortcut,TextView> entry:buttons.entrySet()) {
             Shortcut item=entry.getKey();
             boolean visible=!suggesting && !associating && (mask&item.bit())!=0 && !hint && !recording &&
                     (allowed || item==Shortcut.HIDE);
-            if(visible && offerReselect) {
+            if(visible) {
                 int width=entry.getValue().getLayoutParams().width;
                 visible=room>=width;
                 if(visible) room-=width;
@@ -393,13 +402,12 @@ final class Keyboard extends LinearLayout {
             if(visible) count++;
             setVis(entry.getValue(), visible?VISIBLE:GONE);
         }
-        boolean menu=ime.layoutAllowed() && !symbols;
         if(!menu || hint) closePanel();
         String toolLabel=allowedTools?"工具":"轻言";
         if(!toolLabel.contentEquals(mark.getText())) mark.setText(toolLabel);
         mark.setClickable(menu);
         setVis(cancelDictation,recording && (ime.handsFreeSpeech() || ime.waitingVoice())?VISIBLE:GONE);
-        setVis(mark, recording || associating || suggesting || hint || (!menu && narrow && hasMic)?GONE:VISIBLE);
+        setVis(mark,showMark?VISIBLE:GONE);
         setVis(pill, hint?VISIBLE:GONE);
         if(hint) pill.setText("验证码  "+otp);
         else if(pill.length()>0) pill.setText("");
@@ -438,12 +446,19 @@ final class Keyboard extends LinearLayout {
         String target = label != null ? label : normalSpace;
         if(target != null && !target.contentEquals(spaceKey.getText())) spaceKey.setText(target);
     }
+    private int innerWidth(View row) {
+        int width=row.getWidth();
+        if(width<=0) width=getWidth();
+        if(width<=0) width=getResources().getDisplayMetrics().widthPixels;
+        return width-row.getPaddingLeft()-row.getPaddingRight();
+    }
+
     void applyOneHand(int mode) {
         int active = portrait ? mode : 0;
         if (active == oneHandActive) return;
         oneHandActive = active;
         oneHandWrap.removeAllViews();
-        int screenW = getResources().getDisplayMetrics().widthPixels;
+        int screenW = getWidth()>0 ? getWidth() : getResources().getDisplayMetrics().widthPixels;
         int inset = active == 0 ? 0 : Math.round(screenW * 0.18f);
         int leftInset = active == 2 ? inset : 0;
         int rightInset = active == 1 ? inset : 0;
@@ -465,6 +480,7 @@ final class Keyboard extends LinearLayout {
             }
         }
         oneHandWrap.requestLayout();
+        if(ime.board==this) ime.refreshTools();
     }
     private LinearLayout page;
     final int gridHeight;
@@ -703,7 +719,7 @@ final class Keyboard extends LinearLayout {
         control=colors.control; active=colors.active; surface=colors.surface; rim=colors.rim;
         confirmDown=colors.confirmDown; confirm=colors.confirm;
         bar=colors.bar; divider=colors.divider; highlight=colors.highlight; accentSoft=colors.accentSoft;
-        subMuted=(muted & 0x00ffffff) | ((Math.round(((muted>>>24)&255)*.78f))<<24);
+        subMuted=theme==Appearance.JADE_LIGHT ? muted : (muted & 0x00ffffff) | ((Math.round(((muted>>>24)&255)*.78f))<<24);
 
         setOrientation(VERTICAL);
         setLayoutDirection(LAYOUT_DIRECTION_LTR);
@@ -764,16 +780,23 @@ final class Keyboard extends LinearLayout {
         status.setPadding(dp(8),0,0,0);
         idle.addView(status, new LayoutParams(0,-1,1.35f));
         status.setEllipsize(TextUtils.TruncateAt.END);
+        completionScroll=new HorizontalScrollView(ime);
+        completionScroll.setHorizontalScrollBarEnabled(false);
+        completionScroll.setOverScrollMode(OVER_SCROLL_NEVER);
+        completionScroll.setVisibility(GONE);
+        LinearLayout completionRow=line();
         for(int i=0;i<completions.length;i++) {
             TextView v=completions[i]=text("",candidateSp,i==0?accent:ink);
             if(i==0) v.setTypeface(medium);
             v.setBackground(new InsetDrawable(pillState(0,accentSoft,10,0),dp(1),dp(4),dp(1),dp(4)));
             v.setPadding(dp(11),0,dp(11),0);
-            v.setEllipsize(TextUtils.TruncateAt.END);
+            v.setMinWidth(dp(46));
             v.setVisibility(GONE);
             orderedTap(v,key->{ KeyGrid.feedback(key); ime.completeEnglish(v.getText().toString()); });
-            idle.addView(v,new LayoutParams(0,-1,1));
+            completionRow.addView(v,-2,-1);
         }
+        completionScroll.addView(completionRow,-2,-1);
+        idle.addView(completionScroll,new LayoutParams(0,-1,1));
         assocScroll = new HorizontalScrollView(ime);
         assocScroll.setHorizontalScrollBarEnabled(false);
         assocScroll.setHorizontalFadingEdgeEnabled(true);
@@ -1272,6 +1295,29 @@ final class Keyboard extends LinearLayout {
     }
 
     private final StringBuilder spellingBuf = new StringBuilder(32);
+
+    // Prefer complete trailing syllables over a second long copy of the digits.
+    // Only the visible label is shortened. The raw button keeps the full code.
+    private void fitSpelling(boolean showRaw) {
+        int room=innerWidth(composition)-dp(40)-spelling.getPaddingLeft()-spelling.getPaddingRight()-dp(2);
+        if(edit.getVisibility()==VISIBLE) room-=edit.getLayoutParams().width;
+        Paint paint=spelling.getPaint();
+        String full=spellingBuf.toString();
+        float width=paint.measureText(full);
+        if(showRaw) {
+            int limit=Math.min(dp(112),Math.max(dp(48),innerWidth(composition)/4));
+            int rawWidth=Math.min(limit,Math.max(dp(48),room-(int)Math.ceil(width)));
+            if(raw.getMaxWidth()!=rawWidth) raw.setMaxWidth(rawWidth);
+            room-=rawWidth;
+        }
+        if(width<=room) return;
+        int first=full.length()-paint.breakText(full,false,Math.max(0,room-paint.measureText("… ")),null);
+        int cut=full.indexOf(' ',Math.max(0,first-1));
+        if(cut<0) return;
+        while(cut<full.length() && full.charAt(cut)==' ') cut++;
+        if(cut>=full.length() || full.charAt(cut)=='✓' || full.charAt(cut)=='▾') return;
+        spellingBuf.replace(0,cut,"… ");
+    }
     private static void setVis(View v, int vis) {
         if (v != null && v.getVisibility() != vis) v.setVisibility(vis);
     }
@@ -1375,9 +1421,12 @@ final class Keyboard extends LinearLayout {
             spellingBuf.append(code);
         }
         if (canPick) spellingBuf.append(ime.readings.locked() ? "  ✓ ▾" : "  ▾");
+        boolean showRaw=nine && items.length>0 && !ime.pending.moving();
+        if(!ime.pending.moving() && guess.indexOf(39)>=0 && !code.endsWith("'"))
+            fitSpelling(showRaw);
         if (!sameChars(spellingBuf, spelling.getText())) spelling.setText(spellingBuf);
         if (!code.contentEquals(raw.getText())) raw.setText(code);
-        setVis(raw, nine && items.length > 0 && !ime.pending.moving() ? VISIBLE : GONE);
+        setVis(raw, showRaw ? VISIBLE : GONE);
         raw.setContentDescription("输入原始数字 " + code);
 
         spelling.setClickable(canPick);
@@ -1474,6 +1523,7 @@ final class Keyboard extends LinearLayout {
     }
 
     private Paint plushPaint;
+    private Paint mattePaint;
     private Paint makePlushPaint() {
         int n=32;
         android.graphics.Bitmap bmp=android.graphics.Bitmap.createBitmap(n,n,android.graphics.Bitmap.Config.ARGB_8888);
@@ -1491,6 +1541,32 @@ final class Keyboard extends LinearLayout {
         return p;
     }
 
+    private Paint makeMattePaint(boolean dark) {
+        int n=48;
+        android.graphics.Bitmap bmp=android.graphics.Bitmap.createBitmap(n,n,android.graphics.Bitmap.Config.ARGB_8888);
+        int seed=0x27d4eb2d;
+        int lightSpeck=dark ? 0x0bffffff : 0x0effffff;
+        int darkPore=dark ? 0x12000000 : 0x0918202c;
+        for(int py=0;py<n;py++) for(int px=0;px<n;px++) {
+            seed=seed*1664525+1013904223;
+            int v=(seed>>>24)&255;
+            // Fine bead-blasted frosted matte micro-grain (no glossy reflection).
+            int c=v>205 ? lightSpeck : v<58 ? darkPore : 0x00000000;
+            bmp.setPixel(px,py,c);
+        }
+        Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
+        p.setShader(new android.graphics.BitmapShader(bmp,
+                android.graphics.Shader.TileMode.REPEAT,android.graphics.Shader.TileMode.REPEAT));
+        return p;
+    }
+
+    private static int shadeColor(int color,float factor) {
+        int r=Math.min(255,Math.max(0,Math.round(((color>>>16)&255)*factor)));
+        int g=Math.min(255,Math.max(0,Math.round(((color>>>8)&255)*factor)));
+        int b=Math.min(255,Math.max(0,Math.round((color&255)*factor)));
+        return 0xff000000 | (r<<16) | (g<<8) | b;
+    }
+
     // Keep the platform click, long-click and accessibility node, but record
     // the cap, its legends and its action as one hardware display list.
     private final class KeyFace extends View {
@@ -1498,6 +1574,16 @@ final class Keyboard extends LinearLayout {
         int capFace;
         String hint;
         private String faceLabel;
+        private android.graphics.LinearGradient jadeFinish;
+
+        @Override protected void onSizeChanged(int w,int h,int oldW,int oldH) {
+            super.onSizeChanged(w,h,oldW,oldH);
+            if(theme!=Appearance.JADE_LIGHT || h<=0) return;
+            // Use the mark's emerald gradient only on the action key.
+            int from=face==confirm ? 0xff078c77 : face==control ? 0xffb8efdf : 0xffffffff;
+            jadeFinish=new android.graphics.LinearGradient(0,0,0,h,from,face,
+                    android.graphics.Shader.TileMode.CLAMP);
+        }
         private float size;
         private int color;
         KeyFace(int face,String label,int size,int color) {
@@ -1528,16 +1614,40 @@ final class Keyboard extends LinearLayout {
         }
         private void drawFace(Canvas c) {
             float w=getWidth(),h=getHeight(),x=w*.5f,y=h*.5f;
-            float inset=unit*(theme.plush ? 2.6f : theme.neumorphic ? 2.4f : 2f);
+            float inset=unit*(theme.plush ? 2.6f : theme.neumorphic ? 2.4f : theme.matte ? 2.1f : 2f);
             float top=unit*(theme.plush ? 2.8f : theme.neumorphic ? 3.2f : 3f),base=h-top;
             float radius=theme.plush
                     ? Math.min(unit*12.5f,(base-top)*.44f)
-                    : Math.min(unit*(theme.neumorphic ? 8.5f : 6.5f),(base-top)*.32f);
+                    : Math.min(unit*(theme.neumorphic ? 8.5f : theme.matte ? 6.8f : 6.5f),(base-top)*.32f);
             boolean down=isPressed(),action=face==confirm;
             String tag=(String)getTag();
             // A press changes the tint, not the position of the legend or the bevel.
             int currentFace=down ? (action?confirmDown:active) : capFace;
-            if(theme.plush) {
+            if(theme==Appearance.JADE_LIGHT) {
+                float depth=unit*(down ? .55f : 1.8f);
+                float lift=down ? unit*1.25f : 0;
+                float r=Math.min(8*unit,(base-top)*.32f);
+                fill.setStyle(Paint.Style.FILL);
+                if(!down) {
+                    fill.setColor(0x15105848);
+                    c.drawRoundRect(inset-unit*.22f,top+unit,w-inset+unit*.22f,base+unit*.8f,r,r,fill);
+                }
+                fill.setColor(action ? confirmDown : rim);
+                c.drawRoundRect(inset,top+lift,w-inset,base,r,r,fill);
+                fill.setColor(currentFace);
+                if(!down && capFace==face) fill.setShader(jadeFinish);
+                c.drawRoundRect(inset,top+lift,w-inset,base-depth,r,r,fill);
+                fill.setShader(null);
+                if(!down) {
+                    float half=unit*.33f;
+                    fill.setStyle(Paint.Style.STROKE);
+                    fill.setStrokeWidth(half*2);
+                    fill.setColor(action ? 0x609fffe5 : face==control ? 0x90ffffff : highlight);
+                    c.drawRoundRect(inset+half,top+half,w-inset-half,base-depth-half,r-half,r-half,fill);
+                    fill.setStyle(Paint.Style.FILL);
+                }
+                y+=lift-unit*.4f;
+            } else if(theme.plush) {
                 // Cute macaron plush skeuomorphic keycaps: pastel color variety + fluffy halo shadow + 3D pillow cushion.
                 int capColor=currentFace;
                 int skirtColor;
@@ -1609,6 +1719,40 @@ final class Keyboard extends LinearLayout {
                 float half=stroke*.5f;
                 c.drawRoundRect(inset+half,top+half,w-inset-half,base-unit*0.4f-half,radius,radius,fill);
                 fill.setStyle(Paint.Style.FILL);
+            } else if(theme.matte) {
+                // Frosted matte PBT-like keycap: zero glossy glare, fine micro-grain, subtle 3D bevel thickness.
+                float skirtDepth=unit*1.35f;
+                float pressDrop=down ? unit*0.9f : 0f;
+                float capTop=top+pressDrop, capBottom=base-skirtDepth+pressDrop;
+                fill.setStyle(Paint.Style.FILL);
+                if(!down) {
+                    // Soft ambient occlusion shadow beneath keycap
+                    fill.setColor(theme.dark ? 0x3a000000 : 0x16141a24);
+                    c.drawRoundRect(inset-unit*0.15f,top+unit*2.0f,w-inset+unit*0.15f,base+unit*0.85f,radius+unit*0.35f,radius+unit*0.35f,fill);
+                }
+                // Subtle color-matched 3D matte skirt lip (physical thickness without heavy cartoon extrusion)
+                float skirtFactor=theme.dark ? 0.62f : (action ? 0.80f : 0.85f);
+                fill.setColor(shadeColor(currentFace,skirtFactor));
+                c.drawRoundRect(inset,top+unit*1.25f,w-inset,base,radius,radius,fill);
+                // Matte keycap top face
+                fill.setColor(currentFace);
+                c.drawRoundRect(inset,capTop,w-inset,capBottom,radius,radius,fill);
+                // Fine frosted sandblasted micro-grain overlay
+                if(mattePaint==null) mattePaint=makeMattePaint(theme.dark);
+                c.drawRoundRect(inset,capTop,w-inset,capBottom,radius,radius,mattePaint);
+                if(!down) {
+                    // Restrained non-glossy contour defining the matte bevel edge
+                    fill.setStyle(Paint.Style.STROKE);
+                    float stroke=Math.max(1f,unit*0.6f);
+                    fill.setStrokeWidth(stroke);
+                    if(action) fill.setColor(0x1cffffff);
+                    else if(theme.dark) fill.setColor(currentFace==paper ? 0x16ffffff : 0x10ffffff);
+                    else fill.setColor(currentFace==paper ? 0x1418202c : 0x16000000);
+                    float half=stroke*.5f;
+                    c.drawRoundRect(inset+half,capTop+half,w-inset-half,capBottom-half,radius,radius,fill);
+                    fill.setStyle(Paint.Style.FILL);
+                }
+                y+=pressDrop-skirtDepth*0.45f;
             } else {
                 // Restrained, softly diffused velvet keycap shadow + subtle tactile bevel (zero alloc).
                 fill.setStyle(Paint.Style.FILL);
@@ -1640,7 +1784,7 @@ final class Keyboard extends LinearLayout {
                     fill.setStyle(Paint.Style.FILL);
                 }
             }
-            if(!theme.plush) y-=unit*.5f;
+            if(!theme.plush && !theme.matte) y-=unit*.5f;
             CharSequence text=getText();
 
             int icon="delete".equals(tag)?KeyArt.ERASE:

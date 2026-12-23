@@ -24,7 +24,7 @@ final class Composition {
         final int start;
         final String text, pin, original;
         String context;
-        String expected, spelling;
+        String expected, spelling, consumed;
         Selection(int start,String original,String text,String pin,String context) {
             this.context=context;
             this.start=start;
@@ -73,6 +73,22 @@ final class Composition {
     String tail() { return keys.substring(start); }
     int prefixCount() { return history.size(); }
     String fixed() { return fixed; }
+
+    // Pins apply to the remaining digits. Rebuild their absolute prefix before
+    // clearing a segmented composition, without pinning an unselected suffix.
+    String reselectPin() {
+        String tailPin=readings.pin();
+        if(history.isEmpty()) return tailPin;
+        StringBuilder prefix=new StringBuilder();
+        int pinnedEnd=0;
+        for(Selection pick:history) {
+            if(prefix.length()>0) prefix.append((char)39);
+            prefix.append(pick.consumed);
+            if(pick.pin!=null) pinnedEnd=prefix.length();
+        }
+        if(tailPin!=null) return prefix.append((char)39).append(tailPin).toString();
+        return pinnedEnd==0 ? null : prefix.substring(0,pinnedEnd);
+    }
     boolean canSegment() { return !revision.active() && length()>start; }
     String[] refine(String[] pairs) {
         readings.present(pairs);
@@ -120,6 +136,7 @@ final class Composition {
                 break;
             }
         }
+        pick.consumed=page.spelling(index);
         history.addLast(pick);
         readings.consume(page.spelling(index));
         start+=page.length(index);

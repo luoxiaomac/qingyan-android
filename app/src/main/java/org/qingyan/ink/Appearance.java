@@ -103,24 +103,24 @@ final class Appearance {
     // dark, neumorphic, ink, muted, accent, accentSoft, paper, control, active, surface, bar,
     // divider, rim, highlight, confirm, confirmDown, orbTop, orbBottom.
     static final Appearance JADE_LIGHT=new Appearance(false,false,
-            0xff111e1b,0xff4b645e,0xff0c6853,0x1c0c6853,
-            0xfff7faf9,0xffbccbc6,0xffa4c6bc,0xffd3dfdb,0xffe0e9e6,
-            0x1f142924,0x3a142823,0xc8ffffff,0xff0e6652,0xff094b3c,0xff1f8f74,0xff0b5c49);
+            0xff0c332e,0xff30574f,0xff005f51,0x1e008973,
+            0xffeffcf7,0xff90d9c5,0xff70cab4,0xffb2e3d5,0xffd9f3ea,
+            0x24145e50,0x571b7968,0xeeffffff,0xff006858,0xff004d40,0xff10ad8e,0xff006858);
 
     static final Appearance JADE_DARK=new Appearance(true,false,
             0xffedf3f1,0xff95ada6,0xff66d4b7,0x2466d4b7,
             0xff2b3733,0xff1d2623,0xff425a53,0xff101614,0xff17201d,
             0x1effffff,0xb0000000,0x1effffff,0xff13745d,0xff0d5443,0xff289f83,0xff0f6450);
 
-    static final Appearance APPLE_LIGHT=new Appearance(false,false,
-            0xff111418,0xff5a6370,0xff07a855,0x1807a855,
-            0xffffffff,0xffb4bac4,0xffcfd5df,0xffd1d5dc,0xffe6e9ef,
-            0x1a000000,0x456b7280,0x99ffffff,0xff07c160,0xff069e4e,0xff1ed173,0xff069f4f);
+    static final Appearance APPLE_LIGHT=new Appearance(false,false,false,true,
+            0xff14181f,0xff5a6370,0xff07a855,0x1807a855,
+            0xfff5f6f8,0xffbcc2cc,0xffcfd5df,0xffd2d6de,0xffe4e7ed,
+            0x1a000000,0x525a6370,0x52ffffff,0xff0fb860,0xff0a964c,0xff1ed173,0xff069f4f);
 
-    static final Appearance APPLE_DARK=new Appearance(true,false,
-            0xfff2f2f7,0xffa1a4ad,0xff34d37c,0x2234d37c,
-            0xff525359,0xff34353a,0xff6c6d75,0xff232428,0xff2c2d32,
-            0x1effffff,0xb00a0a0c,0x1cffffff,0xff07b85b,0xff059148,0xff24cf75,0xff06934a);
+    static final Appearance APPLE_DARK=new Appearance(true,false,false,true,
+            0xfff0f1f5,0xff9fa4ae,0xff34d37c,0x2234d37c,
+            0xff494b52,0xff313339,0xff62656e,0xff202226,0xff292b30,
+            0x1effffff,0xc208090c,0x14ffffff,0xff0eb35c,0xff098c47,0xff24cf75,0xff06934a);
 
     static final Appearance NEU_LIGHT=new Appearance(false,true,
             0xff1e293b,0xff64748b,0xff0d9488,0x1c0d9488,
@@ -138,7 +138,7 @@ final class Appearance {
             0x1c6b4e4a,0xffd8c6be,0xf2ffffff,0xffec7e96,0xffd6657f,0xfff598ad,0xffe06b85);
 
     private static final Appearance[] PRESETS={
-        APPLE_LIGHT, JADE_LIGHT, JADE_DARK, APPLE_LIGHT, APPLE_DARK, NEU_LIGHT, NEU_DARK, MACARON
+        JADE_LIGHT, JADE_LIGHT, JADE_DARK, APPLE_LIGHT, APPLE_DARK, NEU_LIGHT, NEU_DARK, MACARON
     };
 
     static Appearance resolve(SharedPreferences p, boolean systemDark) {
@@ -169,7 +169,7 @@ final class Appearance {
     private Appearance tint(org.json.JSONObject c) {
         int newAccent=color(c,"accent",accent);
         int newSoft=(newAccent & 0x00ffffff) | ((accentSoft >>> 24) << 24);
-        return new Appearance(dark,neumorphic,plush,color(c,"ink",ink),color(c,"muted",muted),
+        return new Appearance(dark,neumorphic,plush,matte,color(c,"ink",ink),color(c,"muted",muted),
                 newAccent,newSoft,color(c,"paper",paper),color(c,"control",control),
                 color(c,"active",active),color(c,"surface",surface),color(c,"bar",bar),divider,
                 color(c,"rim",rim),color(c,"highlight",highlight),color(c,"confirm",confirm),
@@ -177,11 +177,11 @@ final class Appearance {
     }
 
     static Appearance preview(int id, boolean systemDark) {
-        if(id==0) return systemDark ? APPLE_DARK : APPLE_LIGHT;
-        return id>0 && id<PRESETS.length ? PRESETS[id] : APPLE_LIGHT;
+        if(id==0) return systemDark ? APPLE_DARK : JADE_LIGHT;
+        return id>0 && id<PRESETS.length ? PRESETS[id] : JADE_LIGHT;
     }
 
-    final boolean dark, neumorphic, plush;
+    final boolean dark, neumorphic, plush, matte;
     final int ink, muted, accent, accentSoft, paper, control, active, surface, bar;
     final int divider, rim, highlight, confirm, confirmDown, orbTop, orbBottom;
 
@@ -189,7 +189,7 @@ final class Appearance {
                        int paper,int control,int active,int surface,int bar,
                        int divider,int rim,int highlight,int confirm,int confirmDown,
                        int orbTop,int orbBottom) {
-        this(dark,neumorphic,false,ink,muted,accent,accentSoft,paper,control,active,surface,bar,
+        this(dark,neumorphic,false,false,ink,muted,accent,accentSoft,paper,control,active,surface,bar,
                 divider,rim,highlight,confirm,confirmDown,orbTop,orbBottom);
     }
 
@@ -197,7 +197,16 @@ final class Appearance {
                        int paper,int control,int active,int surface,int bar,
                        int divider,int rim,int highlight,int confirm,int confirmDown,
                        int orbTop,int orbBottom) {
-        this.dark=dark; this.neumorphic=neumorphic; this.plush=plush;
+        this(dark,neumorphic,plush,false,ink,muted,accent,accentSoft,paper,control,active,surface,bar,
+                divider,rim,highlight,confirm,confirmDown,orbTop,orbBottom);
+    }
+
+    private Appearance(boolean dark,boolean neumorphic,boolean plush,boolean matte,
+                       int ink,int muted,int accent,int accentSoft,
+                       int paper,int control,int active,int surface,int bar,
+                       int divider,int rim,int highlight,int confirm,int confirmDown,
+                       int orbTop,int orbBottom) {
+        this.dark=dark; this.neumorphic=neumorphic; this.plush=plush; this.matte=matte;
         this.ink=ink; this.muted=muted; this.accent=accent; this.accentSoft=accentSoft;
         this.paper=paper; this.control=control; this.active=active; this.surface=surface;
         this.bar=bar; this.divider=divider; this.rim=rim; this.highlight=highlight;

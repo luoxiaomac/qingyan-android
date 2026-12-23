@@ -545,6 +545,8 @@ public class MainActivity extends Activity {
                             ? bordered(fill,6,colors.rim,1)
                             : colors.neumorphic
                             ? bordered(fill,4,colors.rim,1)
+                            : colors.matte
+                            ? bordered(fill,3,colors.dark ? 0x24ffffff : 0x1e000000,1)
                             : shape(fill,3));
                     LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-1,y==1 && x==1?2.2f:1);
                     lp.setMargins(dp(1),dp(1),dp(1),dp(1));

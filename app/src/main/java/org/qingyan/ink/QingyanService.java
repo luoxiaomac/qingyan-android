@@ -793,6 +793,7 @@ public final class QingyanService extends InputMethodService {
     private static final String[] URL_CHIPS = {".com", ".cn", ".org", "https://", "/"};
     private String undoCommitText="", undoCommitKeys="";
     private boolean undoCommitNine;
+    private String undoCommitPin;
     private long lastEngSpaceAt, reselectUntil;
     private int reselectEnd;
     private final Runnable expireReselect=()->{
@@ -803,6 +804,7 @@ public final class QingyanService extends InputMethodService {
     private void clearReselect() {
         if(reselectUntil!=0) ui.removeCallbacks(expireReselect);
         undoCommitText=undoCommitKeys="";
+        undoCommitPin=null;
         reselectUntil=0;
     }
 
@@ -824,7 +826,7 @@ public final class QingyanService extends InputMethodService {
             refreshTools();
             return;
         }
-        String keys=undoCommitKeys;
+        String keys=undoCommitKeys, pin=undoCommitPin;
         int start=reselectEnd-size;
         editor.beginBatchEdit();
         try {
@@ -833,6 +835,7 @@ public final class QingyanService extends InputMethodService {
             boundary();
             expectCursor(start);
             for(int k=0;k<keys.length();k++) pending.append(keys.charAt(k));
+            if(nine) readings.restore(pin);
             update();
         } finally { editor.endBatchEdit(); }
     }
@@ -1487,6 +1490,7 @@ public final class QingyanService extends InputMethodService {
             forgetInline();
         }
         int prefixCount=pending.prefixCount();
+        String selectedPin=nine && eligible ? pending.reselectPin() : null;
         boundary();
         reset();
         // Smart decimal point: in Chinese mode, typing '。' right after an ASCII digit outputs '.'
@@ -1510,6 +1514,7 @@ public final class QingyanService extends InputMethodService {
                 undoCommitText=committed;
                 undoCommitKeys=keys;
                 undoCommitNine=nine;
+                undoCommitPin=selectedPin;
                 reselectEnd=cursor;
                 reselectUntil=android.os.SystemClock.uptimeMillis()+3500;
                 ui.postAtTime(expireReselect,reselectUntil);
