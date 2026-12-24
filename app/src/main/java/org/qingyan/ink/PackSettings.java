@@ -43,7 +43,7 @@ final class PackSettings {
         boolean busy = storeBusy || neuralBusy || DictionaryStore.downloading();
 
         if (dictBadge != null) {
-            dictBadge.setText(hasExternal ? "已启用大词典" : "当前为内置 8.1 万词");
+            dictBadge.setText(hasExternal ? "已启用大词典" : "内置 82,592 条词语与读音");
             dictBadge.setTextColor(hasExternal ? ui.accentColor : ui.subtleColor);
             dictBtn.setText(hasExternal ? "恢复内置" : "下载");
             dictBtn.setEnabled(!busy);

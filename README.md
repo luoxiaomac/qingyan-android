@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/luoxiaomac/qingyan-android/releases/tag/v0.3.1-preview">下载 Android 预览版</a> ·
+  <a href="https://github.com/luoxiaomac/qingyan-android/releases/tag/v0.3.3-preview">下载 Android 预览版</a> ·
   <a href="GUIDE.md">使用手册</a> ·
   <a href="AGENTS.md">让 AI 帮你改</a> ·
   <a href="docs/hello.md">为什么重写</a> ·
@@ -36,9 +36,12 @@
 
 **本机学习** · 逐字点选拼出的 2～4 字短词，拼一次就能记住。长按候选可以置顶或忘记，也可以在「输入与隐私」里批量删除已学词。展开候选只显示文字，拼音留在顶部。
 
-### 0.3.1 · 断网也能听写中文
+### 0.3.3 · 离线短句标点与日常饮食词库
 
-先装[轻言主程序](https://github.com/luoxiaomac/qingyan-android/releases/download/v0.3.1-preview/qingyan-arm64-preview.apk)。需要离线听写时，再装[中文语音扩展](https://github.com/luoxiaomac/qingyan-android/releases/download/v0.3.1-preview/qingyan-offline-preview.apk)（约 228 MiB），在「语音输入」开启「使用离线中文」。可以先点自检，无需开麦。
+- 内置词典新增 900 条食材、菜品、调料和干货读音记录，包括「小龙虾」「五花肉」「生抽」「蚝油」。内置词典现有 82,592 条记录。独立下载的 14.5 万词大词典本次未更新。
+- 离线听写现在也会为短句补标点、整理数字。预览保持原样，松手定稿时处理。可在「语音输入」关闭「自动标点与数字规整」，句尾标点仍有独立开关。
+
+安装[轻言主程序](https://github.com/luoxiaomac/qingyan-android/releases/download/v0.3.3-preview/qingyan-arm64-preview.apk)即可打字。在「语音输入 → 离线听写」点「一键下载离线语音模型」（约 228 MiB）。下载后可点自检，无需开麦。已安装旧版独立扩展的用户可以继续使用，无需重复下载。
 
 - **按住说，松手上屏。** 最长 60 秒，边说边预览。定稿可自动加标点、规整数字，支持离线热词和点选改词。
 - **离线识别无需密钥。** 音频在手机上处理，失败不会自动转云端。主包包含 ONNX Runtime，SenseVoiceSmall 模型可以单独卸载。
@@ -84,7 +87,7 @@
 
 ## 日常打字与隐私
 
-- **安装即用 & 一键满血**：安装 [ARM64 APK](https://github.com/luoxiaomac/qingyan-android/releases/download/v0.3.1-preview/qingyan-arm64-preview.apk)（Android 8.0+），全拼、九键、中英混输（如 `wifimima`、`claudemoxing`）、离线简繁切换、本地算式（`128*35=`）与日期时间（`rq`/`sj`/`xq`）直接可用；内置 82,592 条中文词条、18,000 英文词，首次进入可一键下载（支持官方源 / 国内加速源，全量 SHA-256 校验）**14.5 万纯净宽松许可大词典（含全部基本汉字）**、**4M 神经重排**与**万象简体 LTS 语法模型**。
+- **安装即用 & 一键满血**：安装 [ARM64 APK](https://github.com/luoxiaomac/qingyan-android/releases/download/v0.3.3-preview/qingyan-arm64-preview.apk)（Android 8.0+），全拼、九键、中英混输（如 `wifimima`、`claudemoxing`）、离线简繁切换、本地算式（`128*35=`）与日期时间（`rq`/`sj`/`xq`）直接可用；内置 82,592 条中文词条、18,000 英文词，首次进入可一键下载（支持官方源 / 国内加速源，全量 SHA-256 校验）**14.5 万纯净宽松许可大词典（含全部基本汉字）**、**4M 神经重排**与**万象简体 LTS 语法模型**。
 - **盲打与手感**：全拼支持概率驱动的隐形动态热区与本地触点校准，上滑逗号输句号，横滑空格移光标，九键左侧可滑自定义标点与音节栏；默认 6 档系统原生扎实震动（支持 1–6 档轻重调节或关闭）。
 - **AI 一句话定制**：在「AI 与翻译」或「键盘主题」里直接用自然语言生成皮肤配色、翻译人设或快捷短语，校验通过后自动生效，生成的皮肤会自动保存进你的主题卡片列表（最多 12 套，长按可删）。
 - **离线打字**：拼音、候选排序和个人学习在本机完成。剪贴板历史默认关闭。验证码提示默认开启，仅在普通输入框中检查 60 秒内的非敏感剪贴板，可在设置中关闭。
