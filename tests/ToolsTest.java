@@ -76,6 +76,15 @@ public final class ToolsTest {
         assert SpeechText.restore("她的走位很稳").equals("她的走位很稳");
         assert SpeechText.restore("你的等等我").equals("你的等等我");
         assert SpeechText.restore("我的走了回头聊").equals("我得走了回头聊");
+        assert SpeechText.restore("你说的好我同意").equals("你说得好我同意");
+        assert SpeechText.restore("他说的对没有问题").equals("他说得对没有问题");
+        assert SpeechText.restore("我的先忙完手头的事").equals("我得先忙完手头的事");
+        assert SpeechText.restore("你说的好话我记住了").equals("你说的好话我记住了");
+        assert SpeechText.restore("他说的对联很好").equals("他说的对联很好");
+        assert SpeechText.restore("我的先后顺序别改").equals("我的先后顺序别改");
+        assert SpeechText.restore("我的先生还没到").equals("我的先生还没到");
+        assert SpeechText.restore("我想让jai帮我改一下语气").equals("我想让 Gemini 帮我改一下语气");
+        assert SpeechText.restore("把日志复制到termin。").equals("把日志复制到Terminal。");
         assert SpeechText.restore("把 github 上那个 issue 关了吗").equals("把 GitHub 上那个 issue 关了吗");
         assert SpeechText.restore("这段 prom 有点太长了").equals("这段 prompt 有点太长了");
         assert SpeechText.restore("这个版本用的是 deeps 吗").equals("这个版本用的是 DeepSeek 吗");
@@ -112,6 +121,16 @@ public final class ToolsTest {
         assert SpeechText.recoverLatin("你先把Android上的包修一下，等我晚上回去再把新的APK装上试试。",
                 "你先把 android 上的 bug 修一下等我晚上回去再把新的 APK 装上试试")
                 .equals("你先把Android上的包修一下，等我晚上回去再把新的APK装上试试。");
+        assert SpeechText.recoverLatin("你把桌面上的截图发我一份。","你把桌面上的截图发我 even份")
+                .equals("你把桌面上的截图发我一份。");
+        assert SpeechText.recoverLatin("Slack上有人找你。","sck 上有人找你")
+                .equals("Slack上有人找你。");
+        assert SpeechText.recoverLatin("开个 Kling 聊一下新模型。","开个 clean聊一下新模型")
+                .equals("开个 Kling 聊一下新模型。");
+        assert SpeechText.recoverLatin("把日志复制到termin。","把日志复制到 terminal")
+                .equals("把日志复制到Terminal。");
+        assert SpeechText.recoverLatin("我想让jai帮我改一下语气。","我想让 j i帮我改一下语气")
+                .equals("我想让 Gemini 帮我改一下语气。");
         assert SpeechText.restore("这段 pro 级代码").equals("这段 pro 级代码");
         assert SpeechText.restore("给我一个 d 盘").equals("给我一个 d 盘");
         assert SpeechText.restore("今天 deep 一点").equals("今天 deep 一点");

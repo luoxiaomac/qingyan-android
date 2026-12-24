@@ -37,16 +37,31 @@ final class SpeechText {
         if(raw==null || raw.isEmpty()) return itn;
         String itnRestored=restore(itn);
         String rawRestored=restore(raw);
-        String last=null;
-        java.util.regex.Matcher matcher=LATIN.matcher(rawRestored);
-        while(matcher.find()) last=matcher.group();
-        if(last==null) return itnRestored;
+        String last=lastLatin(rawRestored);
+        if(last==null || !mixedLatin(last)) return itnRestored;
         if(itnRestored.toLowerCase(java.util.Locale.ROOT).contains(last.toLowerCase(java.util.Locale.ROOT)))
             return itnRestored;
+        String itnLast=lastLatin(itnRestored);
+        if(itnLast!=null && last.length()>itnLast.length()
+                && last.regionMatches(true,0,itnLast,0,itnLast.length())) {
+            int at=itnRestored.toLowerCase(java.util.Locale.ROOT)
+                    .lastIndexOf(itnLast.toLowerCase(java.util.Locale.ROOT));
+            if(at>=0) return itnRestored.substring(0,at)+last+itnRestored.substring(at+itnLast.length());
+        }
         int end=itnRestored.length();
         while(end>0 && "。．.！？!?，,；;：:、…".indexOf(itnRestored.charAt(end-1))>=0) end--;
         String body=itnRestored.substring(0,end).stripTrailing();
         return body+(body.isEmpty()?"":" ")+last+itnRestored.substring(end);
+    }
+    private static String lastLatin(String text) {
+        String last=null;
+        java.util.regex.Matcher matcher=LATIN.matcher(text);
+        while(matcher.find()) last=matcher.group();
+        return last;
+    }
+    private static boolean mixedLatin(String word) {
+        String key=word.toLowerCase(java.util.Locale.ROOT);
+        return Mixed.exactTerm(key) || Mixed.display(key)!=null;
     }
     static boolean hasLatinWord(String text) {
         return text!=null && LATIN.matcher(text).find();
@@ -78,7 +93,7 @@ final class SpeechText {
         return result;
     }
     private static final Pattern GIT=Pattern.compile("(?i)(?:jt|jit|gitub|dthub)\\s*上");
-    private static final Pattern GEMINI=Pattern.compile("(?i)让\\s*(?:ji|jamin|ja I)\\s*帮");
+    private static final Pattern GEMINI=Pattern.compile("(?i)让\\s*(?:ji|jamin|ja I|jai)\\s*帮");
     private static final Pattern APP=Pattern.compile("(?i)这个\\s*[fF]\\s*的\\s*UI");
     private static final Pattern PROMPT=Pattern.compile("(?i)这段\\s*(?:pro|prom)\\s*(有点|太长)");
     private static final Pattern DEEPSEEK=Pattern.compile("(?i)用的是\\s*(?:deep sma|deeps|deep)(?=\\s*吗|\\s*[。？?]|$)");
@@ -157,8 +172,11 @@ final class SpeechText {
                 if(!noun) out.setCharAt(i,'得');
             }
         }
-        return out.toString();
+        String restored=SHUODE.matcher(out.toString()).replaceAll("说得$1");
+        return XIAN.matcher(restored).replaceAll("$1得先");
     }
+    private static final Pattern SHUODE=Pattern.compile("说的(好|对|清楚|明白|快|慢)(?=$|[，。！？、\\s我啊呀吧呢嘛]|没有)");
+    private static final Pattern XIAN=Pattern.compile("([我你他她])的先(?!后|生|机|前)");
     private static String triples(String text) {
         String result=text.replace("的既要","的纪要");
         result=result.replace("航航行","行行行").replace("行航行","行行行").replace("航行行","行行行");

@@ -199,6 +199,7 @@ mau	MAU	0
 mcn	MCN	0
 mcp	MCP	0
 md5	MD5	0
+merge	merge	0
 meta	Meta	0
 midjourney	Midjourney	0
 mistral	Mistral	0
@@ -284,6 +285,7 @@ reddit	Reddit	0
 redis	Redis	0
 regex	regex	0
 retweet	retweet	0
+review	review	0
 rgb	RGB	0
 rlhf	RLHF	0
 roadmap	roadmap	0
@@ -329,6 +331,7 @@ tailwind	Tailwind	0
 tcp	TCP	0
 telegram	Telegram	0
 tensorflow	TensorFlow	0
+terminal	Terminal	0
 tesla	Tesla	0
 test	test	0
 thanks	thanks	0
