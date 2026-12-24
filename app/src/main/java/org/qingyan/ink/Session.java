@@ -165,6 +165,12 @@ final class Session implements AutoCloseable {
                 original.margin=other.scores[0]-original.scores[0];
         }
     }
+    private static void logDecode(long us, int keys) {
+        try {
+            Class.forName("android.util.Log").getMethod("i", String.class, String.class)
+                    .invoke(null, "QingyanDecode", "us=" + us + " keys=" + keys);
+        } catch (Throwable ignored) {}
+    }
     String[] rank(Request r) {
         lock.readLock().lock();
         try {
@@ -172,7 +178,7 @@ final class Session implements AutoCloseable {
             int[] values=new int[16];
             long began=System.nanoTime();
             String[] items=decode(handle,r.digits,r.raw,r.pinned,true,r.history,values);
-            android.util.Log.i("QingyanDecode", "us=" + ((System.nanoTime()-began)/1000) + " keys=" + r.raw.length());
+            logDecode((System.nanoTime()-began)/1000, r.raw.length());
             r.scores=items==null ? null : java.util.Arrays.copyOf(values,items.length/2);
             return items;
         } finally { lock.readLock().unlock(); }
@@ -185,7 +191,7 @@ final class Session implements AutoCloseable {
             int[] values=new int[16];
             long began=System.nanoTime();
             String[] items = handle==0 ? null : decode(handle, digits, raw, pinned,false,0,values);
-            android.util.Log.i("QingyanDecode", "us=" + ((System.nanoTime()-began)/1000) + " keys=" + raw.length());
+            logDecode((System.nanoTime()-began)/1000, raw.length());
             latestScores=items==null ? new int[0] : java.util.Arrays.copyOf(values,items.length/2);
             return items == null ? new String[0] : items;
         } finally { lock.readLock().unlock(); }
