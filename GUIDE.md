@@ -1,4 +1,4 @@
-# 轻言使用与构建手册 · 0.3.3 预览版
+# 轻言使用与构建手册 · 0.3.4 预览版
 
 Android 离线拼音输入法，支持全拼和九键。打字引擎使用 Java 与 C++17，离线语音使用 ONNX Runtime。包名 `org.qingyan.ink`，与旧版独立。APK 内置 82,592 条词语与读音记录，首次使用无需下载。
 
@@ -112,7 +112,9 @@ Android 离线拼音输入法，支持全拼和九键。打字引擎使用 Java 
 
 **在线下载**在首页选择已配置的预设，或粘贴路径以 `.qyd`、`.gram` 或 `.safetensors` 结尾的 HTTPS 直链，可带查询参数。建议填写发布者提供的 64 位 SHA-256 校验值。点「下载并启用」后可看进度、取消。手动直链一次下载一个文件。下载不支持断点续传，进程退出后不会自行重试。
 
-**预设源**在 [PackSources.java](app/src/main/java/org/qingyan/ink/PackSources.java) 中配置，全部固定 64 位 SHA-256 校验值并支持**官方源 / 国内加速源**切换：包含**轻言精洗大词典（`qingyan-large-v4.qyd`，14.5 万纯净宽松许可词条 + 全基本汉字，约 25.5 MiB）**、**4M 神经重排（约 4.3 MiB，HuggingFace / `hf-mirror.com`）**与**[万象简体 LTS 模型](https://github.com/amzxyz/rime-wanxiang-data/releases/tag/LTS)（约 366 MiB，GitHub / 腾讯 CNB 国内直连 / 加速镜像）**。首次打开首页或启用键盘时检查缺少的增强包，弹出「一键下载离线增强包」引导（支持选择「轻量增强 ~30 MB」或「全部满血下载」），用户点击确认后才开始下载；也可随时在「词典与模型」页切换下载线路、单包下载或一键补齐。自定义链接与校验值在「自定义下载链接」中填写。
+**升级轻言大词典**　已启用外部词典时，进入「词典与模型 → 轻言大词典 → 管理 → 下载 v5」。校验成功后再切换。自定义词典用户请保留原文件。更新 APK 不会自动替换词典。
+
+**预设源**在 [PackSources.java](app/src/main/java/org/qingyan/ink/PackSources.java) 中配置，全部固定 64 位 SHA-256 校验值并支持**官方源 / 国内加速源**切换：包含**轻言精洗大词典（`qingyan-large-v5.qyd`，146,755 条词语与读音记录 + 全基本汉字，约 25.8 MiB）**、**4M 神经重排（约 4.3 MiB，HuggingFace / `hf-mirror.com`）**与**[万象简体 LTS 模型](https://github.com/amzxyz/rime-wanxiang-data/releases/tag/LTS)（约 366 MiB，GitHub / 腾讯 CNB 国内直连 / 加速镜像）**。首次打开首页或启用键盘时检查缺少的增强包，弹出「一键下载离线增强包」引导（支持选择「轻量增强 ~30 MB」或「全部满血下载」），用户点击确认后才开始下载；也可随时在「词典与模型」页切换下载线路、单包下载或一键补齐。自定义链接与校验值在「自定义下载链接」中填写。
 
 文件流式写入应用私有免备份目录。每次导入完整校验 QYD1，生成仅本机使用的简拼和九键索引。再次打开时核对词典、索引的设备号、文件号、大小和纳秒级变更时间及格式版本，匹配才复用只读映射。缓存失效回退完整校验。该机制依赖应用私有目录，不能作为外部文件的真实性证明。校验、只读映射和九键索引构建在后台完成。轻言检查词典的结构、索引和内容校验和，检查模型的文件头、尺寸、根节点及访问边界。请只使用可信来源。通过后自动切换，正在输入的这一句继续用原词典。取消或失败沿用原组合，恢复操作只清理私有副本。
 
@@ -159,6 +161,8 @@ build/core-test --dictionary local.qyd nihao 64426
 同名 JSON 记录原始文件与词典的 SHA-256、大小和条数。导入 QYD1 时，应用校验结构、索引路径和内容校验和。校验和不能验证来源或授予数据使用权。外部数据另按其原授权处理，构建不扫描外部包。
 
 ## 构建与验证
+
+大词典独立于 APK 构建。从 [v0.25.0 附件](https://github.com/luoxiaomac/qingyan-android/releases/tag/v0.25.0-preview) 下载 qingyan-large-v4.qyd 和 qingyan-large-v4-NOTICES.txt 到 build/daily，再运行 `python3 tools/large.py build/daily`。脚本校验基线哈希，按 data/large-daily.tsv 的固定分值增补词条，保留原词分数和九键偏好，输出 v5、元数据与声明。增量词条沿用 [MIT 许可](data/licenses/Qingyan-MIT.txt)。
 
 已在 macOS arm64 上使用 Python 3.12、Clang、JDK 21、Android SDK Platform 35、Build Tools 36.0.0、NDK 28.0.13004108 验证。将 `ANDROID_HOME`、`JAVA_HOME` 指向本地安装目录，把 JDK 的 bin 加入 PATH。构建使用本地工具和 Python 标准库，不下载外部数据。
 

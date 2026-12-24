@@ -43,9 +43,9 @@ final class PackSettings {
         boolean busy = storeBusy || neuralBusy || DictionaryStore.downloading();
 
         if (dictBadge != null) {
-            dictBadge.setText(hasExternal ? "已启用大词典" : "内置 82,592 条词语与读音");
+            dictBadge.setText(hasExternal ? "正在使用外部词典" : "内置 82,592 条词语与读音");
             dictBadge.setTextColor(hasExternal ? ui.accentColor : ui.subtleColor);
-            dictBtn.setText(hasExternal ? "恢复内置" : "下载");
+            dictBtn.setText(hasExternal ? "管理" : "下载");
             dictBtn.setEnabled(!busy);
             dictBtn.setAlpha(busy ? .45f : 1f);
         }
@@ -241,8 +241,17 @@ final class PackSettings {
         body.addView(cancel, clp);
 
         TextView[] d = addPackRow(body, PackSources.DICT, () -> {
-            if (hasExternal) confirmRemoval("恢复内置词典？", () -> DictionaryStore.change(ui, null, DictionaryStore.LEXICON));
-            else downloadPreset(PackSources.DICT);
+            if (!hasExternal) {
+                downloadPreset(PackSources.DICT);
+                return;
+            }
+            ui.showDialog(new AlertDialog.Builder(ui)
+                    .setTitle("管理外部词典")
+                    .setMessage("下载 v5 并校验成功后，会替换正在使用的外部词典。若为自定义词典，请先保留原文件。")
+                    .setPositiveButton("下载 v5", (dialog, which) -> downloadPreset(PackSources.DICT))
+                    .setNeutralButton("恢复内置", (dialog, which) ->
+                            confirmRemoval("恢复内置词典？", () -> DictionaryStore.change(ui, null, DictionaryStore.LEXICON)))
+                    .setNegativeButton("取消", null).create());
         });
         dictBadge = d[0]; dictBtn = d[1];
 

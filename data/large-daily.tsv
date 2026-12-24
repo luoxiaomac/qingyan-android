@@ -1,0 +1,1312 @@
+# SPDX-License-Identifier: MIT
+# 轻言大词典增量。第三列为 QYD 分值，不是语料出现次数。
+# 饮食同步
+生抽	sheng chou	54
+蚝油	hao you	54
+花蛤	hua ge	53
+虾皮	xia pi	53
+鸡爪	ji zhua	52
+老抽	lao chou	51
+基围虾	ji wei xia	51
+肥牛	fei niu	51
+虾滑	xia hua	51
+炸鸡	zha ji	50
+小笼包	xiao long bao	50
+桂圆	gui yuan	50
+皮皮虾	pi pi xia	50
+纯牛奶	chun niu nai	50
+罗非鱼	luo fei yu	50
+西葫芦	xi hu lu	50
+豆瓣酱	dou ban jiang	50
+披萨	pi sa	50
+番茄炒蛋	fan qie chao dan	50
+鸡胸肉	ji xiong rou	50
+兰州拉面	lan zhou la mian	50
+包菜	bao cai	50
+白芝麻	bai zhi ma	50
+羊肉卷	yang rou juan	50
+辣椒油	la jiao you	50
+鲫鱼汤	ji yu tang	50
+龙利鱼	long li yu	50
+珍珠奶茶	zhen zhu nai cha	49
+腐竹	fu zhu	49
+娃娃菜	wa wa cai	49
+巴沙鱼	ba sha yu	49
+油麦菜	you mai cai	49
+清蒸鱼	qing zheng yu	49
+砂糖橘	sha tang ju	49
+紫菜汤	zi cai tang	49
+芝麻酱	zhi ma jiang	49
+香辣小龙虾	xiang la xiao long xia	49
+鲅鱼	ba yu	49
+杏鲍菇	xing bao gu	49
+糖葫芦	tang hu lu	49
+西红柿炒鸡蛋	xi hong shi chao ji dan	49
+豆干	dou gan	49
+辣条	la tiao	49
+麻辣小龙虾	ma la xiao long xia	49
+河虾	he xia	48
+紫菜蛋花汤	zi cai dan hua tang	48
+红烧带鱼	hong shao dai yu	48
+芝麻油	zhi ma you	48
+花甲	hua jia	48
+菜心	cai xin	48
+彩椒	cai jiao	48
+烤串	kao chuan	48
+西柚	xi you	48
+鸭血	ya xue	48
+黄焖鸡	huang men ji	48
+黄豆芽	huang dou ya	48
+大黄鱼	da huang yu	48
+嫩豆腐	nen dou fu	48
+干辣椒	gan la jiao	48
+提子	ti zi	48
+油豆腐	you dou fu	48
+海米	hai mi	48
+红烧草鱼	hong shao cao yu	48
+荷兰豆	he lan dou	48
+蒜蓉生蚝	suan rong sheng hao	48
+陈醋	chen cu	48
+鱼豆腐	yu dou fu	48
+鲜牛奶	xian niu nai	48
+鲶鱼	nian yu	48
+内酯豆腐	nei zhi dou fu	48
+午餐肉	wu can rou	48
+手抓饼	shou zhua bing	48
+柠檬茶	ning meng cha	48
+烤生蚝	kao sheng hao	48
+盖浇饭	gai jiao fan	48
+紫薯	zi shu	48
+葵花籽	kui hua zi	48
+长豆角	chang dou jiao	48
+青蒜	qing suan	48
+鳙鱼	yong yu	48
+鸡排	ji pai	48
+三文鱼刺身	san wen yu ci shen	47
+刺身	ci shen	47
+北极虾	bei ji xia	47
+火锅底料	huo guo di liao	47
+花椒油	hua jiao you	47
+薏米	yi mi	47
+虾皮紫菜汤	xia pi zi cai tang	47
+蟹棒	xie bang	47
+豆腐皮	dou fu pi	47
+辣椒面	la jiao mian	47
+青口	qing kou	47
+鲢鱼	lian yu	47
+黄桃	huang tao	47
+土鸡蛋	tu ji dan	47
+小番茄	xiao fan qie	47
+拿铁	na tie	47
+甜玉米	tian yu mi	47
+皮蛋瘦肉粥	pi dan shou rou zhou	47
+话梅	hua mei	47
+豌豆苗	wan dou miao	47
+肥牛卷	fei niu juan	47
+上海青	shang hai qing	47
+剁椒	duo jiao	47
+海带排骨汤	hai dai pai gu tang	47
+海鲜火锅	hai xian huo guo	47
+清蒸大闸蟹	qing zheng da zha xie	47
+炼乳	lian ru	47
+煎鱼	jian yu	47
+瑶柱	yao zhu	47
+生煎	sheng jian	47
+生粉	sheng fen	47
+芒果干	mang guo gan	47
+花胶	hua jiao	47
+蒜蓉扇贝	suan rong shan bei	47
+蒜蓉酱	suan rong jiang	47
+虾酱	xia jiang	47
+鱼籽	yu zi	47
+黄豆酱	huang dou jiang	47
+肉丸	rou wan	46
+小米粥	xiao mi zhou	46
+干木耳	gan mu er	46
+干香菇	gan xiang gu	46
+椰汁	ye zhi	46
+油桃	you tao	46
+泡椒	pao jiao	46
+炸鸡翅	zha ji chi	46
+煲仔饭	bao zai fan	46
+玉米粒	yu mi li	46
+红烧牛肉面	hong shao niu rou mian	46
+美式咖啡	mei shi ka fei	46
+辣椒炒肉	la jiao chao rou	46
+酱牛肉	jiang niu rou	46
+红提	hong ti	46
+十三香	shi san xiang	46
+奶白菜	nai bai cai	46
+小米椒	xiao mi jiao	46
+帝王蟹	di wang xie	46
+日本豆腐	ri ben dou fu	46
+柠檬水	ning meng shui	46
+海鲈鱼	hai lu yu	46
+海鲜粥	hai xian zhou	46
+海鲜酱	hai xian jiang	46
+烤冷面	kao leng mian	46
+烤扇贝	kao shan bei	46
+牛肉拉面	niu rou la mian	46
+玉米油	yu mi you	46
+白虾	bai xia	46
+章鱼小丸子	zhang yu xiao wan zi	46
+糖醋鱼	tang cu yu	46
+素鸡	su ji	46
+虾肉	xia rou	46
+蟹柳	xie liu	46
+蟹粉	xie fen	46
+雪菜	xue cai	46
+青提	qing ti	46
+饺子馅	jiao zi xian	46
+香叶	xiang ye	46
+香辣花蛤	xiang la hua ge	46
+香醋	xiang cu	46
+高汤	gao tang	46
+鱼滑	yu hua	46
+鸡蛋灌饼	ji dan guan bing	46
+黄焖鸡米饭	huang men ji mi fan	46
+香瓜	xiang gua	46
+黄喉	huang hou	46
+小炒肉	xiao chao rou	46
+扬州炒饭	yang zhou chao fan	46
+曲奇	qu qi	46
+气泡水	qi pao shui	46
+沙县小吃	sha xian xiao chi	46
+番茄鸡蛋面	fan qie ji dan mian	46
+红菜苔	hong cai tai	46
+胡辣汤	hu la tang	46
+苹果汁	ping guo zhi	46
+里脊肉	li ji rou	46
+羊腿	yang tui	46
+八爪鱼	ba zhua yu	45
+关东煮	guan dong zhu	45
+加州鲈	jia zhou lu	45
+北极贝	bei ji bei	45
+嫩姜	nen jiang	45
+孜然粉	zi ran fen	45
+明虾	ming xia	45
+桂圆干	gui yuan gan	45
+水果黄瓜	shui guo huang gua	45
+沙茶酱	sha cha jiang	45
+泡姜	pao jiang	45
+泡打粉	pao da fen	45
+海带汤	hai dai tang	45
+炸鱼	zha yu	45
+烤鱿鱼	kao you yu	45
+玉米淀粉	yu mi dian fen	45
+甜虾	tian xia	45
+生鱼片	sheng yu pian	45
+盐水虾	yan shui xia	45
+米醋	mi cu	45
+糯玉米	nuo yu mi	45
+紫菜包饭	zi cai bao fan	45
+红烧黄鱼	hong shao huang yu	45
+红豆沙	hong dou sha	45
+老姜	lao jiang	45
+腊八蒜	la ba suan	45
+花椒面	hua jiao mian	45
+花椰菜	hua ye cai	45
+葵花籽油	kui hua zi you	45
+藤椒油	teng jiao you	45
+虾仁炒蛋	xia ren chao dan	45
+蚬子	xian zi	45
+蛤蜊汤	ge li tang	45
+蜜柚	mi you	45
+蟹肉	xie rou	45
+裙带菜	qun dai cai	45
+辣炒花甲	la chao hua jia	45
+辣炒花蛤	la chao hua ge	45
+青蟹	qing xie	45
+韭苔	jiu tai	45
+马鲛鱼	ma jiao yu	45
+骨汤	gu tang	45
+鱼头汤	yu tou tang	45
+鱼干	yu gan	45
+鱼排	yu pai	45
+鱿鱼干	you yu gan	45
+鲮鱼	ling yu	45
+鳗鱼饭	man yu fan	45
+鸡粉	ji fen	45
+鸡翅中	ji chi zhong	45
+鸡腿菇	ji tui gu	45
+黄颡鱼	huang sang yu	45
+红富士	hong fu shi	45
+蒸蛋	zheng dan	45
+鸡蛋羹	ji dan geng	45
+乌冬	wu dong	45
+凉拌黄瓜	liang ban huang gua	45
+藕带	ou dai	45
+蟹味菇	xie wei gu	45
+西瓜子	xi gua zi	45
+青椒土豆丝	qing jiao tu dou si	45
+青虾	qing xia	45
+香芋	xiang yu	45
+魔芋丝	mo yu si	45
+鸭肠	ya chang	45
+羊蝎子	yang xie zi	45
+心里美	xin li mei	45
+牛腱子	niu jian zi	45
+青柠	qing ning	45
+青萝卜	qing luo bo	45
+佛手瓜	fo shou gua	45
+咖喱块	ga li kuai	45
+咖喱饭	ga li fan	45
+土豆炖牛肉	tu dou dun niu rou	45
+小油菜	xiao you cai	45
+木耳菜	mu er cai	45
+杏干	xing gan	45
+杭椒	hang jiao	45
+樱桃番茄	ying tao fan qie	45
+河虾仁	he xia ren	45
+海蜇皮	hai zhe pi	45
+烤鸡翅	kao ji chi	45
+皮蛋豆腐	pi dan dou fu	45
+石锅拌饭	shi guo ban fan	45
+粉丝扇贝	fen si shan bei	45
+红烧茄子	hong shao qie zi	45
+肉包	rou bao	45
+节瓜	jie gua	45
+花蛤汤	hua ge tang	45
+花蟹	hua xie	45
+蒜蓉西兰花	suan rong xi lan hua	45
+蒸鱼豉油	zheng yu chi you	45
+虾丸	xia wan	45
+蟹膏	xie gao	45
+西洋菜	xi yang cai	45
+西红柿炒蛋	xi hong shi chao dan	45
+西红柿鸡蛋汤	xi hong shi ji dan tang	45
+豆苗	dou miao	45
+贝贝南瓜	bei bei nan gua	45
+酸豆角	suan dou jiao	45
+酸辣土豆丝	suan la tu dou si	45
+香米	xiang mi	45
+香螺	xiang luo	45
+鱼头豆腐汤	yu tou dou fu tang	45
+鱿鱼圈	you yu quan	45
+鲷鱼	diao yu	45
+鸡胗	ji zhen	45
+鸡腿饭	ji tui fan	45
+黄骨鱼	huang gu yu	45
+鸭翅	ya chi	45
+全脂牛奶	quan zhi niu nai	45
+刀豆	dao dou	45
+山楂片	shan zha pian	45
+水芹	shui qin	45
+甜豆	tian dou	45
+线椒	xian jiao	45
+螺丝椒	luo si jiao	45
+豆腐泡	dou fu pao	45
+野山椒	ye shan jiao	45
+低脂牛奶	di zhi niu nai	45
+五香豆干	wu xiang dou gan	44
+南瓜粥	nan gua zhou	44
+墨鱼丸	mo yu wan	44
+奶酪棒	nai lao bang	44
+小土豆	xiao tu dou	44
+干煸四季豆	gan bian si ji dou	44
+干豆角	gan dou jiao	44
+扇贝肉	shan bei rou	44
+排骨饭	pai gu fan	44
+旱黄瓜	han huang gua	44
+架豆	jia dou	44
+桂圆肉	gui yuan rou	44
+水果茶	shui guo cha	44
+油泼面	you po mian	44
+海鲜炒饭	hai xian chao fan	44
+炒年糕	chao nian gao	44
+炒河粉	chao he fen	44
+玉米笋	yu mi sun	44
+紫茄子	zi qie zi	44
+绿豆沙	lv dou sha	44
+膏蟹	gao xie	44
+菜薹	cai tai	44
+蒜蓉花蛤	suan rong hua ge	44
+西瓜汁	xi gua zhi	44
+西红柿牛腩	xi hong shi niu nan	44
+豌豆尖	wan dou jian	44
+醋溜土豆丝	cu liu tu dou si	44
+铁棍山药	tie gun shan yao	44
+长茄子	chang qie zi	44
+韩式烤肉	han shi kao rou	44
+韭菜炒鸡蛋	jiu cai chao ji dan	44
+韭菜盒子	jiu cai he zi	44
+鱿鱼须	you yu xu	44
+鲍鱼粥	bao yu zhou	44
+鳕鱼排	xue yu pai	44
+龙虾尾	long xia wei	44
+荔枝干	li zhi gan	44
+骨头汤	gu tou tang	44
+猪肚	zhu du	44
+小冬瓜	xiao dong gua	44
+板栗南瓜	ban li nan gua	44
+柿子椒	shi zi jiao	44
+白玉菇	bai yu gu	44
+芋艿	yu nai	44
+豆渣	dou zha	44
+酱萝卜	jiang luo bo	44
+长豇豆	chang jiang dou	44
+阳光玫瑰	yang guang mei gui	44
+青蚕豆	qing can dou	44
+牛肚	niu du	44
+红心火龙果	hong xin huo long guo	44
+肉脯	rou pu	44
+三文鱼腩	san wen yu nan	44
+乌冬面	wu dong mian	44
+云耳	yun er	44
+冬瓜排骨汤	dong gua pai gu tang	44
+北豆腐	bei dou fu	44
+南豆腐	nan dou fu	44
+卡布奇诺	ka bu qi nuo	44
+叉烧饭	cha shao fan	44
+双皮奶	shuang pi nai	44
+咸蛋黄	xian dan huang	44
+咸鱼茄子	xian yu qie zi	44
+土豆烧牛肉	tu dou shao niu rou	44
+墨鱼滑	mo yu hua	44
+大头菜	da tou cai	44
+奶昔	nai xi	44
+干银耳	gan yin er	44
+无籽西瓜	wu zi xi gua	44
+木须肉	mu xu rou	44
+柱候酱	zhu hou jiang	44
+榨菜丝	zha cai si	44
+河蚬	he xian	44
+河鳗	he man	44
+海白菜	hai bai cai	44
+海苔卷	hai tai juan	44
+海蜇头	hai zhe tou	44
+海鲈	hai lu	44
+海鳗	hai man	44
+清蒸扇贝	qing zheng shan bei	44
+清蒸鲍鱼	qing zheng bao yu	44
+滑子菇	hua zi gu	44
+炒青菜	chao qing cai	44
+烤茄子	kao qie zi	44
+燕麦粥	yan mai zhou	44
+玉米粥	yu mi zhou	44
+瓠子	hu zi	44
+甜筒	tian tong	44
+疙瘩汤	ge da tang	44
+白蘑菇	bai mo gu	44
+竹蛏	zhu cheng	44
+粉丝花甲	fen si hua jia	44
+红烧鸡翅	hong shao ji chi	44
+红腐乳	hong fu ru	44
+红薯淀粉	hong shu dian fen	44
+绵白糖	mian bai tang	44
+羊肚菌	yang du jun	44
+肉蟹	rou xie	44
+腰果虾仁	yao guo xia ren	44
+自发粉	zi fa fen	44
+茉莉花茶	mo li hua cha	44
+草虾	cao xia	44
+菜包	cai bao	44
+葱油拌面	cong you ban mian	44
+虾仁炒饭	xia ren chao fan	44
+虾干	xia gan	44
+蛋花汤	dan hua tang	44
+蜂蜜水	feng mi shui	44
+蟹黄包	xie huang bao	44
+蟹黄面	xie huang mian	44
+辣炒蛏子	la chao cheng zi	44
+酸笋	suan sun	44
+醉虾	zui xia	44
+青椒炒肉	qing jiao chao rou	44
+香锅	xiang guo	44
+高筋面粉	gao jin mian fen	44
+鱼柳	yu liu	44
+鲜肉馄饨	xian rou hun tun	44
+鸡毛菜	ji mao cai	44
+鸡米花	ji mi hua	44
+鹰嘴豆	ying zui dou	44
+龙虾肉	long xia rou	44
+老酸奶	lao suan nai	44
+黑枣	hei zao	44
+笋尖	sun jian	44
+鸭梨	ya li	44
+肥羊卷	fei yang juan	44
+巴旦木	ba dan mu	44
+牛肉卷	niu rou juan	44
+卤豆干	lu dou gan	44
+咖喱鸡	ga li ji	44
+小米辣	xiao mi la	44
+干煸豆角	gan bian dou jiao	44
+干黄花	gan huang hua	44
+毛笋	mao sun	44
+沙琪玛	sha qi ma	44
+清蒸虾	qing zheng xia	44
+澳洲龙虾	ao zhou long xia	44
+玉米汁	yu mi zhi	44
+白腐乳	bai fu ru	44
+盐焗鸡	yan ju ji	44
+碧根果	bi gen guo	44
+红烧豆腐	hong shao dou fu	44
+羊肉片	yang rou pian	44
+芝麻糊	zhi ma hu	44
+苦菊	ku ju	44
+菜肉馄饨	cai rou hun tun	44
+葱油蛏子	cong you cheng zi	44
+蒜蓉虾	suan rong xia	44
+蟹粉豆腐	xie fen dou fu	44
+酱瓜	jiang gua	44
+香椿芽	xiang chun ya	44
+鲅鱼饺子	ba yu jiao zi	44
+龙利鱼柳	long li yu liu	44
+蔓越莓	man yue mei	44
+小排	xiao pai	44
+泡豇豆	pao jiang dou	44
+熏豆干	xun dou gan	44
+白木耳	bai mu er	44
+西梅	xi mei	44
+豆筋	dou jin	44
+酸萝卜	suan luo bo	44
+鸡腿肉	ji tui rou	44
+奶油草莓	nai you cao mei	44
+鸡脯肉	ji pu rou	44
+凤梨酥	feng li su	44
+墨鱼干	mo yu gan	44
+小葱拌豆腐	xiao cong ban dou fu	44
+巴沙鱼柳	ba sha yu liu	44
+干花椒	gan hua jiao	44
+干贝粥	gan bei zhou	44
+梅菜	mei cai	44
+水果玉米	shui guo yu mi	44
+沙拉汁	sha la zhi	44
+泥螺	ni luo	44
+泰国香米	tai guo xiang mi	44
+澄粉	cheng fen	44
+独头蒜	du tou suan	44
+猪肉脯	zhu rou fu	44
+百合干	bai he gan	44
+石花菜	shi hua cai	44
+老虎菜	lao hu cai	44
+胡椒粒	hu jiao li	44
+腐乳汁	fu ru zhi	44
+芹菜炒肉	qin cai chao rou	44
+蒜苔炒肉	suan tai chao rou	44
+虎皮青椒	hu pi qing jiao	44
+虾条	xia tiao	44
+血橙	xue cheng	44
+豉油鸡	chi you ji	44
+金针菜	jin zhen cai	44
+青芥辣	qing jie la	44
+面包屑	mian bao xie	44
+食用碱	shi yong jian	44
+鱼饼	yu bing	44
+鳟鱼	zun yu	44
+鸡翅根	ji chi gen	44
+麻辣烫底料	ma la tang di liao	44
+冰糖橙	bing tang cheng	44
+香蕉片	xiang jiao pian	43
+鸭胗	ya zhen	43
+树莓	shu mei	43
+二荆条	er jing tiao	43
+小黄瓜	xiao huang gua	43
+杨桃	yang tao	43
+榛蘑	zhen mo	43
+油菜心	you cai xin	43
+淡菜	dan cai	43
+芥菜疙瘩	jie cai ge da	43
+香芹	xiang qin	43
+马兰头	ma lan tou	43
+炒蛋	chao dan	43
+青苹果	qing ping guo	43
+瓜子仁	gua zi ren	43
+溏心蛋	tang xin dan	43
+山楂条	shan zha tiao	43
+猪肉馅	zhu rou xian	43
+孜然粒	zi ran li	43
+汤圆粉	tang yuan fen	43
+牛肉馅	niu rou xian	43
+籼米	xian mi	43
+粘米粉	nian mi fen	43
+红苋菜	hong xian cai	43
+胚芽米	pei ya mi	43
+花椒粒	hua jiao li	43
+茴香苗	hui xiang miao	43
+西梅干	xi mei gan	43
+霉干菜	mei gan cai	43
+黄芽菜	huang ya cai	43
+丑橘	chou ju	43
+肥牛片	fei niu pian	43
+沃柑	wo gan	43
+肥羊片	fei yang pian	43
+绿苋菜	lv xian cai	43
+羔羊肉	gao yang rou	43
+耙耙柑	pa pa gan	43
+小核桃	xiao he tao	43
+涮肥牛	shuan fei niu	43
+凉拌木耳	liang ban mu er	43
+日式拉面	ri shi la mian	43
+杨枝甘露	yang zhi gan lu	43
+涮肉	shuan rou	43
+牛肉粉	niu rou fen	43
+蚝豉	hao chi	43
+青枣	qing zao	43
+韩式炸鸡	han shi zha ji	43
+鸭血粉丝汤	ya xue fen si tang	43
+椰青	ye qing	43
+鸡块	ji kuai	43
+黑枸杞	hei gou qi	43
+梅花肉	mei hua rou	43
+莲雾	lian wu	43
+雪花牛肉	xue hua niu rou	42
+麒麟瓜	qi lin gua	42
+叫花鸡	jiao hua ji	42
+姜撞奶	jiang zhuang nai	42
+婴儿奶粉	ying er nai fen	42
+寿司醋	shou si cu	42
+排骨汤	pai gu tang	42
+炒肝	chao gan	42
+猪手	zhu shou	42
+番茄火锅底料	fan qie huo guo di liao	42
+粉丝结	fen si jie	42
+纸皮核桃	zhi pi he tao	42
+莲子心	lian zi xin	42
+蚵仔煎	e zai jian	42
+松子仁	song zi ren	42
+鸡脚	ji jiao	42
+金丝小枣	jin si xiao zao	42
+白瓜子	bai gua zi	42
+青柠檬	qing ning meng	42
+鸡肝	ji gan	42
+黑提	hei ti	42
+奶片	nai pian	42
+宁夏枸杞	ning xia gou qi	42
+库尔勒香梨	ku er lei xiang li	42
+皇冠梨	huang guan li	42
+脆骨	cui gu	42
+鸡架	ji jia	42
+南果梨	nan guo li	42
+南丰蜜橘	nan feng mi ju	42
+柴鸡蛋	chai ji dan	42
+猪耳	zhu er	42
+芝士片	zhi shi pian	42
+酥梨	su li	42
+酱鸭	jiang ya	42
+水晶梨	shui jing li	42
+儿菜	er cai	42
+卤猪蹄	lu zhu ti	42
+原味酸奶	yuan wei suan nai	42
+榛子仁	zhen zi ren	42
+罗马生菜	luo ma sheng cai	42
+蛇果	she guo	42
+配方奶粉	pei fang nai fen	42
+香水柠檬	xiang shui ning meng	42
+骏枣	jun zao	42
+鲜鸡蛋	xian ji dan	42
+奶油奶酪	nai you nai lao	42
+小枣	xiao zao	42
+扁桃仁	bian tao ren	42
+甜柿	tian shi	42
+椪柑	peng gan	42
+脆柿	cui shi	42
+丹东草莓	dan dong cao mei	42
+奶盖	nai gai	42
+猪心	zhu xin	42
+甜杏仁	tian xing ren	42
+脑花	nao hua	42
+青芒	qing mang	42
+白心火龙果	bai xin huo long guo	42
+红心柚	hong xin you	42
+红枸杞	hong gou qi	42
+羽衣甘蓝	yu yi gan lan	42
+双黄蛋	shuang huang dan	42
+吊瓜子	diao gua zi	42
+灰枣	hui zao	42
+白桃	bai tao	42
+酱肘子	jiang zhou zi	42
+高钙奶	gao gai nai	42
+鸡肉卷	ji rou juan	42
+鸡蛋汤	ji dan tang	42
+亚麻籽	ya ma zi	42
+咸肉	xian rou	42
+榴莲干	liu lian gan	42
+涮牛肉	shuan niu rou	42
+筒骨	tong gu	42
+网纹瓜	wang wen gua	42
+鸭锁骨	ya suo gu	42
+苹果干	ping guo gan	42
+雪花梨	xue hua li	42
+奶酪片	nai lao pian	42
+牛肉粒	niu rou li	42
+羊角蜜	yang jiao mi	42
+芝士酱	zhi shi jiang	42
+草莓干	cao mei gan	42
+草莓酸奶	cao mei suan nai	42
+蹄筋	ti jin	42
+菠萝干	bo luo gan	42
+儿童奶	er tong nai	42
+全脂奶粉	quan zhi nai fen	42
+大骨	da gu	42
+椰子片	ye zi pian	42
+牛腱	niu jian	42
+琵琶腿	pi pa tui	42
+鹅蛋	e dan	42
+黄皮果	huang pi guo	42
+山楂卷	shan zha juan	42
+希腊酸奶	xi la suan nai	42
+常温奶	chang wen nai	42
+猪肉干	zhu rou gan	42
+猪骨	zhu gu	42
+肉块	rou kuai	42
+蔓越莓干	man yue mei gan	42
+鸡肉松	ji rou song	42
+蓝莓干	lan mei gan	42
+桃脯	tao pu	42
+杏脯	xing pu	42
+嘉应子	jia ying zi	42
+陈皮梅	chen pi mei	42
+无花果干	wu hua guo gan	42
+粢饭团	zi fan tuan	44
+粢饭团	ci fan tuan	44
+色拉油	se la you	48
+河粉	he fen	48
+镇江香醋	zhen jiang xiang cu	47
+郫县豆瓣酱	pi xian dou ban jiang	47
+东北大米	dong bei da mi	47
+黄酱	huang jiang	47
+细砂糖	xi sha tang	47
+中筋面粉	zhong jin mian fen	47
+山西陈醋	shan xi chen cu	47
+食用盐	shi yong yan	47
+精盐	jing yan	46
+葱油	cong you	46
+番茄沙司	fan qie sha si	46
+大豆油	da dou you	46
+黑胡椒粉	hei hu jiao fen	46
+山西老陈醋	shan xi lao chen cu	46
+南乳	nan ru	45
+叉烧酱	cha shao jiang	45
+宽粉	kuan fen	45
+全麦面粉	quan mai mian fen	45
+饺子粉	jiao zi fen	45
+藜麦	li mai	45
+火锅蘸料	huo guo zhan liao	45
+卤料包	lu liao bao	45
+土豆淀粉	tu dou dian fen	45
+即食燕麦	ji shi yan mai	45
+葱姜蒜	cong jiang suan	45
+红薯粉	hong shu fen	45
+土豆粉	tu dou fen	45
+剁椒酱	duo jiao jiang	45
+可可粉	ke ke fen	45
+红米	hong mi	45
+细盐	xi yan	45
+粗盐	cu yan	45
+烧烤酱	shao kao jiang	45
+芥末酱	jie mo jiang	45
+碱面	jian mian	45
+面包粉	mian bao fen	45
+蛋糕粉	dan gao fen	45
+山茶油	shan cha you	45
+太白粉	tai bai fen	45
+玉米粉	yu mi fen	45
+椰浆	ye jiang	45
+咖喱酱	ga li jiang	45
+蒜蓉辣酱	suan rong la jiang	45
+豉油	chi you	45
+低筋粉	di jin fen	45
+高筋粉	gao jin fen	45
+中筋粉	zhong jin fen	45
+蒜末	suan mo	45
+姜末	jiang mo	45
+葵花油	kui hua you	45
+低钠盐	di na yan	44
+黑糯米	hei nuo mi	44
+黄米	huang mi	44
+珍珠米	zhen zhu mi	44
+开洋	kai yang	44
+核桃油	he tao you	44
+芡粉	qian fen	44
+抹茶粉	mo cha fen	44
+千岛酱	qian dao jiang	44
+甜辣酱	tian la jiang	44
+卤料	lu liao	44
+全麦粉	quan mai fen	44
+酵母粉	jiao mu fen	44
+宽面	kuan mian	44
+细面	xi mian	44
+烤肉酱	kao rou jiang	44
+蒜蓉辣椒酱	suan rong la jiao jiang	44
+饺子醋	jiao zi cu	44
+韭菜花酱	jiu cai hua jiang	44
+花椒盐	hua jiao yan	44
+花生碎	hua sheng sui	44
+熟芝麻	shu zhi ma	44
+抹茶	mo cha	44
+红烧酱油	hong shao jiang you	44
+凉拌酱油	liang ban jiang you	44
+干鱿鱼	gan you yu	44
+白芸豆	bai yun dou	44
+粗砂糖	cu sha tang	44
+荞麦粉	qiao mai fen	44
+小麦淀粉	xiao mai dian fen	44
+芝麻粉	zhi ma fen	44
+川粉	chuan fen	44
+沙姜	sha jiang	44
+梅菜干	mei cai gan	44
+酸豇豆	suan jiang dou	44
+泡萝卜	pao luo bo	44
+凉拌醋	liang ban cu	44
+豆豉酱	dou chi jiang	44
+泡椒酱	pao jiao jiang	44
+椰子油	ye zi you	44
+小米粉	xiao mi fen	44
+炒芝麻	chao zhi ma	44
+白芝麻酱	bai zhi ma jiang	44
+黑芝麻酱	hei zhi ma jiang	44
+豆浆粉	dou jiang fen	44
+鸡蛋干	ji dan gan	44
+海鲜酱油	hai xian jiang you	44
+虾油	xia you	43
+熏醋	xun cu	43
+保宁醋	bao ning cu	43
+马蹄粉	ma ti fen	43
+亚麻籽油	ya ma zi you	43
+干豆腐	gan dou fu	43
+粿条	guo tiao	43
+五常大米	wu chang da mi	43
+东北米	dong bei mi	43
+荞麦米	qiao mai mi	42
+燕麦米	yan mai mi	42
+碱水面	jian shui mian	42
+白酱油	bai jiang you	42
+南乳汁	nan ru zhi	42
+蒜油	suan you	42
+香料包	xiang liao bao	42
+炖肉料	dun rou liao	42
+木薯淀粉	mu shu dian fen	42
+葛根粉	ge gen fen	42
+花生粉	hua sheng fen	42
+核桃粉	he tao fen	42
+杏仁粉	xing ren fen	42
+黄豆粉	huang dou fen	42
+绿豆粉	lv dou fen	42
+黑芝麻粉	hei zhi ma fen	42
+沙嗲酱	sha die jiang	42
+水面筋	shui mian jin	42
+# 饮品
+无糖	wu tang	46
+少糖	shao tang	46
+半糖	ban tang	46
+微糖	wei tang	46
+三分糖	san fen tang	50
+五分糖	wu fen tang	50
+七分糖	qi fen tang	50
+正常糖	zheng chang tang	50
+全糖	quan tang	46
+去冰	qu bing	46
+少冰	shao bing	46
+热饮	re yin	46
+冰饮	bing yin	46
+多冰	duo bing	46
+加冰	jia bing	46
+不加冰	bu jia bing	50
+冰杯	bing bei	46
+大杯	da bei	46
+中杯	zhong bei	46
+超大杯	chao da bei	50
+加料	jia liao	46
+加浓	jia nong	46
+加奶	jia nai	46
+奶泡	nai pao	46
+波霸奶茶	bo ba nai cha	48
+茉莉奶绿	mo li nai lv	48
+奶绿	nai lv	46
+奶青	nai qing	46
+鲜奶茶	xian nai cha	50
+烤奶	kao nai	46
+茶底	cha di	46
+冰红茶	bing hong cha	50
+冰绿茶	bing lv cha	50
+老白茶	lao bai cha	50
+桂花乌龙	gui hua wu long	48
+茶包	cha bao	46
+茶饮	cha yin	46
+茶饮料	cha yin liao	50
+鲜榨果汁	xian zha guo zhi	48
+芒果汁	mang guo zhi	50
+椰子水	ye zi shui	50
+盐汽水	yan qi shui	50
+桶装水	tong zhuang shui	50
+运动饮料	yun dong yin liao	48
+电解质水	dian jie zhi shui	48
+无糖可乐	wu tang ke le	48
+零度可乐	ling du ke le	48
+冰可乐	bing ke le	50
+咖啡粉	ka fei fen	50
+咖啡液	ka fei ye	50
+挂耳咖啡	gua er ka fei	48
+黑咖啡	hei ka fei	50
+冰咖啡	bing ka fei	50
+热咖啡	re ka fei	50
+热美式	re mei shi	50
+燕麦拿铁	yan mai na tie	48
+热拿铁	re na tie	50
+冷萃	leng cui	46
+手冲	shou chong	46
+浓缩咖啡	nong suo ka fei	48
+摩卡	mo ka	46
+奶咖	nai ka	46
+澳白	ao bai	46
+燕麦奶	yan mai nai	50
+低脂奶	di zhi nai	50
+黑豆浆	hei dou jiang	50
+热牛奶	re niu nai	50
+乳酸菌	ru suan jun	50
+保温杯	bao wen bei	50
+随行杯	sui xing bei	50
+纸吸管	zhi xi guan	50
+杯套	bei tao	46
+杯盖	bei gai	46
+杯垫	bei dian	46
+冰啤酒	bing pi jiu	50
+扎啤	zha pi	46
+精酿	jing niang	46
+白啤	bai pi	46
+黑啤	hei pi	46
+起泡酒	qi pao jiu	50
+梅子酒	mei zi jiu	50
+# 一日三餐
+早点摊	zao dian tan	50
+早餐店	zao can dian	50
+奶黄包	nai huang bao	50
+汤粉	tang fen	46
+麻辣拌	ma la ban	50
+烧烤摊	shao kao tan	50
+鸡公煲	ji gong bao	50
+煲仔饭	bao zi fan	50
+套饭	tao fan	46
+轻食	qing shi	46
+鸡蛋卷	ji dan juan	50
+贝果	bei guo	46
+千层蛋糕	qian ceng dan gao	48
+烤红薯	kao hong shu	50
+烤肠	kao chang	46
+炸鸡块	zha ji kuai	50
+香辣鸡腿堡	xiang la ji tui bao	48
+蓝莓酱	lan mei jiang	50
+水果捞	shui guo lao	50
+现切水果	xian qie shui guo	48
+水果店	shui guo dian	50
+生鲜超市	sheng xian chao shi	48
+备菜	bei cai	46
+洗菜	xi cai	46
+切菜	qie cai	46
+热饭	re fan	46
+蒸饭	zheng fan	46
+隔夜菜	ge ye cai	50
+下饭菜	xia fan cai	50
+减脂餐	jian zhi can	50
+工作餐	gong zuo can	50
+员工餐	yuan gong can	50
+加餐	jia can	46
+打包盒	da bao he	50
+一次性餐具	yi ci xing can ju	48
+公筷	gong kuai	46
+免单	mian dan	46
+配送费	pei song fei	50
+起送价	qi song jia	50
+取餐	qu can	46
+取餐号	qu can hao	50
+取餐柜	qu can gui	50
+自提点	zi ti dian	50
+外卖柜	wai mai gui	50
+外卖员	wai mai yuan	50
+外卖小哥	wai mai xiao ge	48
+送餐	song can	46
+排号	pai hao	46
+扫码点餐	sao ma dian can	48
+少油	shao you	46
+少盐	shao yan	46
+微辣	wei la	46
+中辣	zhong la	46
+特辣	te la	46
+免辣	mian la	46
+不放辣	bu fang la	50
+不加糖	bu jia tang	50
+不要香菜	bu yao xiang cai	48
+多放点	duo fang dian	50
+# 居家
+粮油店	liang you dian	50
+白砂糖	bai sha tang	50
+发酵粉	fa jiao fen	50
+冷冻室	leng dong shi	50
+冷藏室	leng cang shi	50
+密封袋	mi feng dai	50
+保鲜盒	bao xian he	50
+厨房纸	chu fang zhi	50
+厨房纸巾	chu fang zhi jin	48
+吸油纸	xi you zhi	50
+铝箔纸	lv bo zhi	50
+烘焙纸	hong bei zhi	50
+菜板	cai ban	46
+水果刀	shui guo dao	50
+削皮刀	xiao pi dao	50
+开瓶器	kai ping qi	50
+打蛋器	da dan qi	50
+平底锅	ping di guo	50
+破壁机	po bi ji	50
+养生壶	yang sheng hu	50
+电热水壶	dian re shui hu	48
+消毒柜	xiao du gui	50
+油烟机	you yan ji	50
+燃气灶	ran qi zao	50
+净水器	jing shui qi	50
+洗碗布	xi wan bu	50
+百洁布	bai jie bu	50
+钢丝球	gang si qiu	50
+垃圾分类	la ji fen lei	48
+可回收物	ke hui shou wu	48
+厨余垃圾	chu yu la ji	48
+倒垃圾	dao la ji	50
+扔垃圾	reng la ji	50
+收拾屋子	shou shi wu zi	48
+晾衣服	liang yi fu	50
+收衣服	shou yi fu	50
+晒被子	shai bei zi	50
+换床单	huan chuang dan	50
+换洗衣服	huan xi yi fu	48
+洗衣凝珠	xi yi ning zhu	48
+柔顺剂	rou shun ji	50
+除菌液	chu jun ye	50
+晾衣架	liang yi jia	50
+扫拖一体机	sao tuo yi ti ji	48
+粘毛器	zhan mao qi	50
+除湿机	chu shi ji	50
+空气净化器	kong qi jing hua qi	48
+取暖器	qu nuan qi	50
+花洒	hua sa	46
+地漏	di lou	46
+马桶刷	ma tong shua	50
+洁厕剂	jie ce ji	50
+搓澡巾	cuo zao jin	50
+面巾纸	mian jin zhi	50
+湿厕纸	shi ce zhi	50
+护发素	hu fa su	50
+卸妆水	xie zhuang shui	50
+洗手液	xi shou ye	50
+棉签	mian qian	46
+洗漱用品	xi shu yong pin	48
+护手霜	hu shou shuang	50
+防晒衣	fang shai yi	50
+防蚊液	fang wen ye	50
+驱蚊水	qu wen shui	50
+蚊香液	wen xiang ye	50
+充电头	chong dian tou	50
+排插	pai cha	46
+转接头	zhuan jie tou	50
+开关面板	kai guan mian ban	48
+充电口	chong dian kou	50
+宽带费	kuan dai fei	50
+交房租	jiao fang zu	50
+交电费	jiao dian fei	50
+交水费	jiao shui fei	50
+交话费	jiao hua fei	50
+生活缴费	sheng huo jiao fei	48
+电费单	dian fei dan	50
+维修师傅	wei xiu shi fu	48
+上门维修	shang men wei xiu	48
+跳闸	tiao zha	46
+门禁码	men jin ma	50
+智能锁	zhi neng suo	50
+指纹锁	zhi wen suo	50
+快递站	kuai di zhan	50
+快递点	kuai di dian	50
+快递小哥	kuai di xiao ge	48
+寄快递	ji kuai di	50
+上门取件	shang men qu jian	48
+退货退款	tui huo tui kuan	48
+退换货	tui huan huo	50
+运费险	yun fei xian	50
+物流信息	wu liu xin xi	48
+楼栋	lou dong	46
+单元门	dan yuan men	50
+小区门口	xiao qu men kou	48
+# 上班
+上早班	shang zao ban	50
+上晚班	shang wan ban	50
+上夜班	shang ye ban	50
+值夜班	zhi ye ban	50
+调班	tiao ban	46
+排班表	pai ban biao	50
+周末值班	zhou mo zhi ban	48
+单休	dan xiu	46
+大小周	da xiao zhou	50
+事假	shi jia	46
+婚假	hun jia	46
+陪产假	pei chan jia	50
+育儿假	yu er jia	50
+请年假	qing nian jia	50
+请病假	qing bing jia	50
+请半天假	qing ban tian jia	48
+休半天	xiu ban tian	50
+迟到早退	chi dao zao tui	48
+打卡机	da ka ji	50
+忘打卡	wang da ka	50
+补打卡	bu da ka	50
+补卡	bu ka	46
+加班申请	jia ban shen qing	48
+考勤记录	kao qin ji lu	48
+工牌	gong pai	46
+茶水间	cha shui jian	50
+公司楼下	gong si lou xia	48
+园区门口	yuan qu men kou	48
+电梯口	dian ti kou	50
+打印纸	da yin zhi	50
+打印文件	da yin wen jian	48
+订书机	ding shu ji	50
+笔记本电脑	bi ji ben dian nao	48
+无线鼠标	wu xian shu biao	48
+共享屏幕	gong xiang ping mu	48
+会议链接	hui yi lian jie	48
+会议号	hui yi hao	50
+闭麦	bi mai	46
+开麦	kai mai	46
+早会	zao hui	46
+周会	zhou hui	46
+组会	zu hui	46
+站会	zhan hui	46
+开会中	kai hui zhong	50
+会议邀请	hui yi yao qing	48
+会议时间	hui yi shi jian	48
+待办事项	dai ban shi xiang	48
+工作群	gong zuo qun	50
+部门群	bu men qun	50
+项目群	xiang mu qun	50
+回邮件	hui you jian	50
+查收邮件	cha shou you jian	48
+邮件附件	you jian fu jian	48
+回复邮件	hui fu you jian	48
+在线文档	zai xian wen dang	48
+共享文档	gong xiang wen dang	48
+原文件	yuan wen jian	50
+文档链接	wen dang lian jie	48
+汇报工作	hui bao gong zuo	48
+年终总结	nian zhong zong jie	48
+述职报告	shu zhi bao gao	48
+下周计划	xia zhou ji hua	48
+工作交接	gong zuo jiao jie	48
+交接工作	jiao jie gong zuo	48
+需求文档	xu qiu wen dang	48
+需求变更	xu qiu bian geng	48
+需求评审	xu qiu ping shen	48
+方案评审	fang an ping shen	48
+评审会	ping shen hui	50
+正式环境	zheng shi huan jing	48
+上线时间	shang xian shi jian	48
+交付时间	jiao fu shi jian	48
+对接人	dui jie ren	50
+同步一下	tong bu yi xia	48
+发你了	fa ni le	50
+在开会	zai kai hui	50
+开完会	kai wan hui	50
+马上下班	ma shang xia ban	48
+加班中	jia ban zhong	50
+电子发票	dian zi fa piao	48
+出差申请	chu cha shen qing	48
+审批流程	shen pi liu cheng	48
+走流程	zou liu cheng	50
+合同盖章	he tong gai zhang	48
+转正申请	zhuan zheng shen qing	48
+入职手续	ru zhi shou xu	48
+离职手续	li zhi shou xu	48
+离职证明	li zhi zheng ming	48
+发薪日	fa xin ri	50
+到手工资	dao shou gong zi	48
+居家办公	ju jia ban gong	48
+弹性工作	tan xing gong zuo	48
+# 交通出行
+上班路上	shang ban lu shang	48
+下班路上	xia ban lu shang	48
+回家路上	hui jia lu shang	48
+早高峰	zao gao feng	50
+晚高峰	wan gao feng	50
+堵路上了	du lu shang le	48
+不堵车	bu du che	50
+晚点到	wan dian dao	50
+快迟到了	kuai chi dao le	48
+打不到车	da bu dao che	48
+司机师傅	si ji shi fu	48
+上车点	shang che dian	50
+下车点	xia che dian	50
+上车了	shang che le	50
+下车了	xia che le	50
+实时位置	shi shi wei zhi	48
+公交站	gong jiao zhan	50
+公交站台	gong jiao zhan tai	48
+换乘站	huan cheng zhan	50
+地铁站口	di tie zhan kou	48
+地铁上	di tie shang	50
+坐地铁	zuo di tie	50
+挤地铁	ji di tie	50
+赶地铁	gan di tie	50
+首班车	shou ban che	50
+进站口	jin zhan kou	50
+出站口	chu zhan kou	50
+安检口	an jian kou	50
+检票口	jian piao kou	50
+候车厅	hou che ting	50
+人工窗口	ren gong chuang kou	48
+自动售票机	zi dong shou piao ji	48
+自助取票机	zi zhu qu piao ji	48
+座位号	zuo wei hao	50
+二等座	er deng zuo	50
+一等座	yi deng zuo	50
+商务座	shang wu zuo	50
+无座	wu zuo	46
+补票	bu piao	46
+抢票	qiang piao	46
+候补票	hou bu piao	50
+过站	guo zhan	46
+坐过站	zuo guo zhan	50
+坐反了	zuo fan le	50
+赶高铁	gan gao tie	50
+坐高铁	zuo gao tie	50
+高铁票	gao tie piao	50
+动车票	dong che piao	50
+送站	song zhan	46
+登机口	deng ji kou	50
+网上值机	wang shang zhi ji	48
+行李托运	xing li tuo yun	48
+托运行李	tuo yun xing li	48
+行李转盘	xing li zhuan pan	48
+随身行李	sui shen xing li	48
+航班号	hang ban hao	50
+航班延误	hang ban yan wu	48
+飞机晚点	fei ji wan dian	48
+送机	song ji	46
+落地了	luo di le	50
+落地时间	luo di shi jian	48
+电单车	dian dan che	50
+自行车道	zi xing che dao	48
+过马路	guo ma lu	50
+斑马线	ban ma xian	50
+高架桥	gao jia qiao	50
+高速口	gao su kou	50
+上高速	shang gao su	50
+下高速	xia gao su	50
+过路费	guo lu fei	50
+过桥费	guo qiao fei	50
+高速费	gao su fei	50
+充电站	chong dian zhan	50
+慢充	man chong	46
+找车位	zhao che wei	50
+地下停车场	di xia ting che chang	48
+临时停车	lin shi ting che	48
+挪车	nuo che	46
+挪车码	nuo che ma	50
+路边停车	lu bian ting che	48
+违停	wei ting	46
+限行	xian xing	46
+限号	xian hao	46
+单行道	dan xing dao	50
+绕路	rao lu	46
+走错路	zou cuo lu	50
+封路	feng lu	46
+# 教育
+上学路上	shang xue lu shang	48
+放学了	fang xue le	50
+放学后	fang xue hou	50
+放学时间	fang xue shi jian	48
+接孩子	jie hai zi	50
+接娃	jie wa	46
+送娃	song wa	46
+接送孩子	jie song hai zi	48
+学校门口	xue xiao men kou	48
+幼儿园老师	you er yuan lao shi	48
+托班	tuo ban	46
+学前班	xue qian ban	50
+幼升小	you sheng xiao	50
+小升初	xiao sheng chu	50
+一年级	yi nian ji	50
+任课老师	ren ke lao shi	48
+家长群	jia zhang qun	50
+班级群	ban ji qun	50
+老师好	lao shi hao	50
+家校沟通	jia xiao gou tong	48
+班委	ban wei	46
+课代表	ke dai biao	50
+值日生	zhi ri sheng	50
+文具盒	wen ju he	50
+铅笔盒	qian bi he	50
+水彩笔	shui cai bi	50
+中性笔	zhong xing bi	50
+自动铅笔	zi dong qian bi	48
+荧光笔	ying guang bi	50
+橡皮擦	xiang pi ca	50
+涂改带	tu gai dai	50
+修正带	xiu zheng dai	50
+便利贴	bian li tie	50
+练习本	lian xi ben	50
+作业本	zuo ye ben	50
+生字本	sheng zi ben	50
+田字格	tian zi ge	50
+草稿纸	cao gao zhi	50
+练习册	lian xi ce	50
+参考答案	can kao da an	48
+课外书	ke wai shu	50
+上课时间	shang ke shi jian	48
+下课时间	xia ke shi jian	48
+课间操	ke jian cao	50
+早读	zao du	46
+晨读	chen du	46
+午托	wu tuo	46
+晚托	wan tuo	46
+课后服务	ke hou fu wu	48
+托管班	tuo guan ban	50
+网课	wang ke	46
+上网课	shang wang ke	50
+线上课	xian shang ke	50
+课后作业	ke hou zuo ye	48
+家庭作业	jia ting zuo ye	48
+暑假作业	shu jia zuo ye	48
+寒假作业	han jia zuo ye	48
+写作业	xie zuo ye	50
+交作业	jiao zuo ye	50
+批改作业	pi gai zuo ye	48
+检查作业	jian cha zuo ye	48
+作业写完了	zuo ye xie wan le	48
+作业没写完	zuo ye mei xie wan	48
+家长签字	jia zhang qian zi	48
+背课文	bei ke wen	50
+拼音练习	pin yin lian xi	48
+作文题	zuo wen ti	50
+口算	kou suan	46
+应用题	ying yong ti	50
+整理错题	zheng li cuo ti	48
+重难点	zhong nan dian	50
+刷题	shua ti	46
+讲题	jiang ti	46
+解题思路	jie ti si lu	48
+解题步骤	jie ti bu zhou	48
+随堂测验	sui tang ce yan	48
+月考	yue kao	46
+周测	zhou ce	46
+期中考	qi zhong kao	50
+期末考	qi mo kao	50
+期中考试	qi zhong kao shi	48
+模拟考	mo ni kao	50
+模拟考试	mo ni kao shi	48
+查成绩	cha cheng ji	50
+及格线	ji ge xian	50
+志愿填报	zhi yuan tian bao	48
+新生报到	xin sheng bao dao	48
+开学了	kai xue le	50
+开学时间	kai xue shi jian	48
+放寒假	fang han jia	50
+返校时间	fan xiao shi jian	48
+请假单	qing jia dan	50
+午餐费	wu can fei	50
+课后班	ke hou ban	50
+校园卡	xiao yuan ka	50
+饭卡	fan ka	46
+挂科	gua ke	46
+论文答辩	lun wen da bian	48
+实习期	shi xi qi	50
+考公	kao gong	46
+考编	kao bian	46
+教资	jiao zi	46
+教师资格证	jiao shi zi ge zheng	48
+英语六级	ying yu liu ji	48
