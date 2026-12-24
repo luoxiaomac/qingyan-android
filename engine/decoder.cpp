@@ -288,17 +288,20 @@ bool Decoder::push(char key) {
             extend(frame,start,id,word,src);
         }
         if(layout==Layout::Letters && frames[start].mixedCount && n.exact) {
-            int mixedN=frames[start].mixedCount<4?frames[start].mixedCount:4;
-            unsigned limit=n.exact<6?n.exact:6;
+            int mixedN=frames[start].mixedCount<8?frames[start].mixedCount:8;
+            unsigned limit=n.exact<8?n.exact:8;
             for(int m=0;m<mixedN;m++) {
                 const Path& prefix=frames[start].mixed[m];
                 for(unsigned j=0;j<limit;++j) {
                     unsigned id=index.ids[n.ids+j];
                     const Word& word=words.entry(id);
                     if(!matches(start,word)) continue;
-                    Path p{prefix.score+ranking::exact(word,layout), id, start, m};
+                    int gain=ranking::exact(word,layout);
+                    if(model && prefix.context) gain+=model->score(model->data, prefix.context, word);
+                    Path p{prefix.score+gain, id, start, m};
                     p.mixed=1;
                     p.predMixed=1;
+                    if(model) p.context=model->advance(model->data, prefix.context, word);
                     uint64_t suffix=0, scale=1;
                     for(int b=0;b<word.count*3;b++) {
                         suffix=suffix*257+static_cast<unsigned char>(word.text[b]);
@@ -568,10 +571,13 @@ void Decoder::suggest(Results& out) const {
     abbreviate(ranked);
     repairs(ranked);
     const bool covered = layout==Layout::Letters && graph.fullCover(length) && frame.count;
-    int lead = ranked.count ? ranked.paths[0].score : -2147483647;
+    // Full-pinyin coverage keeps the exact Top-3 intact. Mixed paths may follow.
+    int floorScore = ranked.count ? ranked.paths[0].score : -2147483647;
+    if (covered && ranked.count >= 3) floorScore = ranked.paths[2].score;
+    else if (covered && ranked.count) floorScore = ranked.paths[ranked.count - 1].score;
     for (int i = 0; i < frame.mixedCount; ++i) {
         Path p = frame.mixed[i];
-        if (covered && p.score >= lead) p.score = lead - 1;
+        if (covered && p.score >= floorScore) p.score = floorScore - 1;
         ranked.insert(p);
     }
     if(!frame.count && frame.carried) {
@@ -653,20 +659,31 @@ void Decoder::mix(Frame& frame) {
             suffix=suffix*257+static_cast<unsigned char>(word.text[j]);
             scale*=257;
         }
-        auto emitPrefix=[&](int base,int rank,unsigned char predMixed,uint64_t fingerprint) {
+        auto emitPrefix=[&](int base,int rank,unsigned char predMixed,uint64_t fingerprint,History prior) {
             Path p{base+gain, id, start, rank};
             p.mixed=1;
             p.predMixed=predMixed;
             p.fingerprint=fingerprint*scale+suffix;
+            if(model) p.context=model->advance(model->data, prior, word);
             frame.insertMixed(p);
         };
-        if(!start) { emitPrefix(0,0,0,0); return; }
-        int exactN=prefix.count<4?prefix.count:4;
-        for(int i=0;i<exactN;i++) emitPrefix(prefix.paths[i].score, i, 0, prefix.paths[i].fingerprint);
-        int mixedN=prefix.mixedCount<6?prefix.mixedCount:6;
-        for(int i=0;i<mixedN;i++) emitPrefix(prefix.mixed[i].score, i, 1, prefix.mixed[i].fingerprint);
+        if(!start) { emitPrefix(0,0,0,0,0); return; }
+        int exactN=prefix.count<12?prefix.count:12;
+        for(int i=0;i<exactN;i++) {
+            int base=prefix.paths[i].score;
+            if(model && prefix.paths[i].context)
+                base+=model->score(model->data, prefix.paths[i].context, word);
+            emitPrefix(base, i, 0, prefix.paths[i].fingerprint, prefix.paths[i].context);
+        }
+        int mixedN=prefix.mixedCount;
+        for(int i=0;i<mixedN;i++) {
+            int base=prefix.mixed[i].score;
+            if(model && prefix.mixed[i].context)
+                base+=model->score(model->data, prefix.mixed[i].context, word);
+            emitPrefix(base, i, 1, prefix.mixed[i].fingerprint, prefix.mixed[i].context);
+        }
         if(!exactN && !mixedN && prefix.carried)
-            emitPrefix(prefix.paths[repairSlot].score, repairSlot, 0, 0);
+            emitPrefix(prefix.paths[repairSlot].score, repairSlot, 0, 0, 0);
     };
 
     int from=length>24?length-24:0;
@@ -683,42 +700,58 @@ void Decoder::mix(Frame& frame) {
             spanCover=ok[spanLen];
         }
         if(spanCover) continue;
-        int span=length-start;
-        // Single-onset fallback for a trailing character that is not a full syllable.
-        if((span==1 && initial(keys[start]) && !graph.has(start,length)) ||
-           (span==2 && graph.hasAbbrev(start,length) && !graph.has(start,length))) {
-            unsigned n=0;
-            const uint32_t* ids = span==2 ? words.topDigraph(keys[start], n) : words.topChars(keys[start], n);
-            for(unsigned i=0;i<n;i++) offer(start, ids[i], 1, span==2);
-        }
-        unsigned count=0;
-        const MixedEntry* rows=nullptr;
-        // Enumerate mixed onset patterns for this span, then scan the onset bucket.
-        char patterns[24][8];
-        int plen[24], pabb[24], pcount=0;
-        struct Step { int pos, chars, abbrev; char ini[8]; };
-        Step stack[32];
+        // Enumerate full/abbrev edge paths, then look up the complete onset signature.
+        struct Step { int pos, chars, abbrev; char sig[8]; int cut[7]; unsigned char edge[6]; };
+        Step stack[48];
         int sp=0;
-        stack[sp++]={start,0,0,{}};
-        while(sp && pcount<24) {
+        Step root{};
+        root.pos=start;
+        root.cut[0]=start;
+        stack[sp++]=root;
+        int seen=0;
+        char seenSig[16][8]{};
+        while(sp && seen<16) {
             Step cur=stack[--sp];
             if(cur.pos==length) {
-                if(cur.abbrev && cur.chars) {
-                    memcpy(patterns[pcount], cur.ini, 8);
-                    plen[pcount]=cur.chars;
-                    pabb[pcount]=cur.abbrev;
-                    ++pcount;
+                if(!cur.abbrev || cur.chars<2 || cur.chars>6) continue;
+                bool dup=false;
+                for(int s=0;s<seen;s++) if(!strcmp(seenSig[s], cur.sig)) dup=true;
+                if(dup) continue;
+                memcpy(seenSig[seen++], cur.sig, 8);
+                unsigned count=0;
+                auto rows=words.signature(cur.sig, count);
+                unsigned limit=count<32?count:32;
+                for(unsigned i=0;i<limit;i++) {
+                    Word word=words.entry(rows[i].id);
+                    if(word.count!=cur.chars) continue;
+                    bool ok=true, digraph=false;
+                    int abbrevN=0;
+                    for(int s=0;s<cur.chars && ok;s++) {
+                        const char* py=words.syllable(word.syllables[s]);
+                        int a=cur.cut[s], b=cur.cut[s+1];
+                        if(cur.edge[s]) {
+                            int size=b-a;
+                            if(size==2 && py[1]=='h' && (py[0]=='z'||py[0]=='c'||py[0]=='s') &&
+                               keys[a]==py[0] && keys[a+1]=='h') digraph=true;
+                            else if(!(size==1 && keys[a]==py[0])) ok=false;
+                            ++abbrevN;
+                        } else if(b-a!=int(strlen(py)) || memcmp(keys+a, py, size_t(b-a))) ok=false;
+                    }
+                    if(ok && abbrevN) offer(start, rows[i].id, abbrevN, digraph);
                 }
                 continue;
             }
-            if(cur.chars>=8) continue;
-            auto push=[&](int next,int abbrev) {
-                if(sp>=32) return;
+            if(cur.chars>=6) continue;
+            auto push=[&](int next, unsigned char abbrev) {
+                if(sp>=48 || next>length) return;
                 Step nxt=cur;
-                nxt.pos=next;
-                nxt.ini[nxt.chars]=keys[cur.pos];
+                nxt.sig[nxt.chars]=keys[cur.pos];
+                nxt.cut[nxt.chars]=cur.pos;
+                nxt.edge[nxt.chars]=abbrev;
                 nxt.chars++;
+                nxt.cut[nxt.chars]=next;
                 nxt.abbrev+=abbrev;
+                nxt.pos=next;
                 stack[sp++]=nxt;
             };
             if(graph.hasAbbrev(cur.pos, cur.pos+1)) push(cur.pos+1, 1);
@@ -726,25 +759,16 @@ void Decoder::mix(Frame& frame) {
             for(int len=1; len<=6 && cur.pos+len<=length; ++len)
                 if(graph.has(cur.pos, cur.pos+len)) push(cur.pos+len, 0);
         }
-        for(int chars=1; chars<=8; ++chars) {
-        rows=words.mixed(keys[start], chars, count);
-        for(unsigned i=0;i<count;++i) {
-            const MixedEntry& row=rows[i];
-            if(row.chars>span) continue;
-            bool hit=false;
-            for(int p=0;p<pcount;p++) {
-                if(plen[p]!=row.chars) continue;
-                if(memcmp(patterns[p], row.initials, size_t(row.chars))==0) {
-                    hit=true; break;
-                }
-            }
-            if(!hit) continue;
-            Word word=words.entry(row.id);
-            int used=0; bool digraph=false;
-            if(!matchMixed(start, length, word, used, digraph)) continue;
-            offer(start, row.id, used, digraph);
-        }
-        }
+    }
+    // Single-character fallback runs after word signatures so it cannot flood the beam.
+    for(int start=from; start<length; ++start) {
+        if(!reachable(start) || keys[start]<'a' || keys[start]>'z') continue;
+        int span=length-start;
+        if(!((span==1 && initial(keys[start]) && !graph.has(start,length)) ||
+             (span==2 && graph.hasAbbrev(start,length) && !graph.has(start,length)))) continue;
+        unsigned n=0;
+        const uint32_t* ids = span==2 ? words.topDigraph(keys[start], n) : words.topChars(keys[start], n);
+        for(unsigned i=0;i<n;i++) offer(start, ids[i], 1, span==2);
     }
 }
 

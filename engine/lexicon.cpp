@@ -3,6 +3,7 @@
 #include "keypad.h"
 #include <fcntl.h>
 #include <stdlib.h>
+#include <algorithm>
 #include <new>
 #include <string.h>
 #include <sys/mman.h>
@@ -32,7 +33,6 @@ struct Image {
     bool ordered[2]={true,true};
     uint32_t offsets[26*26+1];
     InitialMatch* phrases;
-    uint32_t mixedOff[26][9];
     uint32_t mixedTotal=0;
     MixedEntry* mixedRows;
     uint32_t charTop[26][64];
@@ -62,29 +62,16 @@ struct Image {
         }
     }
     void indexMixed() {
-        memset(mixedOff,0,sizeof(mixedOff));
         memset(charTopN,0,sizeof(charTopN));
         memset(digraphTopN,0,sizeof(digraphTopN));
         unsigned total=0;
         for(unsigned i=0;i<count;++i) {
             const Record& r=records[i];
-            if(r.count<1 || r.count>8) continue;
-            const char* py=pool+r.reading;
-            if(py[0]<'a' || py[0]>'z') continue;
-            ++mixedOff[py[0]-'a'][r.count];
-            ++total;
-        }
-        unsigned cursor=0;
-        for(int letter=0;letter<26;letter++) for(int chars=1;chars<=8;chars++) {
-            unsigned n=mixedOff[letter][chars];
-            mixedOff[letter][chars]=cursor;
-            cursor+=n;
+            if(r.count>=2 && r.count<=6) ++total;
         }
         mixedTotal=total;
         mixedRows=total ? static_cast<MixedEntry*>(malloc(sizeof(MixedEntry)*total)) : nullptr;
         if(total && !mixedRows) return;
-        uint32_t next[26][9];
-        memcpy(next,mixedOff,sizeof(next));
         struct Rank { uint32_t id; int weight; };
         Rank chars[26][64]{};
         Rank graphs[3][64]{};
@@ -95,20 +82,22 @@ struct Image {
             while(at && slot[at-1].weight<weight) { slot[at]=slot[at-1]; --at; }
             slot[at]={id,weight};
         };
+        unsigned next=0;
         for(unsigned i=0;i<count;++i) {
             const Record& r=records[i];
-            if(r.count<1 || r.count>8) continue;
             const char* py=pool+r.reading;
             if(py[0]<'a' || py[0]>'z') continue;
-            MixedEntry& row=mixedRows[next[py[0]-'a'][r.count]++];
-            row.id=i;
-            row.chars=r.count;
-            memset(row.initials,0,sizeof(row.initials));
-            const char* p=py;
-            for(int s=0;s<r.count && *p;++s) {
-                row.initials[s]=*p;
-                while(*p && *p!=39) ++p;
-                if(*p==39) ++p;
+            if(r.count>=2 && r.count<=6 && mixedRows) {
+                MixedEntry& row=mixedRows[next++];
+                row.id=i;
+                row.chars=r.count;
+                memset(row.signature,0,sizeof(row.signature));
+                const char* p=py;
+                for(int s=0;s<r.count && *p;++s) {
+                    row.signature[s]=*p;
+                    while(*p && *p!=39) ++p;
+                    if(*p==39) ++p;
+                }
             }
             if(r.count==1) {
                 consider(chars[py[0]-'a'], charTopN[py[0]-'a'], i, r.weight);
@@ -117,6 +106,14 @@ struct Image {
                     consider(graphs[g], digraphTopN[g], i, r.weight);
                 }
             }
+        }
+        mixedTotal=next;
+        if(mixedRows && mixedTotal>1) {
+            std::sort(mixedRows, mixedRows+mixedTotal, [&](const MixedEntry& a, const MixedEntry& b) {
+                int cmp=strcmp(a.signature, b.signature);
+                if(cmp) return cmp<0;
+                return records[a.id].weight>records[b.id].weight;
+            });
         }
         for(int i=0;i<26;i++) for(int j=0;j<charTopN[i];j++) charTop[i][j]=chars[i][j].id;
         for(int i=0;i<3;i++) for(int j=0;j<digraphTopN[i];j++) digraphTop[i][j]=graphs[i][j].id;
@@ -443,16 +440,21 @@ const InitialMatch* Dictionary::initials(char a,char b,unsigned& count) const {
     count=img->offsets[index+1]-img->offsets[index];
     return img->phrases+img->offsets[index];
 }
-const MixedEntry* Dictionary::mixed(char first,int chars,unsigned& count) const {
+const MixedEntry* Dictionary::signature(const char* key,unsigned& count) const {
     count=0;
     Image* img=data.load(std::memory_order_acquire);
-    if(!img || !img->mixedRows || first<'a' || first>'z' || chars<1 || chars>8) return nullptr;
-    int i=first-'a';
-    unsigned begin=img->mixedOff[i][chars];
-    unsigned end=chars<8 ? img->mixedOff[i][chars+1] : (i<25 ? img->mixedOff[i+1][1] : img->mixedTotal);
-    if(end<begin) end=begin;
-    count=end-begin;
-    return img->mixedRows+begin;
+    if(!img || !img->mixedRows || !key || !*key) return nullptr;
+    unsigned lo=0, hi=img->mixedTotal;
+    while(lo<hi) {
+        unsigned mid=(lo+hi)/2;
+        if(strcmp(img->mixedRows[mid].signature, key)<0) lo=mid+1;
+        else hi=mid;
+    }
+    if(lo>=img->mixedTotal || strcmp(img->mixedRows[lo].signature, key)) return nullptr;
+    unsigned end=lo+1;
+    while(end<img->mixedTotal && !strcmp(img->mixedRows[end].signature, key)) ++end;
+    count=end-lo;
+    return img->mixedRows+lo;
 }
 const uint32_t* Dictionary::topChars(char initial,unsigned& count) const {
     count=0;

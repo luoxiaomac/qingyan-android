@@ -45,7 +45,7 @@ public:
     int segments(Results& output,int offset,const char* sound=nullptr) const;
     const char* code() const { return keys; }
 private:
-    static constexpr int normalBeam=20, beam=36, histories=8, repairSlot=beam+histories, mixedBeam=24;
+    static constexpr int normalBeam=20, beam=36, histories=8, repairSlot=beam+histories, mixedBeam=32;
     static_assert(repairSlot<=64,"rank masks use one bit per source");
     struct Path { int score; unsigned word; int prev,rank; History context=0; uint64_t fingerprint=0; unsigned char mixed=0, predMixed=0; };
     struct Frame {

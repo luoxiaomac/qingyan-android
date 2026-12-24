@@ -121,7 +121,34 @@ int main(int argc, char** argv) {
                 ++count;
             }
             if (count >= 2 && map[0] == 0) {
-                int winner = net->rerank(nullptr, 0, tokens, scores, count, firstLen, 0.70f);
+                float weight = 0.70f;
+                // Mirror the app guard: exact full-pinyin or pure-initial hits
+                // need a larger fused margin before the reranker may replace them.
+                std::string spelling = r.items[0].spelling;
+                std::string flat;
+                for (char ch : spelling) if (ch != '\'') flat.push_back(ch);
+                bool full = flat == c.keys;
+                bool initials = false;
+                if (!full) {
+                    int parts = 1;
+                    for (char ch : spelling) if (ch == '\'') ++parts;
+                    if (parts >= 2 && parts == int(c.keys.size())) {
+                        initials = true;
+                        int at = 0;
+                        for (size_t i = 0; i < spelling.size() && initials; ++i) {
+                            if (i == 0 || spelling[i - 1] == '\'') {
+                                if (at >= int(c.keys.size()) || spelling[i] != c.keys[size_t(at)]) initials = false;
+                                ++at;
+                            }
+                        }
+                    }
+                }
+                if (initials) {
+                    weight = 1.25f;
+                    scores[0] += 48;
+                }
+                (void)full;
+                int winner = net->rerank(nullptr, 0, tokens, scores, count, firstLen, weight);
                 if (winner > 0 && winner < count) {
                     Candidate best = r.items[map[winner]];
                     for (int i = map[winner]; i > 0; --i) r.items[i] = r.items[i - 1];

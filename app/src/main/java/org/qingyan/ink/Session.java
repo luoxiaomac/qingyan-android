@@ -170,7 +170,9 @@ final class Session implements AutoCloseable {
         try {
             if(handle==0) return null;
             int[] values=new int[16];
+            long began=System.nanoTime();
             String[] items=decode(handle,r.digits,r.raw,r.pinned,true,r.history,values);
+            android.util.Log.i("QingyanDecode", "us=" + ((System.nanoTime()-began)/1000) + " keys=" + r.raw.length());
             r.scores=items==null ? null : java.util.Arrays.copyOf(values,items.length/2);
             return items;
         } finally { lock.readLock().unlock(); }
@@ -181,7 +183,9 @@ final class Session implements AutoCloseable {
         lock.readLock().lock();
         try {
             int[] values=new int[16];
+            long began=System.nanoTime();
             String[] items = handle==0 ? null : decode(handle, digits, raw, pinned,false,0,values);
+            android.util.Log.i("QingyanDecode", "us=" + ((System.nanoTime()-began)/1000) + " keys=" + raw.length());
             latestScores=items==null ? new int[0] : java.util.Arrays.copyOf(values,items.length/2);
             return items == null ? new String[0] : items;
         } finally { lock.readLock().unlock(); }
