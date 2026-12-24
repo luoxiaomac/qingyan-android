@@ -29,6 +29,10 @@ def words(folder=lexicon.ROOT/'data'):
             raise ValueError(f"Invalid keypad preference: {key}")
     bias.update(keypad)
     rows=[(w,p,score,bias.get((w,p),0)) for w,p,score,_ in pack.normalize(records)]
+    for word, py, *_ in rows:
+        for part in py.split("'"):
+            if not pack.legal_syllable(part):
+                raise ValueError(f"Illegal syllable {part} in {word}/{py}")
     return sorted(rows,key=lambda r:(-r[2],-records.get(r[:2],0),r[0],r[1]))
 
 def triples(rows, path):

@@ -29,4 +29,15 @@ inline int extension(const Word& w, int remaining) {
 inline int repair(const Word& w) {
     return w.weight - 165;
 }
+// Mixed and shorthand paths stay below a complete full-pinyin parse.
+// Tuned only on the frozen Dev set; Blind must not feed these constants.
+constexpr int abbrevWord = 18;
+constexpr int abbrevChar = 32;
+constexpr int abbrevDigraph = 12;
+inline int abbrev(const Word& w, int abbrevSyllables, bool single, bool digraph) {
+    int penalty = single ? abbrevChar : abbrevWord;
+    if (digraph) penalty = abbrevDigraph;
+    if (abbrevSyllables > 1) penalty += (abbrevSyllables - 1) * 6;
+    return exact(w, Layout::Letters) - penalty;
+}
 }

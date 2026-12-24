@@ -45,9 +45,9 @@ public:
     int segments(Results& output,int offset,const char* sound=nullptr) const;
     const char* code() const { return keys; }
 private:
-    static constexpr int normalBeam=20, beam=36, histories=8, repairSlot=beam+histories;
+    static constexpr int normalBeam=20, beam=36, histories=8, repairSlot=beam+histories, mixedBeam=24;
     static_assert(repairSlot<=64,"rank masks use one bit per source");
-    struct Path { int score; unsigned word; int prev,rank; History context=0; uint64_t fingerprint=0; };
+    struct Path { int score; unsigned word; int prev,rank; History context=0; uint64_t fingerprint=0; unsigned char mixed=0, predMixed=0; };
     struct Frame {
         unsigned suffix[48];
         unsigned node(int span) const { return span>0 && span<=48 ? suffix[span-1] : 0; }
@@ -58,7 +58,10 @@ private:
         mutable int lowest=-1;
         int floor() const;
         bool carried;
+        int mixedCount=0;
+        Path mixed[mixedBeam];
         void insert(Path p);
+        void insertMixed(Path p);
         void retain(History state,Path p);
     };
     struct Sources {
@@ -83,5 +86,7 @@ private:
     void repairs(Frame& out) const;
     void abbreviate(Frame& out) const;
     void extend(Frame& dst,int start,unsigned id,const Word& word,const Sources& src);
+    void mix(Frame& frame);
+    bool matchMixed(int start,int end,const Word& word,int& abbrevSyllables,bool& digraph) const;
 };
 }

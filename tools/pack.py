@@ -32,9 +32,18 @@ def load(path):
     if not records: raise ValueError("No entries")
     return records
 
+def legal_syllable(py):
+    # Full-pinyin edges must contain a vowel. Bare initials such as n/m/ng
+    # are shorthand, not syllables, and must not create a complete parse.
+    return any(ch in "aeiouv" for ch in py)
+
 def normalize(records):
     # Approximate negative log probability, independent of evaluation samples.
     # Missing single readings remain selectable, without promoting inferred words.
+    for word, py in records:
+        for part in py.split("'"):
+            if not legal_syllable(part):
+                raise ValueError(f"Illegal syllable {part} in {word}/{py}")
     singles={(c,s) for w,py in records for c,s in zip(w,py.split("'"))}
     total=sum(max(n,1) for n in records.values())
     def weight(n):

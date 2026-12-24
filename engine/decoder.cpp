@@ -45,7 +45,27 @@ void Decoder::clear(Layout l) {
     frames[0].count = 1;
     frames[0].active=0;
     frames[0].carried=false;
+    frames[0].mixedCount=0;
     frames[0].paths[0] = {0, 0, 0, 0};
+}
+
+void Decoder::Frame::insertMixed(Path p) {
+    int i = mixedCount;
+    if (i == mixedBeam && mixed[i - 1].score >= p.score) return;
+    if (p.fingerprint) for (int j = 0; j < mixedCount; ++j) {
+        if (mixed[j].fingerprint != p.fingerprint) continue;
+        if (mixed[j].score >= p.score) return;
+        i = j;
+        --mixedCount;
+        break;
+    }
+    if (i == mixedBeam) --i;
+    while (i && mixed[i - 1].score < p.score) {
+        mixed[i] = mixed[i - 1];
+        --i;
+    }
+    mixed[i] = p;
+    if (mixedCount < mixedBeam) ++mixedCount;
 }
 
 void Decoder::Frame::insert(Path p) {
@@ -222,12 +242,13 @@ bool Decoder::push(char key) {
     frame.limit=layout==Layout::Digits && primary && primary->keypad ? beam : normalBeam;
     frame.count = frame.active = 0;
     frame.carried=false;
+    frame.mixedCount=0;
     // Each start position needs just one trie transition. An old dead suffix stays dead.
     for (int start = length>48?length-48:0; start < length; ++start) {
         unsigned prior = start == length - 1 ? 0 : frames[length - 1].node(length-1-start);
         unsigned node = (!prior && start < length - 1) ? 0 : index.step(prior, key);
         frame.suffix[length-start-1] = node;
-        if (!node || (!frames[start].count && !frames[start].carried)) continue;
+        if (!node || (!frames[start].count && !frames[start].carried && !frames[start].mixedCount)) continue;
         const auto& n = index.nodes[node];
         if(!n.exact) continue;
         const Frame& prefix=frames[start];
@@ -252,7 +273,12 @@ bool Decoder::push(char key) {
             unsigned id = index.ids[n.ids + j];
             const auto& word = words.entry(id);
             if (!matches(start, word)) continue;
-            if(word.count==1) graph.connect(start,length);
+            if(word.count==1) {
+                const char* py=words.syllable(word.syllables[0]);
+                bool vowel=false;
+                for(const char* p=py;*p;++p) if(strchr("aeiouv",*p)) vowel=true;
+                if(vowel) graph.connect(start,length);
+            }
             // Never lose a syllable edge needed by the reading rail.
             if(sorted && j>=unsigned(frame.limit) && (length-start>6 || graph.has(start,length))) {
                 int threshold=!model && layout==Layout::Letters && frame.count==frame.limit
@@ -261,7 +287,30 @@ bool Decoder::push(char key) {
             }
             extend(frame,start,id,word,src);
         }
+        if(layout==Layout::Letters && frames[start].mixedCount && n.exact) {
+            int mixedN=frames[start].mixedCount<4?frames[start].mixedCount:4;
+            unsigned limit=n.exact<6?n.exact:6;
+            for(int m=0;m<mixedN;m++) {
+                const Path& prefix=frames[start].mixed[m];
+                for(unsigned j=0;j<limit;++j) {
+                    unsigned id=index.ids[n.ids+j];
+                    const Word& word=words.entry(id);
+                    if(!matches(start,word)) continue;
+                    Path p{prefix.score+ranking::exact(word,layout), id, start, m};
+                    p.mixed=1;
+                    p.predMixed=1;
+                    uint64_t suffix=0, scale=1;
+                    for(int b=0;b<word.count*3;b++) {
+                        suffix=suffix*257+static_cast<unsigned char>(word.text[b]);
+                        scale*=257;
+                    }
+                    p.fingerprint=prefix.fingerprint*scale+suffix;
+                    frame.insertMixed(p);
+                }
+            }
+        }
     }
+    if(layout==Layout::Letters && !locked && !strchr(keys,'\'')) mix(frame);
     if(layout==Layout::Letters && !frame.count && length>=2 && !frame.node(length)) {
         Frame repaired;
         repaired.count=0;
@@ -408,7 +457,8 @@ void Decoder::emit(Path path, Results& out) const {
     while (true) {
         sequence[size++] = path.word;
         if (!path.prev) break;
-        path = frames[path.prev].paths[path.rank];
+        const Frame& prior = frames[path.prev];
+        path = path.predMixed && path.rank < prior.mixedCount ? prior.mixed[path.rank] : prior.paths[path.rank];
     }
     auto& item = out.items[out.count];
     size_t t = 0, p = 0;
@@ -514,11 +564,15 @@ void Decoder::suggest(Results& out) const {
         }
     }
 
-    if(fallbackAt==length) {
-        for(int i=0;i<fallbackCount;i++) ranked.insert(fallback[i]);
-    } else {
-        abbreviate(ranked);
-        repairs(ranked);
+    // Recompute shorthand on every suggest so pop/replay cannot reuse a stale fallback.
+    abbreviate(ranked);
+    repairs(ranked);
+    const bool covered = layout==Layout::Letters && graph.fullCover(length) && frame.count;
+    int lead = ranked.count ? ranked.paths[0].score : -2147483647;
+    for (int i = 0; i < frame.mixedCount; ++i) {
+        Path p = frame.mixed[i];
+        if (covered && p.score >= lead) p.score = lead - 1;
+        ranked.insert(p);
     }
     if(!frame.count && frame.carried) {
         const Path& extra=frame.paths[repairSlot];
@@ -530,6 +584,168 @@ void Decoder::suggest(Results& out) const {
         if(!seen) ranked.insert(extra);
     }
     for (int i = 0; i < ranked.count; ++i) emit(ranked.paths[i], out);
+}
+
+bool Decoder::matchMixed(int start,int end,const Word& word,int& abbrevSyllables,bool& digraph) const {
+    abbrevSyllables=0;
+    digraph=false;
+    if(end<=start || end-start>24 || word.count<1 || word.count>8) return false;
+    uint32_t positions=1;
+    for(int k=0;k<word.count && positions;k++) {
+        uint32_t next=0;
+        const char* py=words.syllable(word.syllables[k]);
+        int size=int(strlen(py));
+        uint32_t cur=positions;
+        while(cur) {
+            int at=__builtin_ctz(positions ? cur : 0);
+            cur&=cur-1;
+            int abs=start+at;
+            if(abs>=end || keys[abs]!=py[0]) continue;
+            bool full = size>1 && abs+size<=end && !memcmp(keys+abs,py,size_t(size));
+            if(full) next|=1u<<(at+size);
+            else {
+                next|=1u<<(at+1);
+                if(size>2 && py[1]=='h' && abs+1<end && keys[abs+1]=='h' &&
+                   (py[0]=='z'||py[0]=='c'||py[0]=='s')) {
+                    next|=1u<<(at+2);
+                    digraph=true;
+                }
+            }
+        }
+        positions=next;
+    }
+    if(!(positions & (1u<<(end-start)))) return false;
+    // Count abbreviated syllables on one successful alignment.
+    int at=start;
+    for(int k=0;k<word.count;k++) {
+        const char* py=words.syllable(word.syllables[k]);
+        int size=int(strlen(py));
+        if(at+size<=end && !memcmp(keys+at,py,size_t(size))) at+=size;
+        else if(size>2 && py[1]=='h' && at+1<end && keys[at]==py[0] && keys[at+1]=='h') {
+            at+=2; ++abbrevSyllables; digraph=true;
+        } else if(at<end && keys[at]==py[0]) { at+=1; ++abbrevSyllables; }
+        else return false;
+    }
+    return at==end && abbrevSyllables>0;
+}
+
+void Decoder::mix(Frame& frame) {
+    auto initial=[](char c) {
+        return c=='b'||c=='p'||c=='m'||c=='f'||c=='d'||c=='t'||c=='n'||c=='l'||c=='g'||c=='k'||
+               c=='h'||c=='j'||c=='q'||c=='x'||c=='r'||c=='z'||c=='c'||c=='s'||c=='y'||c=='w';
+    };
+    if(length>=1 && initial(keys[length-1])) graph.connectAbbrev(length-1,length);
+    if(length>=2 && keys[length-1]=='h' && (keys[length-2]=='z'||keys[length-2]=='c'||keys[length-2]=='s'))
+        graph.connectAbbrev(length-2,length);
+
+    auto reachable=[&](int start) {
+        return start==0 || frames[start].count || frames[start].mixedCount || frames[start].carried;
+    };
+    auto offer=[&](int start,unsigned id,int abbrevSyllables,bool digraph) {
+        if(!reachable(start)) return;
+        Word word=words.entry(id);
+        if(!matches(start,word)) return;
+        const Frame& prefix=frames[start];
+        bool single=word.count==1;
+        int gain=ranking::abbrev(word,abbrevSyllables,single,digraph && single);
+        uint64_t suffix=0, scale=1;
+        for(int j=0;j<word.count*3;j++) {
+            suffix=suffix*257+static_cast<unsigned char>(word.text[j]);
+            scale*=257;
+        }
+        auto emitPrefix=[&](int base,int rank,unsigned char predMixed,uint64_t fingerprint) {
+            Path p{base+gain, id, start, rank};
+            p.mixed=1;
+            p.predMixed=predMixed;
+            p.fingerprint=fingerprint*scale+suffix;
+            frame.insertMixed(p);
+        };
+        if(!start) { emitPrefix(0,0,0,0); return; }
+        int exactN=prefix.count<4?prefix.count:4;
+        for(int i=0;i<exactN;i++) emitPrefix(prefix.paths[i].score, i, 0, prefix.paths[i].fingerprint);
+        int mixedN=prefix.mixedCount<6?prefix.mixedCount:6;
+        for(int i=0;i<mixedN;i++) emitPrefix(prefix.mixed[i].score, i, 1, prefix.mixed[i].fingerprint);
+        if(!exactN && !mixedN && prefix.carried)
+            emitPrefix(prefix.paths[repairSlot].score, repairSlot, 0, 0);
+    };
+
+    int from=length>24?length-24:0;
+    for(int start=from; start<length; ++start) {
+        if(!reachable(start) || keys[start]<'a' || keys[start]>'z') continue;
+        bool spanCover=true;
+        {
+            bool ok[25]{};
+            ok[0]=true;
+            int spanLen=length-start;
+            for(int i=0;i<spanLen;i++) if(ok[i])
+                for(int len=1;len<=6 && i+len<=spanLen;len++)
+                    if(graph.has(start+i, start+i+len)) ok[i+len]=true;
+            spanCover=ok[spanLen];
+        }
+        if(spanCover) continue;
+        int span=length-start;
+        // Single-onset fallback for a trailing character that is not a full syllable.
+        if((span==1 && initial(keys[start]) && !graph.has(start,length)) ||
+           (span==2 && graph.hasAbbrev(start,length) && !graph.has(start,length))) {
+            unsigned n=0;
+            const uint32_t* ids = span==2 ? words.topDigraph(keys[start], n) : words.topChars(keys[start], n);
+            for(unsigned i=0;i<n;i++) offer(start, ids[i], 1, span==2);
+        }
+        unsigned count=0;
+        const MixedEntry* rows=nullptr;
+        // Enumerate mixed onset patterns for this span, then scan the onset bucket.
+        char patterns[24][8];
+        int plen[24], pabb[24], pcount=0;
+        struct Step { int pos, chars, abbrev; char ini[8]; };
+        Step stack[32];
+        int sp=0;
+        stack[sp++]={start,0,0,{}};
+        while(sp && pcount<24) {
+            Step cur=stack[--sp];
+            if(cur.pos==length) {
+                if(cur.abbrev && cur.chars) {
+                    memcpy(patterns[pcount], cur.ini, 8);
+                    plen[pcount]=cur.chars;
+                    pabb[pcount]=cur.abbrev;
+                    ++pcount;
+                }
+                continue;
+            }
+            if(cur.chars>=8) continue;
+            auto push=[&](int next,int abbrev) {
+                if(sp>=32) return;
+                Step nxt=cur;
+                nxt.pos=next;
+                nxt.ini[nxt.chars]=keys[cur.pos];
+                nxt.chars++;
+                nxt.abbrev+=abbrev;
+                stack[sp++]=nxt;
+            };
+            if(graph.hasAbbrev(cur.pos, cur.pos+1)) push(cur.pos+1, 1);
+            if(cur.pos+2<=length && graph.hasAbbrev(cur.pos, cur.pos+2)) push(cur.pos+2, 1);
+            for(int len=1; len<=6 && cur.pos+len<=length; ++len)
+                if(graph.has(cur.pos, cur.pos+len)) push(cur.pos+len, 0);
+        }
+        for(int chars=1; chars<=8; ++chars) {
+        rows=words.mixed(keys[start], chars, count);
+        for(unsigned i=0;i<count;++i) {
+            const MixedEntry& row=rows[i];
+            if(row.chars>span) continue;
+            bool hit=false;
+            for(int p=0;p<pcount;p++) {
+                if(plen[p]!=row.chars) continue;
+                if(memcmp(patterns[p], row.initials, size_t(row.chars))==0) {
+                    hit=true; break;
+                }
+            }
+            if(!hit) continue;
+            Word word=words.entry(row.id);
+            int used=0; bool digraph=false;
+            if(!matchMixed(start, length, word, used, digraph)) continue;
+            offer(start, row.id, used, digraph);
+        }
+        }
+    }
 }
 
 // Resolve exact phonetic input first. A pinned reading or manual cut

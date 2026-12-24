@@ -33,6 +33,12 @@ struct InitialMatch {
     uint8_t minimum,full;
     char second;
 };
+// Open-time mixed index. initials[] stores one onset letter per syllable.
+struct MixedEntry {
+    uint32_t id;
+    uint8_t chars;
+    char initials[8];
+};
 struct Image;
 class KeypadShortcuts;
 class Dictionary {
@@ -55,6 +61,9 @@ public:
     const KeypadShortcuts& shortcuts() const;
     // Secondary index for full-keyboard initial/full syllable mixtures.
     const InitialMatch* initials(char first,char second,unsigned& count) const;
+    const MixedEntry* mixed(char first,int chars,unsigned& count) const;
+    const uint32_t* topChars(char initial,unsigned& count) const;
+    const uint32_t* topDigraph(char first,unsigned& count) const;
     const char* syllable(uint16_t id) const;
 };
 inline bool mapDictionary(int fd,int64_t first,int64_t size) { return builtin().map(fd,first,size); }
