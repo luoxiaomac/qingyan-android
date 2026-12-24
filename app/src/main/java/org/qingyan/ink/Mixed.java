@@ -11,6 +11,7 @@ final class Mixed {
         final HashMap<String, String> digits = new HashMap<>();
         final HashMap<String, String> terms = new HashMap<>();
         final java.util.HashSet<String> ambiguous = new java.util.HashSet<>();
+        final java.util.HashSet<String> ordinary = new java.util.HashSet<>();
     }
 
     private static volatile Book active = new Book();
@@ -34,7 +35,84 @@ final class Mixed {
         active = book;
     }
 
+    static void loadOrdinary(java.io.InputStream source) throws java.io.IOException {
+        Book book = active;
+        English.rows(source, 2, row -> book.ordinary.add(row[0].toLowerCase(java.util.Locale.ROOT)));
+    }
+
     static boolean exactTerm(String raw) { return active.terms.containsKey(raw); }
+
+    static String display(String raw) {
+        if(raw==null) return null;
+        return active.terms.get(raw.toLowerCase(java.util.Locale.ROOT));
+    }
+
+    static String nearest(String raw) {
+        if(raw==null) return null;
+        String key=raw.toLowerCase(java.util.Locale.ROOT);
+        if(key.length()<3 || active.terms.containsKey(key) || active.ordinary.contains(key)) return display(key);
+        String prefix=null;
+        int count=0;
+        if(key.length()>=4 && !"deep read type good like time book cool just have this that with from".contains(key)) {
+            for(String cand:active.terms.keySet()) {
+                if(cand.startsWith(key) && cand.length()>key.length()) { prefix=cand; count++; }
+            }
+        }
+        if(count==1) return active.terms.get(prefix);
+        String stem=null; int stems=0;
+        if(key.length()>=6) {
+            for(String cand:active.terms.keySet()) {
+                if(cand.length()>=4 && key.startsWith(cand) && key.length()-cand.length()<=2) {
+                    if(stem==null || cand.length()>stem.length()) { stem=cand; stems=1; }
+                    else if(cand.length()==stem.length()) stems++;
+                }
+            }
+        }
+        if(stems==1) return active.terms.get(stem);
+        String best=null;
+        int hits=0;
+        for(String cand:active.terms.keySet()) {
+            if(edit(key,cand)!=1) continue;
+            best=cand; hits++;
+        }
+        if(hits>1) {
+            String only=null; int same=0;
+            for(String cand:active.terms.keySet()) {
+                if(edit(key,cand)==1 && cand.charAt(0)==key.charAt(0)) { only=cand; same++; }
+            }
+            if(same!=1) return null;
+            if(key.length()==3 && only.length()==3 && !letterNameConfusion(key,only)) return null;
+            return active.terms.get(only);
+        }
+        if(hits==1 && best!=null) {
+            if(key.length()==3 && best.length()==3 && !letterNameConfusion(key,best)) return null;
+            return active.terms.get(best);
+        }
+        return null;
+    }
+    private static boolean letterNameConfusion(String a,String b) {
+        int diff=0; char x=0,y=0;
+        for(int i=0;i<3;i++) if(a.charAt(i)!=b.charAt(i)) { diff++; x=a.charAt(i); y=b.charAt(i); }
+        if(diff!=1) return false;
+        String pair=x<y?""+x+y:""+y+x;
+        return "pt bp dt td fv".contains(pair);
+    }
+
+    private static int edit(String a,String b) {
+        if(Math.abs(a.length()-b.length())>2) return 9;
+        int[] row=new int[b.length()+1];
+        for(int j=0;j<=b.length();j++) row[j]=j;
+        for(int i=1;i<=a.length();i++) {
+            int[] next=new int[b.length()+1];
+            next[0]=i;
+            for(int j=1;j<=b.length();j++) {
+                int cost=a.charAt(i-1)==b.charAt(j-1)?0:1;
+                next[j]=Math.min(Math.min(row[j]+1,next[j-1]+1),row[j-1]+cost);
+            }
+            row=next;
+        }
+        return row[b.length()];
+    }
 
     static String[] addNine(String digits,String[] pairs) {
         String term=active.digits.get(digits);

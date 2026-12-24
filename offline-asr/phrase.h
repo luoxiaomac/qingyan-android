@@ -52,6 +52,12 @@ inline void resolve(const float* x,int frames,const std::vector<int>& pos,
             int token=options[z];
             if(reserved(token) || sounds[id]!=sounds[token])continue;
             float gain=evidence(ids,i,token,3);
+            // Two-character dictionary words such as 纪要 never form a 3-character
+            // hit, so keep a conservative fallback when the original pair is unknown.
+            if(gain<=0) {
+                float pair=evidence(ids,i,token,2);
+                if(pair>0) gain=pair;
+            }
             if(gain<=0)continue;
             int l=std::max(0,i-1),r=std::min(n,i+2);
             int from=l?(pos[l-1]+pos[l])/2+1:std::max(0,pos[l]-2);

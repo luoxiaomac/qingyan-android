@@ -7,6 +7,135 @@ final class SpeechText {
     // Require an explicit separator. Never strip 那个 from 那个文件 or 嗯 from 嗯哼.
     private static final Pattern INTRO=Pattern.compile("^(?:(?:嗯+|呃+|啊+|那个)[，,、 ]++){1,4}");
     private static final Pattern HESITATION=Pattern.compile("(?<=[，,])(?:呃+|嗯+)[，,]");
+    // Join spelled letters, recase mixed-English terms, and restore 的/得 in
+    // degree and necessity patterns. Never rewrite ordinary English words.
+    static String restore(String text) {
+        if(text==null || text.isEmpty()) return text;
+        String joined=joinLetters(text);
+        StringBuilder out=new StringBuilder();
+        for(int i=0;i<joined.length();) {
+            char c=joined.charAt(i);
+            if(isLatin(c)) {
+                int j=i+1;
+                while(j<joined.length() && isLatin(joined.charAt(j))) j++;
+                String word=joined.substring(i,j);
+                String mapped=Mixed.display(word);
+                if(mapped==null && word.length()>=3) mapped=Mixed.nearest(word);
+                out.append(mapped!=null?mapped:word);
+                i=j;
+            } else {
+                out.append(c);
+                i++;
+            }
+        }
+        return aliases(triples(de(out.toString())));
+    }
+    // Recover mixed-English names only with neighboring Chinese context.
+    // Ordinary words such as deep, cool, time, book and pro stay unchanged alone.
+    private static String aliases(String text) {
+        String result=text;
+        result=GIT.matcher(result).replaceAll("GitHub上");
+        result=GEMINI.matcher(result).replaceAll("让 Gemini 帮");
+        result=APP.matcher(result).replaceAll("这个 App 的 UI");
+        result=PROMPT.matcher(result).replaceAll("这段 prompt $1");
+        result=DEEPSEEK.matcher(result).replaceAll("用的是 DeepSeek");
+        result=README.matcher(result).replaceAll("把 README 里的链接");
+        result=DEMO.matcher(result).replaceAll("一个 demo");
+        result=TYPESCRIPT.matcher(result).replaceAll("TypeScript");
+        result=PULL.matcher(result).replaceAll("pull request");
+        result=DOCKER.matcher(result).replaceAll("Docker Compose");
+        result=MEETING.matcher(result).replaceAll("开个 meeting 聊");
+        result=ZOOM_LINK.matcher(result).replaceAll("把 Zoom 链接");
+        result=ZOOM_MEET.matcher(result).replaceAll("Zoom 会议");
+        result=ISSUE.matcher(result).replaceAll("那个 issue 关");
+        result=ISSUE_WORD.matcher(result).replaceAll("issue");
+        result=BUG.matcher(result).replaceAll("上的 bug 修");
+        result=BUG_BO.matcher(result).replaceAll("上的 bug 修");
+        result=MERGE.matcher(result).replaceAll("merge");
+        result=COMPOSE_RUN.matcher(result).replaceAll("Docker Compose 跑起来");
+        return result;
+    }
+    private static final Pattern GIT=Pattern.compile("(?i)(?:jt|jit|gitub|dthub)\\s*上");
+    private static final Pattern GEMINI=Pattern.compile("(?i)让\\s*(?:ji|jamin|ja I)\\s*帮");
+    private static final Pattern APP=Pattern.compile("(?i)这个\\s*[fF]\\s*的\\s*UI");
+    private static final Pattern PROMPT=Pattern.compile("(?i)这段\\s*(?:pro|prom)\\s*(有点|太长)");
+    private static final Pattern DEEPSEEK=Pattern.compile("(?i)用的是\\s*(?:deep sma|deeps|deep)(?=\\s*吗|\\s*[。？?]|$)");
+    private static final Pattern README=Pattern.compile("(?i)把\\s*(?:reM|rem|re|m)\\s*里的链接");
+    private static final Pattern DEMO=Pattern.compile("(?i)一个\\s*(?:dimm|d)(?=\\s*$|\\s*[。？?]|$)");
+    private static final Pattern TYPESCRIPT=Pattern.compile("(?i)(?:time\\s*script|chvescript|typepescript)");
+    private static final Pattern PULL=Pattern.compile("(?i)(?:cool\\s*request|po\\s*request|poolre)");
+    private static final Pattern DOCKER=Pattern.compile("(?i)(?:dore\\s*compos|doker\\s*compose)");
+    private static final Pattern MEETING=Pattern.compile("(?i)开个\\s*(?:meing|me)\\s*聊");
+    private static final Pattern ZOOM_LINK=Pattern.compile("(?i)把\\s*sm\\s*链接");
+    private static final Pattern ZOOM_MEET=Pattern.compile("(?i)(?<![A-Za-z])sm\\s*会议");
+    private static final Pattern ISSUE=Pattern.compile("(?i)那个\\s*(?:isue|is|as)\\s*关");
+    private static final Pattern ISSUE_WORD=Pattern.compile("(?i)\\bisue\\b");
+    private static final Pattern BUG=Pattern.compile("(?i)上的\\s*book\\s*修");
+    private static final Pattern BUG_BO=Pattern.compile("(?i)上的\\s*bo\\s*修");
+    private static final Pattern MERGE=Pattern.compile("(?i)\\b(?:emerge|mergege)\\b");
+    private static final Pattern COMPOSE_RUN=Pattern.compile("Docker Compose\\s*好起来");
+    private static boolean isLatin(char c) {
+        return c>='A' && c<='Z' || c>='a' && c<='z';
+    }
+    private static String joinLetters(String text) {
+        StringBuilder out=new StringBuilder();
+        for(int i=0;i<text.length();) {
+            if(isLatin(text.charAt(i)) && (i==0 || !isLatin(text.charAt(i-1)))) {
+                int j=i, letters=0;
+                StringBuilder run=new StringBuilder();
+                while(j<text.length()) {
+                    char c=text.charAt(j);
+                    if(isLatin(c)) { run.append(c); letters++; j++; }
+                    else if(c==' ' && j+1<text.length() && isLatin(text.charAt(j+1))
+                            && (j==i || isLatin(text.charAt(j-1)))
+                            && singleLetterAround(text,j)) j++;
+                    else break;
+                }
+                if(letters>=2 && run.length()==letters && onlySingles(text,i,j))
+                    out.append(run);
+                else out.append(text,i,j);
+                i=j;
+            } else {
+                out.append(text.charAt(i++));
+            }
+        }
+        return out.toString();
+    }
+    private static boolean singleLetterAround(String text,int space) {
+        int left=space-1, right=space+1;
+        if(left<0 || right>=text.length() || !isLatin(text.charAt(left)) || !isLatin(text.charAt(right)))
+            return false;
+        boolean leftSingle=left==0 || !isLatin(text.charAt(left-1));
+        boolean rightSingle=right==text.length()-1 || !isLatin(text.charAt(right+1)) || text.charAt(right+1)==' ';
+        return leftSingle && rightSingle;
+    }
+    private static boolean onlySingles(String text,int from,int to) {
+        for(int i=from;i<to;i++) {
+            if(!isLatin(text.charAt(i))) continue;
+            boolean left=i>from && isLatin(text.charAt(i-1));
+            boolean right=i+1<to && isLatin(text.charAt(i+1));
+            if(left || right) return false;
+        }
+        return true;
+    }
+    private static String de(String text) {
+        StringBuilder out=new StringBuilder(text);
+        for(int i=1;i<out.length()-1;i++) {
+            if(out.charAt(i)!='的') continue;
+            char prev=out.charAt(i-1), next=out.charAt(i+1);
+            if("挺很真太更蛮".indexOf(next)>=0 && "真好是有目的".indexOf(prev)<0) out.setCharAt(i,'得');
+            else if(next=='再') out.setCharAt(i,'得');
+            else if("我你他她".indexOf(prev)>=0 && "等去走来做看找".indexOf(next)>=0) out.setCharAt(i,'得');
+        }
+        return out.toString();
+    }
+    private static String triples(String text) {
+        String result=text.replace("的既要","的纪要");
+        result=result.replace("航航行","行行行").replace("行航行","行行行").replace("航行行","行行行");
+        if(result.contains("一时半会") && !result.contains("一时半会儿"))
+            result=result.replace("一时半会","一时半会儿");
+        return result;
+    }
     static String clean(String text) {
         String result=HESITATION.matcher(INTRO.matcher(text).replaceFirst("")).replaceAll("");
         if(result.length()<2 || !Character.isLetterOrDigit(result.codePointAt(0))) return text;

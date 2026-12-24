@@ -971,6 +971,9 @@ public final class QingyanService extends InputMethodService {
         new Thread(()->{
             try {
                 Mixed.load(getAssets().open("en_mixed.tsv"));
+                try(java.io.InputStream ordinary=getAssets().open("en_words.tsv")) {
+                    Mixed.loadOrdinary(ordinary);
+                }
                 try(java.io.InputStream words=getAssets().open("en_words.tsv")) {
                     dictionary=new English(words,getAssets().open("en_shortcuts.tsv"));
                 }

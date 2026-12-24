@@ -458,8 +458,10 @@ final class SpeechController {
     private void previewOffline(Microphone.Clip recording, String text) {
         if (clip != recording || recording.cancelled || recording.released || recording.cancelHint
                 || !ime.isShowing() || ime.isPrivate() || voiceEditor == null
-                || voiceEditor != ime.getCurrentInputConnection() || text.equals(provisional)
+                || voiceEditor != ime.getCurrentInputConnection()
                 || (provisional.isEmpty() && !ime.cursorCollapsed())) return;
+        text = SpeechText.restore(text);
+        if (text.equals(provisional)) return;
         if (voiceEditor.setComposingText(text, 1)) {
             if (provisional.isEmpty() && ime.cursorPos() >= 0) voiceAnchor = ime.cursorPos();
             provisional = text;
@@ -472,6 +474,7 @@ final class SpeechController {
         clip = null;
         streamSession = null;
         if (text == null) recording.cancel();
+        if (text != null) text = SpeechText.restore(text);
         if (text == null || text.isEmpty()) offline.close();
         boolean valid = OfflineVoice.enabled(prefs) && !ime.isPrivate() && ime.isShowing()
                 && voiceEditor != null && voiceEditor == ime.getCurrentInputConnection();
