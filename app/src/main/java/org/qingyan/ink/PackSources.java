@@ -20,14 +20,14 @@ final class PackSources {
     // Convention: chinaUrls come first (ordered by reliability), officialUrl is the canonical upstream.
     static final PackSources DICT = new PackSources(
         "dict",
-        "轻言大词典 v5（约 25.8 MiB）",
-        "14.7 万条 · 饮食、居家、通勤、办公与教育",
-        "d0d79fcbfb4a14669fbddbda75a95f2cadd5db74969d6ecb46e4e4d7379eae12",
+        "轻言大词典 v7（约 31.0 MiB）",
+        "16 万条 · 就医、出行、家校、购物与日常聊天",
+        "a4c7a6e8a4219f27017793784564d29ae77fb68ba5ee5225ac23fea1f115fcc7",
         new String[] {
-            "https://gh-proxy.com/https://github.com/luoxiaomac/qingyan-android/releases/download/v0.3.4-preview/qingyan-large-v5.qyd",
-            "https://ghfast.top/https://github.com/luoxiaomac/qingyan-android/releases/download/v0.3.4-preview/qingyan-large-v5.qyd"
+            "https://gh-proxy.com/https://github.com/luoxiaomac/qingyan-android/releases/download/v0.3.5-preview/qingyan-large-v7.qyd",
+            "https://ghfast.top/https://github.com/luoxiaomac/qingyan-android/releases/download/v0.3.5-preview/qingyan-large-v7.qyd"
         },
-        "https://github.com/luoxiaomac/qingyan-android/releases/download/v0.3.4-preview/qingyan-large-v5.qyd"
+        "https://github.com/luoxiaomac/qingyan-android/releases/download/v0.3.5-preview/qingyan-large-v7.qyd"
     );
 
     static final PackSources NEURAL = new PackSources(

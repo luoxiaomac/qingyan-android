@@ -3,7 +3,6 @@
 from pathlib import Path
 import hashlib
 import struct
-import sys
 import pack
 import lexicon
 
@@ -24,7 +23,7 @@ def records(data):
     for w,p,_,weight,bias,_,_ in struct.iter_unpack('<IIIBbBB',data[offset:offset+16*count]):
         yield text(w),text(p),weight,bias
 
-def build(folder):
+def build(folder, version=7):
     base = list(records(checked(folder/'qingyan-large-v4.qyd',BASE)))
     notices = checked(folder/'qingyan-large-v4-NOTICES.txt',NOTICE).decode()
     extra = pack.load(lexicon.ROOT/'data/large-daily.tsv')
@@ -38,15 +37,32 @@ def build(folder):
             raise ValueError(w)
         rows.append((w,p,weight,0))
     rows.sort(key=lambda r:-r[2])
-    target = folder/'qingyan-large-v5.qyd'
+    for path in ('large-life.tsv','large-scenes.tsv')[:version-5]:
+        # Append only. Stable sort keeps all v5 tie-breaks and keypad biases.
+        life = pack.load(lexicon.ROOT/'data'/path)
+        current = {(w,p) for w,p,_,_ in rows}
+        if current.intersection(life):
+            raise ValueError(f'Duplicate existing entry in {path}')
+        for (w,p),weight in life.items():
+            if not 1 <= weight <= 109 or any((c,s) not in current for c,s in zip(w,p.split("'"))):
+                raise ValueError((w,p,weight))
+            rows.append((w,p,weight,0))
+        rows.sort(key=lambda r:-r[2])
+        extra.update(life)
+    target = folder/f'qingyan-large-v{version}.qyd'
     info = pack.write(rows,target,dict(base=BASE,added=len(extra)))
     if list(records(target.read_bytes())) != rows:
         raise ValueError('QYD round trip failed')
-    header = (f"Qingyan large v5 · {info['records']} records · SHA-256 {info['sha256']}\n"
+    header = (f"Qingyan large v{version} · {info['records']} records · SHA-256 {info['sha256']}\n"
               f"Added {len(extra)} original Qingyan food and everyday readings (MIT).\n"
               "Existing scores and keypad biases preserved. Original notices follow.\n\n")
     license_text = (lexicon.ROOT/'data/licenses/Qingyan-MIT.txt').read_text()
     target.with_name(target.stem+'-NOTICES.txt').write_text(header+notices+'\n'+license_text)
 
 if __name__=='__main__':
-    build(Path(sys.argv[1]))
+    import argparse
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('folder',type=Path)
+    parser.add_argument('--version',type=int,choices=[5,6,7],default=7)
+    args = parser.parse_args()
+    build(args.folder,args.version)

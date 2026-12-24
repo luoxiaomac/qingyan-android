@@ -247,8 +247,8 @@ final class PackSettings {
             }
             ui.showDialog(new AlertDialog.Builder(ui)
                     .setTitle("管理外部词典")
-                    .setMessage("下载 v5 并校验成功后，会替换正在使用的外部词典。若为自定义词典，请先保留原文件。")
-                    .setPositiveButton("下载 v5", (dialog, which) -> downloadPreset(PackSources.DICT))
+                    .setMessage("下载 v7 并校验成功后，会替换正在使用的外部词典。若为自定义词典，请先保留原文件。")
+                    .setPositiveButton("下载 v7", (dialog, which) -> downloadPreset(PackSources.DICT))
                     .setNeutralButton("恢复内置", (dialog, which) ->
                             confirmRemoval("恢复内置词典？", () -> DictionaryStore.change(ui, null, DictionaryStore.LEXICON)))
                     .setNegativeButton("取消", null).create());

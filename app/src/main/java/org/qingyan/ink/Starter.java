@@ -94,7 +94,7 @@ final class Starter {
                 .setOnDismissListener(d -> { if(visible==d) visible=null; });
 
         if(!light.isEmpty() && needGram) {
-            b.setNeutralButton("轻量增强 (~30MB)", (d,w) -> startBatch(context, light, mirror));
+            b.setNeutralButton(needDict && needNeural ? "轻量增强 (~35MiB)" : "轻量增强", (d,w) -> startBatch(context, light, mirror));
             b.setPositiveButton("全部满血下载", (d,w) -> startBatch(context, full, mirror));
         } else {
             b.setPositiveButton("一键下载", (d,w) -> startBatch(context, full, mirror));

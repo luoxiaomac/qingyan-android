@@ -109,7 +109,41 @@ with tempfile.TemporaryDirectory() as folder:
         run(jdk/"bin/javac","-encoding","UTF-8","-cp",folder,"-d",folder,"tests/SemanticReplay.java",
             package/"SentenceRanker.java")
         model=os.getenv("QY_PAIR_GRAM")
-        run(*java[:-1],"org.qingyan.ink.SemanticReplay",table,weights,*([model] if model else []))
+        if dictionaries:=os.getenv("QY_COMPARE_DICTS"):
+            if not model or len(dictionaries.split(os.pathsep))!=2:
+                raise SystemExit("Set QY_PAIR_GRAM and two QYD paths in QY_COMPARE_DICTS")
+            run(jdk/"bin/javac","-encoding","UTF-8","-cp",folder,"-d",folder,"tests/DictionaryReplay.java")
+            fixtures=Path(folder)/"replay.txt"
+            seen=set()
+            rows=[]
+            for suite in ("chat40","chat60","daily80","heldout","cases","life53","scenes60"):
+                group=suite if suite in ("life53","scenes60") else "base"
+                for line in Path(f"tests/device/{suite}.txt").read_text().splitlines():
+                    fields=line.split()
+                    if len(fields)!=3: continue
+                    _,keys,word=fields
+                    if not (keys.isascii() and keys.isalpha()) or (keys,word) in seen: continue
+                    seen.add((keys,word))
+                    rows.append(f"{group} {keys} {word}")
+            fixtures.write_text("\n".join(rows)+"\n")
+            def replay(path):
+                cmd=[*java[:-1],"org.qingyan.ink.DictionaryReplay",table,weights,model,path,fixtures]
+                lines=subprocess.check_output(cmd,text=True).splitlines()
+                if len(lines)!=2*len(rows): raise ValueError("Incomplete dictionary replay")
+                return [line.split() for line in lines]
+            left,right=map(replay,dictionaries.split(os.pathsep))
+            for group,layout in sorted({tuple(r[:2]) for r in left}):
+                pairs=[]
+                for a,b in zip(left,right):
+                    if a[:3]!=b[:3]: raise ValueError("Replay order changed")
+                    if a[:2]==[group,layout]: pairs.append((int(a[3]),int(b[3])))
+                wins=sum(a!=1 and b==1 for a,b in pairs)
+                losses=sum(a==1 and b!=1 for a,b in pairs)
+                top=[sum(x==1 for x in col) for col in zip(*pairs)]
+                covered=[sum(x>0 for x in col) for col in zip(*pairs)]
+                print(group,layout,len(pairs),f"top={top} covered={covered} wins={wins} losses={losses}")
+        else:
+            run(*java[:-1],"org.qingyan.ink.SemanticReplay",table,weights,*([model] if model else []))
     fixture=Path(folder)
     (fixture/"build").mkdir()
     binary.generate(fixture/"build"/"ink.qyd")
