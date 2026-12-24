@@ -215,7 +215,7 @@ public:
     // candidates share the exact same context at a position.
     int rerank(const int* prefix,int prefixLen,const int* tokens,const int* decScores,
                int count,int seqLen,float lambda,int maxEvals=28,unsigned char* recent=nullptr) const {
-        if(count<2 || count>8 || seqLen<1 || seqLen>48 || prefixLen<0 || prefixLen>4) return 0;
+        if(count<2 || count>24 || seqLen<1 || seqLen>48 || prefixLen<0 || prefixLen>4) return 0;
         if(prefixLen && (!prefix || !valid(prefix,prefixLen))) return 0;
         if(!tokens || !decScores || !valid(tokens,count*seqLen)) return 0;
         for(int k=0;k<count;k++) {
@@ -228,7 +228,7 @@ public:
             }
         }
         if(maxEvals<2) maxEvals=2;
-        if(maxEvals>32) maxEvals=32;
+        if(maxEvals>96) maxEvals=96;
         // Do not spend the entire budget and throw away every score on a
         // long, ambiguous sentence. Reserve enough work for complete paths.
         if(count*seqLen>maxEvals) {
@@ -275,13 +275,13 @@ public:
         if(previous) previous->count=0;
         int cached=0;
         struct Use { unsigned char slot,branch; int target; bool normalize; };
-        Use uses[48*8];
+        Use uses[48*24];
         int order[32],used=0;
-        float totals[8]={};
+        float totals[24]={};
         bool ok=true;
         for(int pos=0;pos<seqLen && ok;pos++) {
-            int keys[8][5];
-            int kn[8];
+            int keys[24][5];
+            int kn[24];
             bool allSame=true, sharedCtx=true, anyPad=false;
             for(int k=0;k<count;k++) if(tokens[k*seqLen+pos]==0) { anyPad=true; allSame=false; sharedCtx=false; }
             for(int k=0;k<count;k++) {

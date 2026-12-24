@@ -63,7 +63,14 @@ public final class QingyanService extends InputMethodService {
             scorer.execute(()->{
                 String[] result=pairs;
                 try {
-                    if(generation==ticket) result=network.rerank(pairs,scores,previous,raw,digits,hasGram,reuse);
+                    if(generation==ticket) {
+                        long began=System.nanoTime();
+                        result=network.rerank(pairs,scores,previous,raw,digits,hasGram,reuse);
+                        try {
+                            Class.forName("android.util.Log").getMethod("i", String.class, String.class)
+                                    .invoke(null, "QingyanRank", "us=" + ((System.nanoTime()-began)/1000) + " keys=" + raw.length());
+                        } catch (Throwable ignored) {}
+                    }
                 } finally {
                     String[] finalResult=result;
                     ui.post(()->{

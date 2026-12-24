@@ -722,14 +722,14 @@ Java_org_qingyan_ink_SentenceRanker_best(JNIEnv* env,jclass,jobject weights,jint
     if(!weights || !tokens || !decScores || env->GetDirectBufferCapacity(weights)!=NextChar::bytes) return 0;
     auto base=env->GetDirectBufferAddress(weights);
     if(!base || (reinterpret_cast<uintptr_t>(base)&3)) return 0;
-    if(count<2 || count>8 || seqLen<1 || seqLen>48) return 0;
+    if(count<2 || count>24 || seqLen<1 || seqLen>48) return 0;
     int prefixLen=prefix ? env->GetArrayLength(prefix) : 0;
     if(prefixLen<0 || prefixLen>4) return 0;
     if(env->GetArrayLength(tokens)<count*seqLen || env->GetArrayLength(decScores)<count) return 0;
     jint pre[4]={};
     if(prefixLen) env->GetIntArrayRegion(prefix,0,prefixLen,pre);
-    jint flat[8*48];
-    jint scores[8];
+    jint flat[24*48];
+    jint scores[24];
     env->GetIntArrayRegion(tokens,0,count*seqLen,flat);
     env->GetIntArrayRegion(decScores,0,count,scores);
     auto cache=windows && env->GetDirectBufferCapacity(windows)==NextChar::cacheBytes ?
