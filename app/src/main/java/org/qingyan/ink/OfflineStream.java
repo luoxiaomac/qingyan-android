@@ -170,6 +170,21 @@ final class OfflineStream {
                     text = text.replaceAll("。{2,}", "。");
                     if (segment.forced) text = text.replaceFirst("[。，]+$", "");
                     if (text.matches("[。，！？、；]+")) text = "";
+                    // ITN sometimes deletes a mixed-English token. Re-decode literally
+                    // only when either pass already saw a Latin word, then copy it back.
+                    if (SpeechText.hasLatinWord(text) || SpeechText.hasLatinWord(latest)) {
+                        final String itnText = text;
+                        busy = true;
+                        decoder.run(input, false, raw -> {
+                            if (stopped) return;
+                            busy = false;
+                            String merged = raw == null ? itnText : SpeechText.recoverLatin(itnText, raw);
+                            fixed = join(fixed, merged);
+                            if (!ending && fixed.length() >= shown.length()) show(fixed);
+                            pump();
+                        });
+                        return;
+                    }
                 }
                 fixed = join(fixed, text);
                 if (!ending && fixed.length() >= shown.length()) show(fixed);

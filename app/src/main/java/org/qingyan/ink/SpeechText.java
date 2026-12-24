@@ -30,6 +30,28 @@ final class SpeechText {
         }
         return aliases(triples(de(out.toString())));
     }
+    // SenseVoice ITN can drop a trailing English token that the literal decode kept.
+    // Copy back only the last restored Latin word, and only when ITN no longer contains it.
+    static String recoverLatin(String itn, String raw) {
+        if(itn==null || itn.isEmpty()) return raw==null?itn:restore(raw);
+        if(raw==null || raw.isEmpty()) return itn;
+        String itnRestored=restore(itn);
+        String rawRestored=restore(raw);
+        String last=null;
+        java.util.regex.Matcher matcher=LATIN.matcher(rawRestored);
+        while(matcher.find()) last=matcher.group();
+        if(last==null) return itnRestored;
+        if(itnRestored.toLowerCase(java.util.Locale.ROOT).contains(last.toLowerCase(java.util.Locale.ROOT)))
+            return itnRestored;
+        int end=itnRestored.length();
+        while(end>0 && "。．.！？!?，,；;：:、…".indexOf(itnRestored.charAt(end-1))>=0) end--;
+        String body=itnRestored.substring(0,end).stripTrailing();
+        return body+(body.isEmpty()?"":" ")+last+itnRestored.substring(end);
+    }
+    static boolean hasLatinWord(String text) {
+        return text!=null && LATIN.matcher(text).find();
+    }
+    private static final Pattern LATIN=Pattern.compile("[A-Za-z]{2,}");
     // Recover mixed-English names only with neighboring Chinese context.
     // Ordinary words such as deep, cool, time, book and pro stay unchanged alone.
     private static String aliases(String text) {
@@ -40,7 +62,7 @@ final class SpeechText {
         result=PROMPT.matcher(result).replaceAll("这段 prompt $1");
         result=DEEPSEEK.matcher(result).replaceAll("用的是 DeepSeek");
         result=README.matcher(result).replaceAll("把 README 里的链接");
-        result=DEMO.matcher(result).replaceAll("一个 demo");
+        result=DEMO.matcher(result).replaceAll("给我一个 demo");
         result=TYPESCRIPT.matcher(result).replaceAll("TypeScript");
         result=PULL.matcher(result).replaceAll("pull request");
         result=DOCKER.matcher(result).replaceAll("Docker Compose");
@@ -61,7 +83,7 @@ final class SpeechText {
     private static final Pattern PROMPT=Pattern.compile("(?i)这段\\s*(?:pro|prom)\\s*(有点|太长)");
     private static final Pattern DEEPSEEK=Pattern.compile("(?i)用的是\\s*(?:deep sma|deeps|deep)(?=\\s*吗|\\s*[。？?]|$)");
     private static final Pattern README=Pattern.compile("(?i)把\\s*(?:reM|rem|re|m)\\s*里的链接");
-    private static final Pattern DEMO=Pattern.compile("(?i)一个\\s*(?:dimm|d)(?=\\s*$|\\s*[。？?]|$)");
+    private static final Pattern DEMO=Pattern.compile("(?i)给我一个\\s*(?:dimm|d)(?=\\s*$|\\s*[。？?]|$)");
     private static final Pattern TYPESCRIPT=Pattern.compile("(?i)(?:time\\s*script|chvescript|typepescript)");
     private static final Pattern PULL=Pattern.compile("(?i)(?:cool\\s*request|po\\s*request|poolre)");
     private static final Pattern DOCKER=Pattern.compile("(?i)(?:dore\\s*compos|doker\\s*compose)");
@@ -125,7 +147,15 @@ final class SpeechText {
             char prev=out.charAt(i-1), next=out.charAt(i+1);
             if("挺很真太更蛮".indexOf(next)>=0 && "真好是有目的".indexOf(prev)<0) out.setCharAt(i,'得');
             else if(next=='再') out.setCharAt(i,'得');
-            else if("我你他她".indexOf(prev)>=0 && "等去走来做看找".indexOf(next)>=0) out.setCharAt(i,'得');
+            else if("我你他她".indexOf(prev)>=0 && "等去走来".indexOf(next)>=0) {
+                // Keep possessives such as 你的等等 / 他的走位 / 她的来信.
+                char after=i+2<out.length()?out.charAt(i+2):0;
+                boolean noun=next=='等' && after=='等'
+                        || next=='走' && "位廊势向法神".indexOf(after)>=0
+                        || next=='来' && "信电访宾源历意".indexOf(after)>=0
+                        || next=='去' && "向处年世".indexOf(after)>=0;
+                if(!noun) out.setCharAt(i,'得');
+            }
         }
         return out.toString();
     }

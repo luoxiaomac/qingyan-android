@@ -71,6 +71,11 @@ public final class ToolsTest {
         assert SpeechText.restore("这个项目的进度的再跟进一下").equals("这个项目的进度得再跟进一下");
         assert SpeechText.restore("真的挺好").equals("真的挺好");
         assert SpeechText.restore("我的东西在桌上").equals("我的东西在桌上");
+        assert SpeechText.restore("他的做法我不太认同").equals("他的做法我不太认同");
+        assert SpeechText.restore("你的看法可以再具体一点").equals("你的看法可以再具体一点");
+        assert SpeechText.restore("她的走位很稳").equals("她的走位很稳");
+        assert SpeechText.restore("你的等等我").equals("你的等等我");
+        assert SpeechText.restore("我的走了回头聊").equals("我得走了回头聊");
         assert SpeechText.restore("把 github 上那个 issue 关了吗").equals("把 GitHub 上那个 issue 关了吗");
         assert SpeechText.restore("这段 prom 有点太长了").equals("这段 prompt 有点太长了");
         assert SpeechText.restore("这个版本用的是 deeps 吗").equals("这个版本用的是 DeepSeek 吗");
@@ -88,6 +93,7 @@ public final class ToolsTest {
         assert SpeechText.restore("这个版本用的是 deep 吗").equals("这个版本用的是 DeepSeek 吗");
         assert SpeechText.restore("把 m 里的链接换一下").equals("把 README 里的链接换一下");
         assert SpeechText.restore("能不能先给我一个 d").equals("能不能先给我一个 demo");
+        assert SpeechText.restore("一个 d").equals("一个 d");
         assert SpeechText.restore("你用 time script 写过这个功能吗").equals("你用 TypeScript 写过这个功能吗");
         assert SpeechText.restore("你把那个 cool request 再看一遍").equals("你把那个 pull request 再看一遍");
         assert SpeechText.restore("我想用 dore compos 好起来").equals("我想用 Docker Compose 跑起来");
@@ -97,6 +103,15 @@ public final class ToolsTest {
         assert SpeechText.restore("Android 上的 book 修一下").equals("Android 上的 bug 修一下");
         assert SpeechText.restore("android上的bo修一下").equals("Android上的 bug 修一下");
         assert SpeechText.restore("明天再 emerge").equals("明天再 merge");
+        assert SpeechText.recoverLatin("今天先做review，明天再。","今天先做 review 明天再 emerge")
+                .equals("今天先做review，明天再 merge。");
+        assert SpeechText.recoverLatin("明天再 merge。","明天再 emerge").equals("明天再 merge。");
+        assert SpeechText.recoverLatin("这个 PDF 打不开。","这个 p d f 打不开").equals("这个 PDF 打不开。");
+        assert SpeechText.recoverLatin("你把GitHub上那个 issue 关了吗？","你把 github 上那个 issue 关了吗")
+                .equals("你把GitHub上那个 issue 关了吗？");
+        assert SpeechText.recoverLatin("你先把Android上的包修一下，等我晚上回去再把新的APK装上试试。",
+                "你先把 android 上的 bug 修一下等我晚上回去再把新的 APK 装上试试")
+                .equals("你先把Android上的包修一下，等我晚上回去再把新的APK装上试试。");
         assert SpeechText.restore("这段 pro 级代码").equals("这段 pro 级代码");
         assert SpeechText.restore("给我一个 d 盘").equals("给我一个 d 盘");
         assert SpeechText.restore("今天 deep 一点").equals("今天 deep 一点");
