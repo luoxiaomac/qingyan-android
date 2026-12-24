@@ -83,7 +83,8 @@ public final class ToolsTest {
         assert SpeechText.restore("他说的对联很好").equals("他说的对联很好");
         assert SpeechText.restore("我的先后顺序别改").equals("我的先后顺序别改");
         assert SpeechText.restore("我的先生还没到").equals("我的先生还没到");
-        assert SpeechText.restore("我想让jai帮我改一下语气").equals("我想让 Gemini 帮我改一下语气");
+        assert SpeechText.restore("我想让jai帮我改一下语气").equals("我想让jai帮我改一下语气");
+        assert SpeechText.restore("让 jai 帮我看看这段代码").equals("让 jai 帮我看看这段代码");
         assert SpeechText.restore("把日志复制到termin。").equals("把日志复制到Terminal。");
         assert SpeechText.restore("把 github 上那个 issue 关了吗").equals("把 GitHub 上那个 issue 关了吗");
         assert SpeechText.restore("这段 prom 有点太长了").equals("这段 prompt 有点太长了");
@@ -129,8 +130,6 @@ public final class ToolsTest {
                 .equals("开个 Kling 聊一下新模型。");
         assert SpeechText.recoverLatin("把日志复制到termin。","把日志复制到 terminal")
                 .equals("把日志复制到Terminal。");
-        assert SpeechText.recoverLatin("我想让jai帮我改一下语气。","我想让 j i帮我改一下语气")
-                .equals("我想让 Gemini 帮我改一下语气。");
         assert SpeechText.restore("这段 pro 级代码").equals("这段 pro 级代码");
         assert SpeechText.restore("给我一个 d 盘").equals("给我一个 d 盘");
         assert SpeechText.restore("今天 deep 一点").equals("今天 deep 一点");
@@ -295,6 +294,10 @@ public final class ToolsTest {
         assert Mixed.add(py->"kuan".equals(py)?"款":null,"tuikuan",new String[]{"退款","tui'kuan"})[0].equals("退款");
         assert Mixed.add(py->"tai".equals(py)?"太":null,"taigui",new String[]{"太贵","tai'gui"})[0].equals("太贵");
         assert Mixed.add("claud",new String[0])[0].equals("Claude");
+        assert Mixed.add("term",new String[0]).length==0;
+        assert Mixed.add("termin",new String[0])[0].equals("Terminal");
+        assert Mixed.add("merg",new String[0])[0].equals("merge");
+        assert Mixed.add("revi",new String[0])[0].equals("review");
         String[] strip={"一","二","三","四","五",null,null};
         String[] gramWords={"可以","不知道"};
         assert NextWord.appendModel(strip,5,gramWords,"","")==6 && strip[5].equals("不知道");

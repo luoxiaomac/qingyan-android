@@ -187,8 +187,9 @@ final class Mixed {
             }
         }
 
-        // 2. Prefix completion for English tech/daily terms when raw doesn't parse as full Chinese pinyin
-        if (word == null && raw.length() >= 4) {
+        // 2. Prefix completion for English tech/daily terms when raw doesn't parse as full Chinese pinyin.
+        // Keep the ordinary word term from expanding to Terminal.
+        if (word == null && raw.length() >= 4 && !"term".equals(raw)) {
             boolean fullPinyin = pairs.length > 1 && !pairs[1].isEmpty()
                     && pairs[1].replace("'", "").length() >= raw.length();
             if (!fullPinyin) {

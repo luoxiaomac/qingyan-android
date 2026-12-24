@@ -93,7 +93,7 @@ final class SpeechText {
         return result;
     }
     private static final Pattern GIT=Pattern.compile("(?i)(?:jt|jit|gitub|dthub)\\s*上");
-    private static final Pattern GEMINI=Pattern.compile("(?i)让\\s*(?:ji|jamin|ja I|jai)\\s*帮");
+    private static final Pattern GEMINI=Pattern.compile("(?i)让\\s*(?:ji|jamin|ja I)\\s*帮");
     private static final Pattern APP=Pattern.compile("(?i)这个\\s*[fF]\\s*的\\s*UI");
     private static final Pattern PROMPT=Pattern.compile("(?i)这段\\s*(?:pro|prom)\\s*(有点|太长)");
     private static final Pattern DEEPSEEK=Pattern.compile("(?i)用的是\\s*(?:deep sma|deeps|deep)(?=\\s*吗|\\s*[。？?]|$)");
