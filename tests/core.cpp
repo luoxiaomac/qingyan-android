@@ -190,6 +190,30 @@ int main(int argc, char** argv) {
     }
     assert(!d.sync(Layout::Letters, "xi''an"));
     assert(!d.sync(Layout::Letters, "'abc"));
+    {
+        auto type=[](Decoder& target,const char* keys) {
+            for (const char* p=keys; *p; ++p) assert(target.push(*p));
+        };
+        auto same=[](Decoder& left, Decoder& right) {
+            Results a,b;
+            left.suggest(a);
+            right.suggest(b);
+            assert(a.count==b.count);
+            for (int i=0;i<a.count;++i) {
+                assert(!strcmp(a.items[i].text,b.items[i].text));
+                assert(!strcmp(a.items[i].spelling,b.items[i].spelling));
+            }
+        };
+        const char* cases[][2]={{"zhongguo","n'"},{"women","xi'an"},{"nihao","ni'"}};
+        for (auto& item: cases) {
+            Decoder dirty(Layout::Letters), clean(Layout::Letters);
+            type(dirty, item[0]);
+            dirty.clear(Layout::Letters);
+            type(dirty, item[1]);
+            type(clean, item[1]);
+            same(dirty, clean);
+        }
+    }
     test(d, "zhaoshang", "招商");
     d.suggest(r);
     assert(r.count >= 2 && !strcmp(r.items[1].text, "招商银行"));

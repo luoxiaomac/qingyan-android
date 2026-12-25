@@ -66,10 +66,7 @@ public final class QingyanService extends InputMethodService {
                     if(generation==ticket) {
                         long began=System.nanoTime();
                         result=network.rerank(pairs,scores,previous,raw,digits,hasGram,reuse);
-                        try {
-                            Class.forName("android.util.Log").getMethod("i", String.class, String.class)
-                                    .invoke(null, "QingyanRank", "us=" + ((System.nanoTime()-began)/1000) + " keys=" + raw.length());
-                        } catch (Throwable ignored) {}
+                        android.util.Log.i("QingyanRank", "us=" + ((System.nanoTime()-began)/1000) + " keys=" + raw.length());
                     }
                 } finally {
                     String[] finalResult=result;
@@ -293,6 +290,15 @@ public final class QingyanService extends InputMethodService {
         });
     }
     private String localTail() { return cursorTail==null?previousTail:cursorTail; }
+    // First key after a caret jump cannot wait for the background reader.
+    // A four-character snapshot is bounded and stays inside the IME process.
+    private void ensureCursorTail() {
+        if(cursorTail!=null || !canReadContext()) return;
+        InputConnection editor=getCurrentInputConnection();
+        if(editor==null || cursor<=0) return;
+        try { cursorTail=Session.tail(editor.getTextBeforeCursor(Math.min(4,cursor),0)); }
+        catch(RuntimeException ignored) {}
+    }
     private boolean plainField() {
         return showing && !privateField && !restricted && !english && !numeric && !symbols &&
             draft==null && job==null && !speech.active() && cursor>=0 && cursor==selectionEnd;
@@ -1771,6 +1777,7 @@ public final class QingyanService extends InputMethodService {
                         clearReselect();
                         personal.forgetUndo();
                         contextTicket++;
+                        ensureCursorTail();
                         pending.seed(plainField() && session.hasModel()?localTail():"");
                     }
                     if(pending.append(ch,edge,keyDelta)) update();

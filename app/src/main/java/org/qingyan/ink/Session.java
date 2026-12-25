@@ -99,8 +99,8 @@ final class Session implements AutoCloseable {
         } finally { lock.readLock().unlock(); }
     }
 
-    // Only the last four confirmed characters in the current composition.
-    // The editor's surrounding text never crosses this API.
+    // Last four confirmed Han characters, packed as History. Host text is
+    // truncated by tail() before it reaches this request.
     static final class Request {
         final boolean digits;
         final String raw, pinned;
@@ -165,11 +165,15 @@ final class Session implements AutoCloseable {
                 original.margin=other.scores[0]-original.scores[0];
         }
     }
+    private static final java.lang.reflect.Method LOG = logMethod();
+    private static java.lang.reflect.Method logMethod() {
+        try { return Class.forName("android.util.Log").getMethod("i", String.class, String.class); }
+        catch (Throwable ignored) { return null; }
+    }
     private static void logDecode(long us, int keys) {
-        try {
-            Class.forName("android.util.Log").getMethod("i", String.class, String.class)
-                    .invoke(null, "QingyanDecode", "us=" + us + " keys=" + keys);
-        } catch (Throwable ignored) {}
+        if (LOG == null) return;
+        try { LOG.invoke(null, "QingyanDecode", "us=" + us + " keys=" + keys); }
+        catch (Throwable ignored) {}
     }
     String[] rank(Request r) {
         lock.readLock().lock();
@@ -184,13 +188,14 @@ final class Session implements AutoCloseable {
         } finally { lock.readLock().unlock(); }
     }
     String[] suggest(boolean digits, String raw, String pinned) {
-        request=model && !raw.isEmpty() ? new Request(digits,raw,pinned,context) : null;
+        long seed=context;
+        request=model && !raw.isEmpty() ? new Request(digits,raw,pinned,seed) : null;
         context=0;
         lock.readLock().lock();
         try {
             int[] values=new int[16];
             long began=System.nanoTime();
-            String[] items = handle==0 ? null : decode(handle, digits, raw, pinned,false,0,values);
+            String[] items = handle==0 ? null : decode(handle, digits, raw, pinned,false,model?seed:0,values);
             logDecode((System.nanoTime()-began)/1000, raw.length());
             latestScores=items==null ? new int[0] : java.util.Arrays.copyOf(values,items.length/2);
             return items == null ? new String[0] : items;

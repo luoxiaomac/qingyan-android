@@ -17,7 +17,7 @@ struct Candidate {
 struct Results { int count; Candidate items[kChoices]; };
 
 // A scoring state summarizes all history relevant to the next transition.
-// States are independent of candidate ranks. No context is read from the host.
+// States are independent of candidate ranks. Host context arrives only as a packed seed.
 using History = uint64_t;
 struct LanguageModel {
     void* data;
@@ -34,6 +34,7 @@ class Decoder {
 public:
     explicit Decoder(Layout l=Layout::Letters, const LanguageModel* m=nullptr,
                      const Dictionary& source=builtin()): words(source),primary(m),model(m) { clear(l); }
+    void attach(const LanguageModel* m) { primary=m; clear(layout); }
     const Dictionary& words;
     void clear(Layout l);
     bool push(char key);
@@ -70,11 +71,9 @@ private:
         uint64_t penalized=0,joins=0;
         Sources(const Frame& prefix,bool contextual);
     };
-    int fallbackAt=-1, fallbackCount=0;
-    Path fallback[beam];
     SyllableGraph graph;
     Frame frames[kLimit+1];
-    const LanguageModel* const primary;
+    const LanguageModel* primary;
     const LanguageModel* model;
     Layout layout;
     int length,locked;
@@ -87,6 +86,5 @@ private:
     void abbreviate(Frame& out) const;
     void extend(Frame& dst,int start,unsigned id,const Word& word,const Sources& src);
     void mix(Frame& frame);
-    bool matchMixed(int start,int end,const Word& word,int& abbrevSyllables,bool& digraph) const;
 };
 }

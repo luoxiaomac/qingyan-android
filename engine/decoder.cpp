@@ -39,13 +39,15 @@ bool valid(Layout layout, char ch) {
 void Decoder::clear(Layout l) {
     layout = l;
     model = primary && primary->keypad && l==Layout::Digits ? primary->keypad : primary;
-    fallbackAt=-1;
     length = locked = 0;
     keys[0] = 0;
+    for (int i = 0; i <= kLimit; ++i) {
+        frames[i].count = 0;
+        frames[i].active = 0;
+        frames[i].carried = false;
+        frames[i].mixedCount = 0;
+    }
     frames[0].count = 1;
-    frames[0].active=0;
-    frames[0].carried=false;
-    frames[0].mixedCount=0;
     frames[0].paths[0] = {0, 0, 0, 0};
 }
 
@@ -214,7 +216,6 @@ void Decoder::extend(Frame& dst,int start,unsigned id,const Word& w,const Source
 }
 
 bool Decoder::push(char key) {
-    fallbackAt=-1;
     if (length == kLimit || !words.ready()) return false;
     if (key == '\'') {
         if (!length || keys[length-1] == '\'') return false;
@@ -226,6 +227,7 @@ bool Decoder::push(char key) {
         // Copy paths, not trie states. No word can cross a manual separator.
         boundary.active=0;
         boundary.carried=false;
+        boundary.mixedCount=0;
         boundary.count = before.count;
         for (int i=0; i<before.count; ++i) boundary.paths[i] = before.paths[i];
         memset(boundary.suffix, 0, sizeof(boundary.suffix));
@@ -321,9 +323,6 @@ bool Decoder::push(char key) {
         // Only carry one fallback, and do not chain speculative repairs.
         abbreviate(repaired);
         repairs(repaired);
-        fallbackAt=length;
-        fallbackCount=repaired.count;
-        memcpy(fallback,repaired.paths,sizeof(Path)*fallbackCount);
         if(repaired.count && (!frame.carried || repaired.paths[0].score>frame.paths[repairSlot].score)) {
             frame.paths[repairSlot]=repaired.paths[0];
             frame.carried=true;
@@ -460,8 +459,15 @@ void Decoder::emit(Path path, Results& out) const {
     while (true) {
         sequence[size++] = path.word;
         if (!path.prev) break;
+        if (path.prev < 0 || path.prev > kLimit) return;
         const Frame& prior = frames[path.prev];
-        path = path.predMixed && path.rank < prior.mixedCount ? prior.mixed[path.rank] : prior.paths[path.rank];
+        if (path.predMixed) {
+            if (path.rank < 0 || path.rank >= prior.mixedCount) return;
+            path = prior.mixed[path.rank];
+        } else {
+            if (path.rank < 0 || path.rank > repairSlot) return;
+            path = prior.paths[path.rank];
+        }
     }
     auto& item = out.items[out.count];
     size_t t = 0, p = 0;
@@ -590,49 +596,6 @@ void Decoder::suggest(Results& out) const {
         if(!seen) ranked.insert(extra);
     }
     for (int i = 0; i < ranked.count; ++i) emit(ranked.paths[i], out);
-}
-
-bool Decoder::matchMixed(int start,int end,const Word& word,int& abbrevSyllables,bool& digraph) const {
-    abbrevSyllables=0;
-    digraph=false;
-    if(end<=start || end-start>24 || word.count<1 || word.count>8) return false;
-    uint32_t positions=1;
-    for(int k=0;k<word.count && positions;k++) {
-        uint32_t next=0;
-        const char* py=words.syllable(word.syllables[k]);
-        int size=int(strlen(py));
-        uint32_t cur=positions;
-        while(cur) {
-            int at=__builtin_ctz(positions ? cur : 0);
-            cur&=cur-1;
-            int abs=start+at;
-            if(abs>=end || keys[abs]!=py[0]) continue;
-            bool full = size>1 && abs+size<=end && !memcmp(keys+abs,py,size_t(size));
-            if(full) next|=1u<<(at+size);
-            else {
-                next|=1u<<(at+1);
-                if(size>2 && py[1]=='h' && abs+1<end && keys[abs+1]=='h' &&
-                   (py[0]=='z'||py[0]=='c'||py[0]=='s')) {
-                    next|=1u<<(at+2);
-                    digraph=true;
-                }
-            }
-        }
-        positions=next;
-    }
-    if(!(positions & (1u<<(end-start)))) return false;
-    // Count abbreviated syllables on one successful alignment.
-    int at=start;
-    for(int k=0;k<word.count;k++) {
-        const char* py=words.syllable(word.syllables[k]);
-        int size=int(strlen(py));
-        if(at+size<=end && !memcmp(keys+at,py,size_t(size))) at+=size;
-        else if(size>2 && py[1]=='h' && at+1<end && keys[at]==py[0] && keys[at+1]=='h') {
-            at+=2; ++abbrevSyllables; digraph=true;
-        } else if(at<end && keys[at]==py[0]) { at+=1; ++abbrevSyllables; }
-        else return false;
-    }
-    return at==end && abbrevSyllables>0;
 }
 
 void Decoder::mix(Frame& frame) {

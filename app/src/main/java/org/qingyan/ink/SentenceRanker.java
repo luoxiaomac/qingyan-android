@@ -53,7 +53,7 @@ class SentenceRanker {
             if(length>=1 && length<=48) {
                 int margin=hasGram ? (nine ? 75 : 45) : 60;
                 int baseScore=decScores[0];
-                int capacity=nine?16:6;
+                int capacity=nine?8:6;
                 int[] origIdx=new int[capacity];
                 int[] candScores=new int[capacity];
                 int maxLen=length;

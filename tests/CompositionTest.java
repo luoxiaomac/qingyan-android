@@ -226,14 +226,14 @@ final class CompositionTest {
             String same=code("zao'shang");
             assert same.equals(code("wan'shang"));
             for(int i=0;i<2;i++) {
-                assert s.suggest(true,prefix+same,null)[0].equals("你好你好早上");
+                assert s.suggest(true,prefix+same,null)[0].equals("你好你好晚上");
                 assert s.rank(s.request())[0].equals("你好你好晚上");
                 s.suggest(true,prefix+"'"+same,null);
                 assert s.rank(s.request())[0].equals("你好你好早上");
                 s.suggest(true,code("ni'hao")+same,null);
                 assert s.rank(s.request())[0].equals("你好早上");
                 // A full-spelling homophone also needs all four prior Han.
-                assert s.suggest(false,"nihaonihaowanshang",null)[0].equals("你好你好完上");
+                assert s.suggest(false,"nihaonihaowanshang",null)[0].equals("你好你好晚上");
                 assert s.rank(s.request())[0].equals("你好你好晚上");
                 s.suggest(false,"nihaonihao'wanshang",null);
                 assert s.rank(s.request())[0].equals("你好你好完上");

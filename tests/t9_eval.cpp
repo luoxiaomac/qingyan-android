@@ -100,11 +100,11 @@ int main(int argc, char** argv) {
         if (neural && r.count >= 2) {
             int firstLen = int(strlen(r.items[0].text) / 3);
             int margin = grammar ? 75 : 60;
-            int tokens[16 * 48]{};
-            int scores[16]{};
-            int map[16]{};
+            int tokens[8 * 48]{};
+            int scores[8]{};
+            int map[8]{};
             int count = 0;
-            for (int i = 0; i < r.count && count < 16; ++i) {
+            for (int i = 0; i < r.count && count < 8; ++i) {
                 int len = int(strlen(r.items[i].text) / 3);
                 if (len != firstLen || firstLen < 1 || firstLen > 48) continue;
                 if (i && r.items[0].score - r.items[i].score > margin) continue;
