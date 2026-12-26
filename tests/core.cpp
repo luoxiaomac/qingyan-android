@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-MITNC-1.0
 #include "decoder.h"
+#include "../offline-asr/choices.h"
 #include "gram.h"
 #include "lexicon.h"
 #include "utf8.h"
@@ -124,7 +125,25 @@ static void modelTests() {
     assert(!strcmp(r.items[0].text,"里蛋"));
 }
 
+static void acousticChoices() {
+    float logits[]={-7,9,10,7,8,8,6,5,9,4,3};
+    int out[qy::fanout];
+    qy::alternatives(logits,11,2,out);
+    int expected[]={1,8,4,5,3,6};
+    for(int i=0;i<qy::fanout;i++) {
+        assert((out[i]&65535)==expected[i]);
+        assert((out[i]>>16)==(10-logits[expected[i]])*100);
+    }
+    logits[2]=14.5f;
+    qy::alternatives(logits,11,2,out);
+    assert((out[0]>>16)==550 && (out[1]&65535)==8 && out[2]==0);
+    logits[2]=INFINITY;
+    qy::alternatives(logits,11,2,out);
+    for(int x:out)assert(!x);
+}
+
 int main(int argc, char** argv) {
+    acousticChoices();
     const char* file="build/ink.qyd";
     if (argc>=3 && !strcmp(argv[1],"--dictionary")) {
         file=argv[2];
@@ -213,6 +232,56 @@ int main(int argc, char** argv) {
             type(clean, item[1]);
             same(dirty, clean);
         }
+        // Extending a mixed-only prefix with an exact syllable must not read
+        // uninitialized exact-frame slots or corrupt candidates.
+        Decoder mixed(Layout::Letters);
+        assert(mixed.sync(Layout::Letters, "zhgshi"));
+        Results mr{};
+        mixed.suggest(mr);
+        assert(mr.count > 0);
+        assert(mixed.sync(Layout::Letters, "zhaosyh"));
+        mixed.suggest(mr);
+        bool hasBank = false;
+        for (int i = 0; i < mr.count; ++i)
+            if (!strcmp(mr.items[i].text, "招商银行")) hasBank = true;
+        assert(hasBank);
+        // Bidirectional sentence-level fuzzy pinyin stays strictly gated by fuzzyMask.
+        auto contains = [](Decoder& dec, const char* keys, unsigned mask, const char* target) {
+            Results out{};
+            assert(dec.sync(Layout::Letters, keys, "", 0, mask));
+            dec.suggest(out);
+            for (int i = 0; i < out.count; ++i)
+                if (!strcmp(out.items[i].text, target)) return true;
+            return false;
+        };
+        Decoder fz(Layout::Letters);
+        assert(!contains(fz, "sanghai", 0, "上海"));
+        assert(contains(fz, "sanghai", kFuzzyZh, "上海"));
+        assert(!contains(fz, "xianzhai", 0, "现在"));
+        assert(contains(fz, "xianzhai", kFuzzyZh, "现在"));
+        assert(!contains(fz, "penyou", 0, "朋友"));
+        assert(contains(fz, "penyou", kFuzzyNg, "朋友"));
+        assert(!contains(fz, "zengme", 0, "怎么"));
+        assert(contains(fz, "zengme", kFuzzyNg, "怎么"));
+        assert(!contains(fz, "lihao", 0, "你好"));
+        assert(contains(fz, "lihao", kFuzzyNl, "你好"));
+        assert(!contains(fz, "nianxi", 0, "联系"));
+        assert(contains(fz, "nianxi", kFuzzyNl, "联系"));
+        assert(!contains(fz, "shuruha", 0, "输入法"));
+        assert(contains(fz, "shuruha", kFuzzyFh, "输入法"));
+        assert(!contains(fz, "nifao", 0, "你好"));
+        assert(contains(fz, "nifao", kFuzzyFh, "你好"));
+        assert(!contains(fz, "zaosang", 0, "招商"));
+        assert(contains(fz, "zaosang", kFuzzyZh | kFuzzyNg, "招商"));
+        assert(!contains(fz, "wosanghai", 0, "我上海"));
+        assert(contains(fz, "wosanghai", kFuzzyZh, "我上海"));
+        // Exact full-pinyin match remains #1 even when fuzzy matching is enabled.
+        assert(fz.sync(Layout::Letters, "nihao", "", 0, kFuzzyZh | kFuzzyNg | kFuzzyNl | kFuzzyFh));
+        fz.suggest(mr);
+        assert(mr.count > 0 && !strcmp(mr.items[0].text, "你好"));
+        assert(fz.sync(Layout::Letters, "sanghai", "", 0, 0));
+        fz.suggest(mr);
+        for (int i = 0; i < mr.count; ++i) assert(strcmp(mr.items[i].text, "上海") != 0);
     }
     test(d, "zhaoshang", "招商");
     d.suggest(r);

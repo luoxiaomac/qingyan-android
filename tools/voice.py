@@ -14,11 +14,13 @@ groups={
  'sense':[
  ('model.int8.onnx',sv+'model.int8.onnx','c71f0ce00bec95b07744e116345e33d8cbbe08cef896382cf907bf4b51a2cd51'),
  ('tokens.txt',sv+'tokens.txt','f449eb28dc567533d7fa59be34e2abca8784f771850c78a47fb731a31429a1dc')],
+ 'para':[
+ ('para-tokens.txt','https://huggingface.co/csukuangfj/sherpa-onnx-paraformer-zh-2023-09-14/resolve/def027084691107096b5ebba69785756d63de6c5/tokens.txt','59aba8873a2ed1e122c25fee421e25f283b63290efbde85c1f01a853d83cb6e6')],
  'android':[('ort.aar','https://repo.maven.apache.org/maven2/com/microsoft/onnxruntime/onnxruntime-android/1.25.1/onnxruntime-android-1.25.1.aar','08ccb60c93bd027843e8227743ddcb0275a00ee706cb0df4bae91cc1a21a55f5')],
 }
 def digest(p):
     with p.open('rb') as f:return hashlib.file_digest(f,'sha256').hexdigest()
-def fetch(name,url,expected):
+def fetch(name,url,expected,out=out):
     out.mkdir(exist_ok=True,parents=True)
     p=out/name
     if p.exists():

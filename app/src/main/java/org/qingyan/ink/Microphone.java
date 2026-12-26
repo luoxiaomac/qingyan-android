@@ -46,7 +46,7 @@ public final class Microphone extends Activity {
 
     static final class ShortClip extends IOException {}
     static final class RouteError extends IOException {}
-    static final class Clip {
+    static class Clip {
         SpeechText.Pauses pauses;
         volatile boolean released, cancelled;
         boolean fromSpace,ready,cancelHint,offline;
@@ -176,69 +176,81 @@ public final class Microphone extends Activity {
                         .build();
                 try { manager.requestAudioFocus(focus); } catch(RuntimeException ignored) { focus=null; }
                 if(record.getRecordingState()!=AudioRecord.RECORDSTATE_RECORDING) record.startRecording();
-                SpeechFrames bytes=new SpeechFrames();
-                byte[] block=new byte[640];
-                int nextMeter=320;
-                int lastRemain=-1;
-                long releaseTailEnd=0;
-                long lastData=android.os.SystemClock.elapsedRealtime();
-                while(!cancelled) {
-                    long now=android.os.SystemClock.elapsedRealtime();
-                    if(released) {
-                        if(releaseTailEnd==0) {
-                            // Tail padding prevents cutting off the final syllable when the thumb lifts early.
-                            int tailMs=fromSpace ? 180 : 100;
-                            releaseTailEnd=now+tailMs;
-                        } else if(now>=releaseTailEnd) {
-                            break;
-                        }
-                    }
-                    // Signal readiness after 10 ms of PCM, even if the driver
-                    // returns partial blocks. SpeechFrames handles 40 ms framing.
-                    // Never wait for a stalled route to complete a blocking read on UP.
-                    int n=record.read(block,0,bytes.size()<320?320-bytes.size():block.length,AudioRecord.READ_NON_BLOCKING);
-                    if(n==0) {
-                        if(now-lastData>1500) throw new IOException();
-                        android.os.SystemClock.sleep(5);
-                        continue;
-                    }
-                    lastData=now;
-                    AudioDeviceInfo route=record.getRoutedDevice();
+                AudioRecord active=record;
+                return stream((block,limit)->{
+                    int n=active.read(block,0,limit,AudioRecord.READ_NON_BLOCKING);
+                    if(n==0)return 0;
+                    AudioDeviceInfo route=active.getRoutedDevice();
                     // Android can report no route during startup. Keep those initial samples.
                     if(route!=null && route.getType()==AudioDeviceInfo.TYPE_BLUETOOTH_SCO)
                         throw new RouteError();
-                    if(n<=0 || inCall(manager)) throw new IOException();
-                    if(offline) n=Math.min(n,OfflineStream.LIMIT-bytes.size());
-                    highPass(block,n);
-                    bytes.write(block,0,n);
-                    if(offline && !cancelled) bytes.drain(localFrames,false);
-                    if(live!=null && !cancelled) bytes.drain(live::feed,false);
-                    if(bytes.size()>=nextMeter && !released) {
-                        nextMeter=bytes.size()+2560;
-                        int peak=0;
-                        for(int i=1;i<n;i+=2) peak=Math.max(peak,Math.abs((block[i]<<8)|(block[i-1]&255)));
-                        meter.accept(peak);
-                    }
-                    if(!released && bytes.size()>=32000*50 && countdown!=null) {
-                        int remain=Math.max(1,60-bytes.size()/32000);
-                        if(remain!=lastRemain) { lastRemain=remain; countdown.accept(remain); }
-                    }
-                    if(bytes.size()>=32000*60) { released=true; break; }
-                }
-                if(cancelled || bytes.size()<3840) throw new ShortClip();
-                if(offline) {
-                    if(SpaceHold.silent(bytes.toByteArray())) throw new ShortClip();
-                    bytes.drain(localFrames,true);
-                    return null; // Delivery is already ordered on the IME thread.
-                }
-                if(live!=null) bytes.drain(live::feed,true);
-                return bytes.toByteArray();
+                    if(n<0 || inCall(manager)) throw new IOException();
+                    return n;
+                },meter,countdown);
             } finally {
                 if(focus!=null) {
                     try { manager.abandonAudioFocusRequest(focus); } catch(RuntimeException ignored) {}
                 }
                 close(record);
             }
+        }
+
+        interface Input { int read(byte[] block,int limit) throws IOException; }
+
+        final byte[] stream(Input input,java.util.function.IntConsumer meter,
+                            java.util.function.IntConsumer countdown) throws IOException {
+            SpeechFrames bytes=new SpeechFrames();
+            byte[] block=new byte[640];
+            int nextMeter=320;
+            int lastRemain=-1;
+            long releaseTailEnd=0;
+            long lastData=android.os.SystemClock.elapsedRealtime();
+            while(!cancelled) {
+                long now=android.os.SystemClock.elapsedRealtime();
+                if(released) {
+                    if(releaseTailEnd==0) {
+                        // Tail padding prevents cutting off the final syllable when the thumb lifts early.
+                        int tailMs=fromSpace ? 180 : 100;
+                        releaseTailEnd=now+tailMs;
+                    } else if(now>=releaseTailEnd) {
+                        break;
+                    }
+                }
+                // Signal readiness after 10 ms of PCM, even if the driver
+                // returns partial blocks. SpeechFrames handles 40 ms framing.
+                // Never wait for a stalled route to complete a blocking read on UP.
+                int n=input.read(block,bytes.size()<320?320-bytes.size():block.length);
+                if(n==0) {
+                    if(now-lastData>1500) throw new IOException();
+                    android.os.SystemClock.sleep(5);
+                    continue;
+                }
+                lastData=now;
+                if(offline) n=Math.min(n,OfflineStream.LIMIT-bytes.size());
+                highPass(block,n);
+                bytes.write(block,0,n);
+                if(offline && !cancelled) bytes.drain(localFrames,false);
+                if(live!=null && !cancelled) bytes.drain(live::feed,false);
+                if(bytes.size()>=nextMeter && !released) {
+                    nextMeter=bytes.size()+2560;
+                    int peak=0;
+                    for(int i=1;i<n;i+=2) peak=Math.max(peak,Math.abs((block[i]<<8)|(block[i-1]&255)));
+                    meter.accept(peak);
+                }
+                if(!released && bytes.size()>=32000*50 && countdown!=null) {
+                    int remain=Math.max(1,60-bytes.size()/32000);
+                    if(remain!=lastRemain) { lastRemain=remain; countdown.accept(remain); }
+                }
+                if(bytes.size()>=32000*60) { released=true; break; }
+            }
+            if(cancelled || bytes.size()<3840) throw new ShortClip();
+            if(offline) {
+                if(SpaceHold.silent(bytes.toByteArray())) throw new ShortClip();
+                bytes.drain(localFrames,true);
+                return null; // Delivery is already ordered on the IME thread.
+            }
+            if(live!=null) bytes.drain(live::feed,true);
+            return bytes.toByteArray();
         }
     }
 }

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: LicenseRef-MITNC-1.0
-"""Build directly with the Android platform tools. All source inputs are local."""
+"""Build directly with the Android platform tools. External build inputs are pinned by SHA-256."""
+import hashlib
 import os
 from pathlib import Path
 import shutil
@@ -8,6 +9,7 @@ import subprocess
 import sys
 import zipfile
 import binary
+import large
 import builtin
 import snapshot
 import voice
@@ -22,6 +24,19 @@ bt = sdk / "build-tools/36.0.0"
 jar = sdk / "platforms/android-35/android.jar"
 app = root / "app/src/main"
 compile_options = ["-std=c++17", "-O2", "-Wall", "-Wextra", "-Werror", "-Iengine", "-Ibuild"]
+LARGE_DICT = dest / "daily" / "qingyan-large-v8.qyd"
+LARGE_SHA = "472f3e4d70a7c38414251dc4b885611384c90d009aa159e744501ec436639332"
+
+
+def apk_dictionary():
+    folder = LARGE_DICT.parent
+    base = "https://github.com/luoxiaomac/qingyan-android/releases/download/v0.25.0-preview/"
+    for name,digest in [("qingyan-large-v4.qyd",large.BASE),("qingyan-large-v4-NOTICES.txt",large.NOTICE)]:
+        voice.fetch(name,base+name,digest,folder)
+    large.build(folder)
+    if hashlib.sha256(LARGE_DICT.read_bytes()).hexdigest() != LARGE_SHA:
+        raise SystemExit("Unexpected large dictionary checksum: " + str(LARGE_DICT))
+    return LARGE_DICT
 
 
 def run(*args):
@@ -61,7 +76,14 @@ def voice_readings():
     return table
 
 
-def apk(with_model):
+QWEN_LIBS = {
+    "libqyqwen.so": "e16e47ddc23b038014d0cdb9f0bd64e0ba21eb74b2b7b7f96c6a12b7b4395ca2",
+    "libqyqwendot.so": "17ff64e8703b1b5fce158b4640ada251e95e0ebf3a822141b8cedf7dc6322a2d",
+}
+QWEN_ROWS = "8c59a5864093e1e5aa25dfbd349e67a6becc0315ab2814cf05c22ac76a598948"
+
+
+def apk(with_model, qwen=False):
     work = dest / "android"
     if work.is_dir():
         shutil.rmtree(work)
@@ -69,7 +91,23 @@ def apk(with_model):
         (work / folder).mkdir(parents=True, exist_ok=True)
     tools = next((ndk / "toolchains/llvm/prebuilt").glob("*/bin"))
     run(bt/"aapt2", "compile", "--dir", app/"res", "-o", work/"res.zip")
-    run(bt/"aapt2", "link", "-I", jar, "--manifest", app/"AndroidManifest.xml",
+    manifest = app/"AndroidManifest.xml"
+    if qwen:
+        for lib, expected in QWEN_LIBS.items():
+            library = dest/"qwen"/lib
+            if not library.is_file() or voice.digest(library) != expected:
+                raise SystemExit("Missing or unexpected " + lib + ". See offline-asr/qwen/README.md")
+        rows = bytes.fromhex((root/"offline-asr/qwen/rows.txt").read_text())
+        if hashlib.sha256(rows).hexdigest()!=QWEN_ROWS:
+            raise SystemExit("Unexpected Qwen row selection")
+        xml = manifest.read_text()
+        marker = '        <service android:name="org.qingyan.offline.DecoderService"'
+        if xml.count(marker) != 1 or '-preview"' not in xml:
+            raise SystemExit("Unexpected trial manifest")
+        manifest = work/"AndroidManifest.xml"
+        manifest.write_text(xml.replace('-preview"', '-qwen-incremental"').replace(marker,
+            '        <service android:name=".QwenService" android:process=":qwen" android:exported="false"/>\n'+marker))
+    run(bt/"aapt2", "link", "-I", jar, "--manifest", manifest,
         "-o", work/"base.apk", "--java", work/"gen", work/"res.zip")
     run("javac", "--release", "11", "-encoding", "UTF-8", "-classpath", jar,
         "-d", work/"classes", *sorted((app/"java").rglob("*.java")), *sorted((work/"gen").rglob("*.java")))
@@ -87,15 +125,25 @@ def apk(with_model):
     run(tools/"aarch64-linux-android26-clang++", *compile_options, "-fno-rtti", "-fno-exceptions",
         "-fvisibility=hidden", "-fPIC", "-shared", "-nostdlib++", "-Wl,-z,max-page-size=16384",
         "-Wl,--no-undefined", "-Wl,--build-id=none", "-Wl,-s",
-        "engine/decoder.cpp", "engine/lexicon.cpp", app/"cpp/session.cpp", "-o", native)
+        "engine/decoder.cpp", "engine/lexicon.cpp", app/"cpp/session.cpp", app/"cpp/qwen_cpu.cpp", "-o", native)
     with zipfile.ZipFile(work/"base.apk", "a", compression=zipfile.ZIP_DEFLATED) as package:
         package.write(work/"dex/classes.dex", "classes.dex")
         for name in ("en_words.tsv","en_shortcuts.tsv","en_mixed.tsv","zh_s2t.tsv"):
             package.write(root/"data"/name,"assets/"+name,compress_type=zipfile.ZIP_DEFLATED)
         package.writestr("assets/voice.bin", voice_readings(), compress_type=zipfile.ZIP_DEFLATED)
         package.write(asr/"tokens.txt", "assets/tokens.txt", compress_type=zipfile.ZIP_DEFLATED)
+        package.write(asr/"para-tokens.txt", "assets/para-tokens.txt")
         package.write(asr/"default.dat", "assets/terms.dat", compress_type=zipfile.ZIP_DEFLATED)
-        package.write(dest/"ink.qyd","assets/ink.qyd",compress_type=zipfile.ZIP_STORED)
+        dict_path = apk_dictionary()
+        package.write(dict_path, "assets/ink.qyd", compress_type=zipfile.ZIP_STORED)
+        notices = dict_path.with_name(dict_path.stem+"-NOTICES.txt")
+        package.write(notices, "assets/legal/dictionary/LARGE-NOTICES.txt")
+        if qwen:
+            for lib in QWEN_LIBS:
+                package.write(dest/"qwen"/lib, "lib/arm64-v8a/"+lib)
+            package.writestr("assets/qwen.rows",rows)
+            for name in ("speech.cpp-LICENSE", "ggml-LICENSE", "Apache-2.0.txt", "Qwen.txt"):
+                package.write(root/"offline-asr/qwen"/name, "assets/legal/qwen/"+name)
         package.write(native, "lib/arm64-v8a/libink.so")
         for lib in (libs/"libonnxruntime.so",work/"libqyvoice.so"):
             package.write(lib,"lib/arm64-v8a/"+lib.name)
@@ -108,7 +156,7 @@ def apk(with_model):
         package.write("NOTICE.md", "assets/legal/NOTICE.md")
         for name in ("NOTICE", "NOTICE.toolchain"):
             package.write(ndk/name, "assets/legal/NDK-" + name + ".txt")
-    sign(work/"base.apk", dest/"qingyan-arm64-preview.apk")
+    sign(work/"base.apk", dest/("qingyan-qwen-arm64-preview.apk" if qwen else "qingyan-arm64-preview.apk"))
     if with_model:
         data = work/"model.apk"
         run(bt/"aapt2","link","-I",jar,"--manifest",root/"offline-asr/pack/AndroidManifest.xml","-o",data)
@@ -140,12 +188,15 @@ def sign(base,signed):
 
 if __name__ == "__main__":
     target = sys.argv[1] if len(sys.argv) == 2 else "all"
-    if target not in ("test", "sanitize", "apk", "release", "all"):
-        raise SystemExit("Choose test | sanitize | apk | release | all")
-    sources = snapshot.manifest()
+    if target not in ("test", "sanitize", "apk", "qwen", "release", "legacy", "all"):
+        raise SystemExit("Choose test | sanitize | apk | qwen | release | legacy | all")
+    # New releases offer all three voice modes. The SenseVoice data APK
+    # is built only when explicitly reproducing a legacy installation.
+    qwen = target in ("qwen", "release")
+    sources = snapshot.manifest(qwen)
     builtin.generate(dest/"ink.qyd")
-    if target not in ("apk","release"):
+    if target not in ("apk","qwen","release","legacy"):
         check(target == "sanitize")
-    if target in ("apk", "release", "all"):
-        apk(target=="release")
-        snapshot.snapshot(target=="release")
+    if target in ("apk", "qwen", "release", "legacy", "all"):
+        apk(target=="legacy", qwen)
+        snapshot.snapshot(target=="legacy", qwen)

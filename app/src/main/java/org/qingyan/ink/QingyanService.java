@@ -63,11 +63,7 @@ public final class QingyanService extends InputMethodService {
             scorer.execute(()->{
                 String[] result=pairs;
                 try {
-                    if(generation==ticket) {
-                        long began=System.nanoTime();
-                        result=network.rerank(pairs,scores,previous,raw,digits,hasGram,reuse);
-                        android.util.Log.i("QingyanRank", "us=" + ((System.nanoTime()-began)/1000) + " keys=" + raw.length());
-                    }
+                    if(generation==ticket) result=network.rerank(pairs,scores,previous,raw,digits,hasGram,reuse);
                 } finally {
                     String[] finalResult=result;
                     ui.post(()->{
@@ -105,6 +101,9 @@ public final class QingyanService extends InputMethodService {
         Session source=session;
         Session.Request request=source.request();
         if(request==null || restricted || board==null) return;
+        // 26-key foreground and background share the same beam width and grammar seed;
+        // only run background rank when 9-key needs the wider beam or a repair needs scoring.
+        if(!request.digits && repair==null) return;
         lastSearch=android.os.SystemClock.uptimeMillis();
         waiting=request;
         String[] alternate=repair;
@@ -150,7 +149,6 @@ public final class QingyanService extends InputMethodService {
     private final java.util.ArrayDeque<Integer> acknowledgements = new java.util.ArrayDeque<>();
     private String enter;
 
-    private final Starter starter=new Starter();
     private boolean privateField=true, showing;
     final Clips clips=new Clips();
     private final ClipboardController clipState=new ClipboardController(ui,clips,this::refreshTools);
@@ -163,7 +161,7 @@ public final class QingyanService extends InputMethodService {
     boolean cursorAt(int pos) { return cursor==pos && selectionEnd==pos; }
     void trackCursor(int next) { expectCursor(next); }
     void resetBoundary() { boundary(); }
-    String writeText(String text) { return write(text,0); }
+    String writeText(String text,int composingLen) { return write(text,composingLen); }
     void commitDirect(String text) { commit(text); }
     void openDraft(String text,int lang) {
         if(board!=null) board.closePanel();
@@ -290,15 +288,6 @@ public final class QingyanService extends InputMethodService {
         });
     }
     private String localTail() { return cursorTail==null?previousTail:cursorTail; }
-    // First key after a caret jump cannot wait for the background reader.
-    // A four-character snapshot is bounded and stays inside the IME process.
-    private void ensureCursorTail() {
-        if(cursorTail!=null || !canReadContext()) return;
-        InputConnection editor=getCurrentInputConnection();
-        if(editor==null || cursor<=0) return;
-        try { cursorTail=Session.tail(editor.getTextBeforeCursor(Math.min(4,cursor),0)); }
-        catch(RuntimeException ignored) {}
-    }
     private boolean plainField() {
         return showing && !privateField && !restricted && !english && !numeric && !symbols &&
             draft==null && job==null && !speech.active() && cursor>=0 && cursor==selectionEnd;
@@ -306,15 +295,16 @@ public final class QingyanService extends InputMethodService {
     private boolean learning() { return plainField() && prefs.getBoolean("learn",true); }
     private volatile English dictionary;
     private static final String[] NONE=new String[0];
-    private String prefix="";
+    private String prefix="", previousEnglish="";
     private String[] tips=NONE;
     String[] englishTips() { return tips; }
-    private void clearEnglish() { prefix=""; tips=NONE; }
+    private void clearEnglish() { prefix=previousEnglish=""; tips=NONE; }
 
     private void letter(String text) {
-        String prior=prefix;
+        String prior=prefix, previous=previousEnglish;
         boundary();
         if(write(text,0)!=null && toolsAllowed() && cursor>0 && cursor==selectionEnd && prior.length()<40) {
+            previousEnglish=previous;
             updateEnglish(prior+text);
         }
         refreshTools();
@@ -323,33 +313,46 @@ public final class QingyanService extends InputMethodService {
     private void updateEnglish(String text) {
         prefix=text;
         English en=dictionary;
-        tips=en!=null && prefix.length()>=2?en.suggest(prefix):NONE;
+        tips=en!=null?en.suggest(prefix,previousEnglish):NONE;
+    }
+
+    private void followEnglish(String token) {
+        if(!english || !toolsAllowed() || emailField || urlField || !normalTextVariation()
+                || !prefs.getBoolean("wordAssoc",true) || token.isEmpty() || cursor!=selectionEnd || cursor<=token.length()) return;
+        previousEnglish=token;
+        updateEnglish("");
     }
 
     void completeEnglish(String word) {
         InputConnection c=getCurrentInputConnection();
         String typed=prefix;
+        String anchor=typed.isEmpty()?previousEnglish+" ":typed;
         int end=cursor, start=end-typed.length();
         if(c==null || !english || !toolsAllowed() || start<0 || end!=selectionEnd ||
-                typed.isEmpty() || !java.util.Arrays.asList(tips).contains(word)) return;
+                (typed.isEmpty() && previousEnglish.isEmpty()) || !java.util.Arrays.asList(tips).contains(word)) return;
         boundary();
         // Check only the letters typed here, on explicit selection. A stale
         // suggestion must never delete characters after a cursor move.
         c.beginBatchEdit();
         try {
-            CharSequence before=c.getTextBeforeCursor(typed.length(),0);
-            if(before==null || !typed.contentEquals(before)) return;
+            CharSequence before=c.getTextBeforeCursor(anchor.length(),0);
+            if(before==null || !anchor.contentEquals(before)) return;
+            CharSequence selection=c.getSelectedText(0);
+            if(selection!=null && selection.length()>0) return;
             EditorInfo info=getCurrentInputEditorInfo();
             int kind=info==null ? -1 : info.inputType & InputType.TYPE_MASK_VARIATION;
             if(!privateField && prefs.getBoolean("englishSpace",true) &&
                     (kind==InputType.TYPE_TEXT_VARIATION_NORMAL || kind==InputType.TYPE_TEXT_VARIATION_SHORT_MESSAGE ||
                      kind==InputType.TYPE_TEXT_VARIATION_LONG_MESSAGE || kind==InputType.TYPE_TEXT_VARIATION_WEB_EDIT_TEXT))
                 word=English.completion(word,true,c.getTextAfterCursor(1,0));
-            if(word.startsWith(typed)) write(word.substring(typed.length()));
+            if(word.startsWith(typed)) {
+                if(write(word.substring(typed.length()))==null) return;
+            }
             else if(c.setSelection(start,end)) {
                 if(c.commitText(word,1)) expectCursor(start+word.length());
-                else c.setSelection(end,end);
-            }
+                else { c.setSelection(end,end); return; }
+            } else return;
+            if(word.endsWith(" ")) followEnglish(word.trim());
         } finally {
             c.endBatchEdit();
             refreshTools();
@@ -367,7 +370,6 @@ public final class QingyanService extends InputMethodService {
         contextTicket++;
         previousPick=previousTail="";
         recentCommitted="";
-        clearReselect();
         lastEngSpaceAt=0;
         assocTicket++;
         assocWords=NONE;
@@ -470,6 +472,10 @@ public final class QingyanService extends InputMethodService {
             if(hasPending()) { pending.clearSeed(); update(); }
             else warmContext();
         }
+        if("wordAssoc".equals(k) && !p.getBoolean("wordAssoc",true)) {
+            previousEnglish="";
+            updateEnglish(prefix);
+        }
         if("wordAssoc".equals(k) || "emojiSuggest".equals(k) || "emoticonSuggest".equals(k)) dismissAssociation();
         if("spaceSpeech".equals(k)) refreshTools();
         if(("toolbar".equals(k) || "toolbarV2".equals(k) || "layoutShortcutSet".equals(k)) && board!=null) { board.readToolbar(); refreshTools(); }
@@ -506,8 +512,16 @@ public final class QingyanService extends InputMethodService {
             clipState.track(showing,privateField);
         }
         if("oneHand".equals(k) && board!=null) board.applyOneHand(oneHandMode());
-        if("splitFold".equals(k) && board!=null) rebuild();
+        if(("splitFold".equals(k) || "splitDup".equals(k)) && board!=null) rebuild();
+        if(("fuzzy".equals(k) || "fuzzyZh".equals(k) || "fuzzyNg".equals(k) || "fuzzyNl".equals(k) || "fuzzyFh".equals(k)) && board!=null) {
+            session.setFuzzy(fuzzyMask());
+            if(hasPending()) update();
+        }
         if("keySound".equals(k) && keySound!=null) keySound.configure(p.getInt("keySound",0));
+        if(OfflineVoice.MODEL.equals(k)) {
+            if(speech.active()) stopTools();
+            speech.releaseIdleModel();
+        }
         if("secret".equals(k) || "voiceSecret".equals(k) || OfflineVoice.KEY.equals(k)) {
             if(this.draft!=null) pending.clear();
             stopTools();
@@ -539,9 +553,6 @@ public final class QingyanService extends InputMethodService {
             ui.postDelayed(warmOfflineOnShow,500);
         warmContext();
         clipState.track(showing,privateField);
-        if(PackSources.hasDictionary() && board!=null && !privateField && !prefs.getBoolean("offered",false)) board.post(() -> {
-            if(showing && board!=null && !privateField) starter.keyboard(this,board);
-        });
     }
     private final DeleteDrag deleteDrag=new DeleteDrag(ui);
 
@@ -576,7 +587,6 @@ public final class QingyanService extends InputMethodService {
         deleteDrag.forget();
         boundary();
         showing=false;
-        starter.dismiss();
         if(board!=null) { board.dismissCandidate(); board.closePanel(); }
         if(draft!=null) { pending.clear(); choices=new String[0]; freezeRanking(); }
         stopTools();
@@ -804,7 +814,7 @@ public final class QingyanService extends InputMethodService {
     void dismissQuick() {
         String[] labels=quickLabels();
         if(labels==EMAIL_CHIPS || labels==URL_CHIPS) domainDismissed=true;
-        else if(speech.hasReceipt()) speech.dropReceipt();
+        else if(speech.hasReceipt()) speech.dismissReceipt();
         else if(calcLabels!=null) clearCalc();
         else if(selLabels!=null) clearSelectionTools();
         else if(clipState.replySource()!=null) clipState.dismissReply();
@@ -814,54 +824,7 @@ public final class QingyanService extends InputMethodService {
     private boolean emailField, urlField, domainDismissed;
     private static final String[] EMAIL_CHIPS = {"@gmail.com", "@qq.com", "@163.com", "@outlook.com"};
     private static final String[] URL_CHIPS = {".com", ".cn", ".org", "https://", "/"};
-    private String undoCommitText="", undoCommitKeys="";
-    private boolean undoCommitNine;
-    private String undoCommitPin;
-    private long lastEngSpaceAt, reselectUntil;
-    private int reselectEnd;
-    private final Runnable expireReselect=()->{
-        clearReselect();
-        refreshTools();
-    };
-
-    private void clearReselect() {
-        if(reselectUntil!=0) ui.removeCallbacks(expireReselect);
-        undoCommitText=undoCommitKeys="";
-        undoCommitPin=null;
-        reselectUntil=0;
-    }
-
-    boolean canReselect() {
-        return reselectUntil!=0 && android.os.SystemClock.uptimeMillis()<reselectUntil
-                && plainField() && !hasPending() && nine==undoCommitNine && cursorAt(reselectEnd);
-    }
-
-    // Only this explicit action can take back a whole commit. Recheck the editor
-    // on tap, never while drawing the toolbar or processing an ordinary delete.
-    void reselect() {
-        if(!canReselect()) return;
-        InputConnection editor=getCurrentInputConnection();
-        if(editor==null) return;
-        int size=undoCommitText.length();
-        CharSequence before=editor.getTextBeforeCursor(size,0);
-        if(before==null || !undoCommitText.contentEquals(before)) {
-            clearReselect();
-            refreshTools();
-            return;
-        }
-        String keys=undoCommitKeys, pin=undoCommitPin;
-        int start=reselectEnd-size;
-        editor.beginBatchEdit();
-        try {
-            if(!editor.deleteSurroundingText(size,0)) return;
-            if(learning() && personal.undo() && personal.persistentEdit()) persist();
-            boundary();
-            expectCursor(start);
-            for(int k=0;k<keys.length();k++) pending.append(keys.charAt(k));
-            if(nine) readings.restore(pin);
-            update();
-        } finally { editor.endBatchEdit(); }
-    }
+    private long lastEngSpaceAt;
 
     private void armEnglishCap() {
         if(!english || restricted || privateField || capsLocked || emailField || urlField) return;
@@ -954,6 +917,9 @@ public final class QingyanService extends InputMethodService {
         speech.handleReceiptAction(prefs,index);
     }
     boolean editableSpeech(){ return speech.editable(); }
+    boolean polishingVoice(){ return speech.polishing(); }
+    boolean hybridRecording(){ return speech.hybridRecording(); }
+    void useOriginalVoice(){ speech.useOriginal(); }
     boolean waitingVoice(){ return speech.waiting(); }
     boolean cancellingVoice(){ return speech.cancelling(); }
     void releaseSpaceSpeech(boolean cancel){ speech.releaseSpace(cancel); }
@@ -1015,7 +981,6 @@ public final class QingyanService extends InputMethodService {
     }
 
     @Override public View onCreateInputView() {
-        starter.dismiss();
         if (board != null) board.cancelPresses();
         if(speech.active()) stopTools();
         board = new Keyboard(this);
@@ -1075,7 +1040,6 @@ public final class QingyanService extends InputMethodService {
         deleteDrag.forget();
         super.onStartInput(info, restarting);
         if(board!=null) board.dismissCandidate();
-        starter.dismiss();
         // A new editor may already own the connection.
         speech.detachEditor();
         if(board!=null) board.closePanel();
@@ -1311,6 +1275,7 @@ public final class QingyanService extends InputMethodService {
     boolean dynamicHitbox() { return !english && !restricted && !nine && prefs.getBoolean("dynamicHitbox",true); }
     String pendingTail() { return pending.tail(); }
     boolean traditional() { return prefs.getBoolean("traditional",false); }
+    boolean isTraditional() { return traditional() && !english && !restricted; }
     void toggleTraditional() {
         boolean next=!traditional();
         prefs.edit().putBoolean("traditional",next).apply();
@@ -1330,7 +1295,7 @@ public final class QingyanService extends InputMethodService {
     private String[] mixed(String[] items) {
         if(restricted || english || !pending.fixed().isEmpty() || !pending.canSegment()) return items;
         String raw=pending.tail();
-        if(!nine) items=Mixed.add(py->session.lookupTop(false,py),raw,items);
+        if(!nine) items=Mixed.add(py->session.lookupTop(false,py),dictionary,raw,items);
         if(!readings.locked()) {
             if(repair!=null) items=RepairPolicy.merge(nine,raw,pending.hints(),items,repair,repairMargin);
             if(nine && !pending.moving()) items=Mixed.addNine(raw,items);
@@ -1353,6 +1318,14 @@ public final class QingyanService extends InputMethodService {
         return items;
     }
 
+    private int fuzzyMask() {
+        if(!prefs.getBoolean("fuzzy",false)) return 0;
+        return (prefs.getBoolean("fuzzyZh",true)?1:0)
+             | (prefs.getBoolean("fuzzyNg",true)?2:0)
+             | (prefs.getBoolean("fuzzyNl",true)?4:0)
+             | (prefs.getBoolean("fuzzyFh",true)?8:0);
+    }
+
     private void update() {
         freezeRanking();
         // Never invalidate the user's partial spelling, pinned reading or page.
@@ -1362,6 +1335,7 @@ public final class QingyanService extends InputMethodService {
             staged = null;
             loaded = session.size() > 0;
         }
+        session.setFuzzy(fuzzyMask());
         String[] direct=pending.update(nine,session);
         repair=null; repairMargin=0;
         if(!readings.locked() && !english && !restricted && pending.canSegment() && pending.fixed().isEmpty()
@@ -1371,7 +1345,7 @@ public final class QingyanService extends InputMethodService {
             boolean trace=android.os.Build.VERSION.SDK_INT>=29 && android.os.Trace.isEnabled();
             if(raw.length()<=16) {
                 if(trace) android.os.Trace.beginSection("QY.alternative");
-                try { repair=session.alternative(raw,hints,prefs.getBoolean("fuzzy",false)); }
+                try { repair=session.alternative(raw,hints,fuzzyMask()!=0); }
                 finally { if(trace) android.os.Trace.endSection(); }
             }
             if(repair==null && raw.length()<=24) {
@@ -1388,7 +1362,7 @@ public final class QingyanService extends InputMethodService {
         improve();
         choices=mixed(direct);
         syncInline();
-        if(waiting==null) consider(direct,session.scores(),false);
+        if(waiting==null) consider(direct,session.scores(),session.hasModel());
         render();
     }
 
@@ -1397,9 +1371,16 @@ public final class QingyanService extends InputMethodService {
         update();
     }
 
-    Session.Page segments(int offset,String sound) { return pending.page(session,offset,sound); }
+    Session.Page segments(int offset,String sound) { return pending.drawerPage(session,offset,sound); }
     boolean available() { return loaded; }
     void segment(Session.Page page,int index) {
+        String revPrefix=pending.drawerPrefix();
+        if(!revPrefix.isEmpty()) {
+            if(!pending.validRevisedTail(page,index)) return;
+            if(pending.lockRevisedTail(page,index)) update();
+            else choose(revPrefix+page.word(index));
+            return;
+        }
         if(!pending.valid(page,index)) return;
         if(pending.lock(page,index)) update();
         else choose(page.word(index));
@@ -1523,7 +1504,6 @@ public final class QingyanService extends InputMethodService {
             forgetInline();
         }
         int prefixCount=pending.prefixCount();
-        String selectedPin=nine && eligible ? pending.reselectPin() : null;
         boundary();
         reset();
         // Smart decimal point: in Chinese mode, typing '。' right after an ASCII digit outputs '.'
@@ -1542,15 +1522,6 @@ public final class QingyanService extends InputMethodService {
             if(explicit && learning() && personal.select(keys,value,last,prefixCount)) {
                 previousPick=value;
                 if(personal.persistentEdit()) persist();
-            }
-            if(!keys.isEmpty() && !committed.isEmpty() && cursor>=committed.length() && !privateField) {
-                undoCommitText=committed;
-                undoCommitKeys=keys;
-                undoCommitNine=nine;
-                undoCommitPin=selectedPin;
-                reselectEnd=cursor;
-                reselectUntil=android.os.SystemClock.uptimeMillis()+3500;
-                ui.postAtTime(expireReselect,reselectUntil);
             }
             if(prefs.getBoolean("wordAssoc",true)) {
                 String joined=recent+value;
@@ -1636,7 +1607,8 @@ public final class QingyanService extends InputMethodService {
             return;
         }
         if(!name.equals("space")) lastEngSpaceAt=0;
-        if(!prefix.isEmpty() && !name.equals("shift") && !name.equals("delete") &&
+        String lastToken=prefix;
+        if((!prefix.isEmpty() || !previousEnglish.isEmpty()) && !name.equals("shift") && !name.equals("delete") &&
                 (name.length()!=1 || name.charAt(0)<'a' || name.charAt(0)>'z')) {
             clearEnglish(); refreshTools();
         }
@@ -1713,7 +1685,12 @@ public final class QingyanService extends InputMethodService {
                             return;
                         }
                     }
+                    int oldCursor=cursor;
                     commit(" ");
+                    if(normal && cursor==oldCursor+1 && !lastToken.isEmpty()) {
+                        followEnglish(lastToken);
+                        refreshTools();
+                    }
                     // commit() resets the previous gesture at its boundary.
                     if(normal) lastEngSpaceAt=now;
                 }
@@ -1774,10 +1751,8 @@ public final class QingyanService extends InputMethodService {
                 if (!numeric && !symbols && !english && !shifted && name.length() == 1 &&
                     (nine ? ch >= '2' && ch <= '9' : ch >= 'a' && ch <= 'z')) {
                     if(!hasPending()) {
-                        clearReselect();
                         personal.forgetUndo();
                         contextTicket++;
-                        ensureCursorTail();
                         pending.seed(plainField() && session.hasModel()?localTail():"");
                     }
                     if(pending.append(ch,edge,keyDelta)) update();

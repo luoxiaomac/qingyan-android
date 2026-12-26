@@ -47,14 +47,33 @@ class Gram {
         return step(step(node,high),low);
     }
     // Keep common left contexts hot across a fan-out of keypad alternatives.
-    // Different histories can share one or more suffixes.
+    // Different histories can share one or more suffixes. Stored per thread
+    // so foreground and background decoders can share one read-only Gram
+    // without locking or data races, and auto-cleared if a Gram is reloaded.
     struct Prefix {
         History key;
         uint32_t node;
     };
-    Prefix cache[512]{};
-    Prefix& find(History key,int length) {
-        auto &item=cache[(key*0x9e3779b97f4a7c15ULL)>>55];
+    struct Tail {
+        History prior;
+        uint32_t nodes[4];
+        unsigned mask;
+    };
+    struct Scratch {
+        const uint32_t* owner;
+        Prefix cache[512];
+        Tail tails[256];
+    };
+    Scratch& scratch() const {
+        thread_local Scratch local{};
+        if(local.owner!=table) {
+            memset(&local,0,sizeof(local));
+            local.owner=table;
+        }
+        return local;
+    }
+    Prefix& find(Scratch& s,History key,int length) const {
+        auto &item=s.cache[(key*0x9e3779b97f4a7c15ULL)>>55];
         if(item.key!=key) {
             uint32_t node=0;
             while(length && node!=absent) node=follow(node,0x4dffu+((key>>(15*--length))&32767));
@@ -63,20 +82,15 @@ class Gram {
         return item;
     }
     // For one prior, locate every live suffix once across the entire fan-out.
-    struct Tail {
-        History prior;
-        uint32_t nodes[4];
-        unsigned mask;
-    };
-    Tail tails[256]{};
-    const Tail& suffixes(History prior) {
-        auto &t=tails[(prior*0x9e3779b97f4a7c15ULL)>>56];
+    const Tail& suffixes(History prior) const {
+        Scratch& s=scratch();
+        auto &t=s.tails[(prior*0x9e3779b97f4a7c15ULL)>>56];
         if(t.prior!=prior) {
             t.prior=prior;
             t.mask=0;
             for(int left=1;left<=4 && (prior>>(15*(left-1)));++left) {
                 History key=prior&((History(1)<<(15*left))-1);
-                uint32_t node=find(key,left).node;
+                uint32_t node=find(s,key,left).node;
                 if(node==absent) continue;
                 t.mask|=1u<<left;
                 t.nodes[left-1]=node;

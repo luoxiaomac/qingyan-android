@@ -487,6 +487,54 @@ final class CompositionTest {
             v.update(false,"",s,r);
             assert v.update(false,"nihao",s,r)[0].equals("你好");
             System.out.println("PIN continuation, rollback, revision, reset OK");
+
+            // Revised-tail drawer: stale page rejection, trailing apostrophe boundary, and 9-key pin consumption.
+            Composition comp=new Composition();
+            for(char k:"ni'hao".toCharArray()) comp.append(k);
+            String[] rp=comp.update(false,s);
+            comp.replace(false,rp,0,"泥","ni");
+            assert comp.update(false,s)[0].equals("泥好");
+            for(char k:"'nihao".toCharArray()) comp.append(k);
+            comp.update(false,s);
+            Session.Page stalePage=comp.drawerPage(s,0,null);
+            assert stalePage!=null && stalePage.count()>0;
+            // Invalidate by changing composition length/calling update.
+            comp.update(false,s);
+            assert !comp.validRevisedTail(stalePage,0);
+            assert !comp.lockRevisedTail(stalePage,0);
+            // Trailing apostrophe boundary preserved on Revision.extend.
+            Revision rev=new Revision();
+            rev.replace(false,"ni'hao",rp,0,"泥","ni");
+            String extRaw="ni'hao'ni'hao";
+            rev.extend(extRaw,"你","ni'",3);
+            assert rev.tailKeys(extRaw).equals("hao");
+            assert extRaw.startsWith("'",extRaw.length()-rev.tailKeys(extRaw).length()-1);
+            // 9-key revised tail consumes pinned reading when locking a tail segment.
+            Composition c9=new Composition();
+            for(char k:"64426".toCharArray()) c9.append(k);
+            String[] p9=c9.update(true,s);
+            c9.replace(true,p9,0,"米","mi");
+            assert c9.update(true,s)[0].equals("米好");
+            for(char k:"943943".toCharArray()) c9.append(k);
+            assert c9.update(true,s)[0].equals("米好谢谢");
+            String[] tailMenu=c9.readings.menu();
+            boolean picked=false;
+            for(int i=0;i<tailMenu.length;i++) {
+                if(tailMenu[i].equals("xie xie")) { c9.readings.select(i); picked=true; break; }
+            }
+            assert picked;
+            c9.update(true,s);
+            Session.Page tp=c9.drawerPage(s,0,null);
+            int lockIdx=-1;
+            for(int i=0;tp!=null && i<tp.count();i++) {
+                if(tp.length(i)>0 && tp.length(i)<6 && tp.spelling(i).equals("xie")) { lockIdx=i; break; }
+            }
+            assert lockIdx>=0;
+            assert c9.lockRevisedTail(tp,lockIdx);
+            assert "xie".equals(c9.readings.pin());
+            String[] after=c9.update(true,s);
+            assert after.length>=2 && after[0].startsWith("米好") && after[1].endsWith("'xie");
+            System.out.println("Revised-tail drawer guards OK");
         }
     }
 }

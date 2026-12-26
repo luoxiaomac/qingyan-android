@@ -15,14 +15,23 @@ final class OfflineStream {
     private static final int WINDOW = 1380;
     private final byte[] audio = new byte[WINDOW * FRAME + 1280];
     private final int[] energy = new int[WINDOW + 4];
-    interface ModeDecoder { void run(byte[] pcm, boolean itn, Consumer<String> callback); }
+    interface ModeDecoder {
+        void run(byte[] pcm, boolean itn, boolean finalPart, StringBuilder clues, Consumer<String> callback);
+    }
+    private final StringBuilder alternatives;
+    private StringBuilder latestClues;
+    private final Runnable interruptPreview;
+    private int previewEnd = -1, previewEpoch;
     private final ModeDecoder decoder;
     private final boolean longItn;
     private final Consumer<String> preview, result;
     private static final class Segment {
         final byte[] pcm;
         final boolean forced;
-        Segment(byte[] pcm, boolean forced) { this.pcm = pcm; this.forced = forced; }
+        final String preview;
+        Segment(byte[] pcm, boolean forced, String preview) {
+            this.pcm = pcm; this.forced = forced; this.preview = preview;
+        }
     }
     private final ArrayDeque<Segment> sealed = new ArrayDeque<>();
     private int previewSound;
@@ -31,10 +40,13 @@ final class OfflineStream {
     private String latest, fixed = "", previous = "", shown = "";
 
     OfflineStream(Decoder decoder, Consumer<String> preview, Consumer<String> result) {
-        this((pcm, itn, callback) -> decoder.run(pcm, callback), false, preview, result);
+        this((pcm, itn, finalPart, clues, callback) -> decoder.run(pcm, callback), false, null, null, preview, result);
     }
 
-    OfflineStream(ModeDecoder decoder, boolean longItn, Consumer<String> preview, Consumer<String> result) {
+    OfflineStream(ModeDecoder decoder, boolean longItn, StringBuilder alternatives, Runnable interruptPreview,
+                  Consumer<String> preview, Consumer<String> result) {
+        this.alternatives = alternatives;
+        this.interruptPreview = interruptPreview;
         this.longItn = longItn;
         this.decoder = decoder;
         this.preview = preview;
@@ -87,7 +99,7 @@ final class OfflineStream {
 
     private void seal(int cut, boolean forced) {
         int bytes = cut * FRAME;
-        sealed.add(new Segment(Arrays.copyOf(audio, bytes), forced));
+        sealed.add(new Segment(Arrays.copyOf(audio, bytes), forced, decoded<=bytes ? latest : null));
         used -= bytes;
         System.arraycopy(audio, bytes, audio, 0, used);
         frames -= cut;
@@ -100,6 +112,14 @@ final class OfflineStream {
         next = 52;
         decoded = -1;
         latest = null;
+        latestClues = null;
+    }
+
+    // Only a segment actually used in the transcript may contribute clues.
+    private void acceptClues(StringBuilder clues) {
+        if (clues == null || clues.length() == 0 || alternatives.length() + clues.length() + 1 > 240) return;
+        if (alternatives.length() > 0) alternatives.append('；');
+        alternatives.append(clues);
     }
 
     void finish() {
@@ -108,10 +128,13 @@ final class OfflineStream {
         if (total < 3840 || (total & 1) != 0) { complete(null); return; }
         // A cut always leaves >=180ms of context. Never discard a final fragment.
         if (!formatFinal() && !busy && sealed.isEmpty() && decoded == used) {
+            acceptClues(latestClues);
             complete(join(fixed, latest));
             return;
         }
-        if (used > 0) sealed.add(new Segment(Arrays.copyOf(audio, used), false));
+        if (busy && previewEnd >= 0 && interruptPreview != null &&
+                (previewEpoch != generation || previewEnd != used)) interruptPreview.run();
+        if (used > 0) sealed.add(new Segment(Arrays.copyOf(audio, used), false, null));
         pump();
     }
 
@@ -120,6 +143,7 @@ final class OfflineStream {
         sealed.clear();
         previous = fixed = shown = "";
         latest = null;
+        latestClues = null;
     }
     private void complete(String text) {
         cancel();
@@ -155,7 +179,10 @@ final class OfflineStream {
             next = frames + (shown.isEmpty() ? 44 : frames < 320 ? 64 : frames < 720 ? 100 : 136);
         }
         busy = true;
-        decoder.run(input, itn, text -> {
+        previewEnd = finalPart ? -1 : input.length;
+        previewEpoch = epoch;
+        StringBuilder clues = alternatives != null && (finalPart || !formatFinal()) ? new StringBuilder() : null;
+        decoder.run(input, itn, finalPart, clues, text -> {
             if (stopped) return;
             busy = false;
             if (text == null) {
@@ -165,7 +192,9 @@ final class OfflineStream {
                 return;
             }
             if (finalPart) {
+                acceptClues(clues);
                 if (itn) {
+                    text = SpeechText.restorePreviewTerms(ending && sealed.isEmpty() ? latest : segment.preview, text);
                     // A forced valley may split a name. Do not invent a sentence boundary.
                     text = text.replaceAll("。{2,}", "。");
                     if (segment.forced) text = text.replaceFirst("[。，]+$", "");
@@ -176,7 +205,9 @@ final class OfflineStream {
             } else if (epoch == generation) {
                 decoded = input.length;
                 latest = text;
+                latestClues = clues;
                 if (ending && !formatFinal() && used == end && sealed.size() == 1 && input.length == used) {
+                    acceptClues(clues);
                     sealed.clear(); // Same PCM already in flight when the user released.
                     fixed = join(fixed, text);
                 } else if (!ending && !text.isEmpty()) {

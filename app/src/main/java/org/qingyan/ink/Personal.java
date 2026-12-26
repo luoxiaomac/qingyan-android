@@ -178,7 +178,9 @@ final class Personal {
                 word.length()>(prefixCount>0?8:6)) return false;
         // Each locked prefix and the final tap must contribute one Han character.
         boolean spelled=prefixCount>0 && word.length()==prefixCount+1 && word.length()<=4;
-        remember(codes,keys,word,CODES,spelled);
+        // Never let rare manual single-char taps hijack core single-char #1 choices (e.g. 得 over 的),
+        // since space-confirmed #1 choices are not counted. Manual pin and contextual pairs still work.
+        if(word.length()>=2) remember(codes,keys,word,CODES,spelled);
         if(previous!=null && previous.length()<=6 && HAN.matcher(previous).matches())
             remember(pairs,">"+previous,word,PAIRS,false);
         return true;
@@ -245,27 +247,57 @@ final class Personal {
     }
     String[] promote(String key,String[] items) { return promote(key,items,""); }
 
+    private static boolean matchesExact(boolean digits,String key,String spelling) {
+        if(spelling==null || spelling.isEmpty()) return false;
+        int at=0;
+        for(int j=0;j<spelling.length();j++) {
+            char c=spelling.charAt(j);
+            if(c==39) continue;
+            if(c<'a' || c>'z' || at>=key.length() ||
+                    key.charAt(at)!=(digits?"22233344455566677778889999".charAt(c-'a'):c)) return false;
+            at++;
+        }
+        return at==key.length();
+    }
+
+    private static boolean matchesMixed(String key,String spelling) {
+        if(spelling==null || spelling.isEmpty() || key.length()<2 || key.length()>32) return false;
+        String[] parts=spelling.split("'");
+        if(parts.length<2) return false;
+        long positions=1L;
+        for(String py:parts) {
+            if(py.isEmpty() || positions==0) return false;
+            long next=0L;
+            char first=py.charAt(0);
+            boolean digraph=py.length()>2 && py.charAt(1)=='h' &&
+                    (first=='z' || first=='c' || first=='s');
+            for(long bits=positions;bits!=0;bits&=bits-1) {
+                int at=Long.numberOfTrailingZeros(bits);
+                if(at>=key.length() || key.charAt(at)!=first) continue;
+                next|=1L<<(at+1);
+                if(digraph && at+1<key.length() && key.charAt(at+1)=='h') next|=1L<<(at+2);
+                if(py.length()>1 && at+py.length()<=key.length() &&
+                        key.regionMatches(at,py,0,py.length())) next|=1L<<(at+py.length());
+            }
+            positions=next;
+        }
+        return (positions&(1L<<key.length()))!=0;
+    }
+
     private String paired(String before,String key,String[] items) {
         if(!hasPairs() || before.isEmpty() || key.isEmpty()) return "";
         boolean digits=key.charAt(0)>='2' && key.charAt(0)<='9';
+        // Only allow mixed/initial pair promotion when the top candidate is not
+        // already a complete full-pinyin match (prevents e.g. "pa" -> 怕 being hijacked by 平安).
+        boolean allowMixed=!digits && key.length()>=2 && key.length()<=32 &&
+                (items.length<2 || !matchesExact(false,key,items[1]));
         for(int start=0;start<before.length();start++) {
             String word=lookup(">"+before.substring(start));
             if(word.isEmpty()) continue;
             for(int i=0;i+1<items.length;i+=2) {
                 if(!items[i].equals(word)) continue;
-                String spelling=items[i+1];
-                int at=0;
-                for(int j=0;j<spelling.length();j++) {
-                    char c=spelling.charAt(j);
-                    if(c==39) continue;
-                    if(c<'a' || c>'z' || at>=key.length() ||
-                            key.charAt(at)!=(digits?"22233344455566677778889999".charAt(c-'a'):c)) {
-                        at=-1;
-                        break;
-                    }
-                    at++;
-                }
-                if(at==key.length()) return word;
+                if(matchesExact(digits,key,items[i+1]) ||
+                        (allowMixed && matchesMixed(key,items[i+1]))) return word;
             }
         }
         return "";
@@ -276,6 +308,7 @@ final class Personal {
         if(word==null) word=paired(before,key,items);
         boolean fromCode=word.isEmpty();
         if(fromCode) word=codes.best(key);
+        if(fromCode && word.length()==1) return items;
         if (word.isEmpty()) return items;
         // A weak preference can surface an obscure choice, but does not
         // displace a model winner from far down the list until confirmed again.

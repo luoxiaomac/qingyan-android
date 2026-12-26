@@ -7,6 +7,7 @@
 #include <vector>
 extern "C" float qy_ctc(const float*,int,int,const int*,int);
 #include "phrase.h"
+#include "choices.h"
 #ifdef __aarch64__
 #include <arm_neon.h>
 #endif
@@ -55,7 +56,8 @@ public:
         }
     }
     struct Transcript {std::vector<int> raw,corrected;};
-    Transcript decode(const float* x,int frames,bool defaults=true,const int* hints=nullptr,int size=0,bool context=true) const {
+    Transcript decode(const float* x,int frames,bool defaults=true,const int* hints=nullptr,int size=0,bool context=true,
+                      std::vector<int>* choices=nullptr) const {
         // Transient token IDs are scoped to this request. Skip unsupported terms whole.
         std::vector<std::vector<int>> active;
         if(defaults)active=terms;
@@ -78,6 +80,11 @@ public:
             last=id;
         }
         const int count=int(raw.size());
+        if(choices) {
+            choices->assign(count*fanout,0);
+            for(int i=0;i<count;i++)
+                alternatives(x+pos[i]*vocab,vocab,raw[i],choices->data()+i*fanout);
+        }
         auto corrected=raw;
         float best=0;
         int at=0,checks=0;

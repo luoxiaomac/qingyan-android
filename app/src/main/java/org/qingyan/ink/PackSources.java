@@ -2,6 +2,7 @@
 package org.qingyan.ink;
 
 import android.content.Context;
+import org.qingyan.offline.VoiceModel;
 import java.util.Locale;
 import java.util.TimeZone;
 
@@ -12,28 +13,17 @@ final class PackSources {
     static final int MIRROR_OFFICIAL = 2;
 
     static final String[] MIRROR_LABELS = {
-        "自动选择（国内优先，失败自动切换）",
-        "国内加速（CNB / HF 镜像 / 代理）",
-        "官方源（GitHub / HuggingFace）"
+        "自动选择",
+        "优先用国内镜像",
+        "优先用官方源"
     };
 
     // Convention: chinaUrls come first (ordered by reliability), officialUrl is the canonical upstream.
-    static final PackSources DICT = new PackSources(
-        "dict",
-        "轻言大词典 v7（约 31.0 MiB）",
-        "16 万条 · 就医、出行、家校、购物与日常聊天",
-        "a4c7a6e8a4219f27017793784564d29ae77fb68ba5ee5225ac23fea1f115fcc7",
-        new String[] {
-            "https://gh-proxy.com/https://github.com/luoxiaomac/qingyan-android/releases/download/v0.3.5-preview/qingyan-large-v7.qyd",
-            "https://ghfast.top/https://github.com/luoxiaomac/qingyan-android/releases/download/v0.3.5-preview/qingyan-large-v7.qyd"
-        },
-        "https://github.com/luoxiaomac/qingyan-android/releases/download/v0.3.5-preview/qingyan-large-v7.qyd"
-    );
-
+    // The 160k large dictionary v8 is now bundled directly inside the APK (assets/ink.qyd).
     static final PackSources NEURAL = new PackSources(
         "neural",
-        "4M 神经重排（约 4.3 MiB）",
-        "离线语义重排，显著提升全拼与九键整句首选",
+        "句子排序 · 约 4.3 MiB",
+        "用 4M 模型把更通顺的句子排在前面。",
         Neural.HASH,
         new String[] {
             "https://hf-mirror.com/msime/pinyin-ime-reranker-4M/resolve/9b1234ccf92e1033ce4b77af0b96e04cfbbd53e7/sentence-model.safetensors"
@@ -43,8 +33,8 @@ final class PackSources {
 
     static final PackSources GRAMMAR = new PackSources(
         "gram",
-        "万象简体 LTS .gram（约 366 MiB）",
-        "句内语法与上下文消歧模型，建议 Wi-Fi 下载",
+        "万象语法 · 约 366 MiB",
+        "根据前后文区分同音词。建议用 Wi-Fi 下载。",
         "f524299e34277883f36068ec2cd036bac91d16656c39f66279c91408aa0a742b",
         new String[] {
             "https://cnb.cool/amzxyz/rime-wanxiang/-/releases/download/model/wanxiang-lts-zh-hans.gram",
@@ -54,21 +44,25 @@ final class PackSources {
         "https://github.com/amzxyz/rime-wanxiang-data/releases/download/LTS/wanxiang-lts-zh-hans.gram"
     );
 
-    static final PackSources VOICE = new PackSources(
-        "voice",
-        "SenseVoice 离线语音（约 228 MiB）",
-        "本机中英离线听写，免密钥不联网，建议 Wi-Fi 下载",
-        "c71f0ce00bec95b07744e116345e33d8cbbe08cef896382cf907bf4b51a2cd51",
-        new String[] {
-            "https://hf-mirror.com/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/2365baeacb507f821a0c8120fcee3d484dba7a07/model.int8.onnx"
+    private static final String QWEN_PATH = "/sakasegawa/Qwen3-ASR-0.6B-GGUF/resolve/e6744a19008a6296a361d58868077101e85d210b/Qwen3-ASR-0.6B-Q8_0.gguf";
+    static final PackSources QWEN = new PackSources(
+        "qwen", "Qwen3-ASR 中英版", "下载约 803 MiB，本机精简至 719 MiB",
+        QwenPack.SOURCE,new String[]{
+            "https://hf-cdn.sufy.com"+QWEN_PATH,
+            "https://hf-mirror.com"+QWEN_PATH
         },
-        "https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/2365baeacb507f821a0c8120fcee3d484dba7a07/model.int8.onnx"
+        "https://huggingface.co"+QWEN_PATH
+    );
+    private static final String PARA_PATH = "/csukuangfj/sherpa-onnx-paraformer-zh-2023-09-14/resolve/def027084691107096b5ebba69785756d63de6c5/model.int8.onnx";
+    static final PackSources PARA = new PackSources(
+        "paraformer", "Paraformer 离线语音（约 232 MiB）", "中英混说，配合 AI 整理补标点",
+        VoiceModel.PARA.sha, new String[]{"https://hf-mirror.com"+PARA_PATH},
+        "https://huggingface.co"+PARA_PATH
     );
 
-    static final PackSources[] PRESETS = { DICT, NEURAL, GRAMMAR };
+    static final PackSources[] PRESETS = { NEURAL, GRAMMAR };
 
-    private static final boolean HAS_DICTIONARY = checkDictionary();
-    static boolean hasDictionary() { return HAS_DICTIONARY; }
+    static boolean hasModels() { return PRESETS.length > 0; }
 
     static int mirror(Context context) {
         int m = Cloud.prefs(context).getInt("packMirrorV2", MIRROR_AUTO);
@@ -85,17 +79,6 @@ final class PackSources {
         if ("Asia/Shanghai".equals(tz) || "Asia/Chongqing".equals(tz)
                 || "Asia/Harbin".equals(tz) || "Asia/Urumqi".equals(tz)) return true;
         return "CN".equalsIgnoreCase(Locale.getDefault().getCountry());
-    }
-
-    private static boolean checkDictionary() {
-        for (PackSources preset : PRESETS) {
-            if (preset.url.isEmpty()) continue;
-            try {
-                PackDownload job = new PackDownload(preset.urlsForMirror(MIRROR_AUTO), preset.sha256);
-                if (!job.grammar && !job.neural && !job.onnx) return true;
-            } catch (PackDownload.Failure | IllegalArgumentException ignored) {}
-        }
-        return false;
     }
 
     final String key, label, desc, url, sha256;

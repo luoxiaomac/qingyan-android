@@ -1,6 +1,6 @@
 # 从按键到上屏 · 0.27 的输入与学习边界
 
-这份对照只覆盖离线普通话输入。协议、插件、脚本、其他语种及任意用户配置不在范围内。源码参照 [librime 1.17.0](https://github.com/rime/librime/tree/1.17.0/src/rime)、[Octagram 57d18b9](https://github.com/lotem/librime-octagram/tree/57d18b9f58e5284bd891d559f6bdd16cf60341e9/src) 和 [fcitx5-rime 00be19a](https://github.com/fcitx/fcitx5-rime/tree/00be19a18ea5b5d1748f9fe6f6bad50f42f96781/src)。链接用于追踪设计来源。轻言使用独立的数据结构、实现、测试及分值。模型和大词典支持按需下载或本地导入。下表保留早期解码器设计对照，当前学习规则以 [使用手册](GUIDE.md#隐私与许可) 为准。
+这份对照只覆盖离线普通话输入。协议、插件、脚本、其他语种及任意用户配置不在范围内。源码参照 [librime 1.17.0](https://github.com/rime/librime/tree/1.17.0/src/rime)、[Octagram 57d18b9](https://github.com/lotem/librime-octagram/tree/57d18b9f58e5284bd891d559f6bdd16cf60341e9/src) 和 [fcitx5-rime 00be19a](https://github.com/fcitx/fcitx5-rime/tree/00be19a18ea5b5d1748f9fe6f6bad50f42f96781/src)。链接用于追踪设计来源。轻言使用独立的数据结构、实现、测试及分值。0.3.6 两版均内置 v8 大词典。模型按需下载，也可导入自己的词典。下表保留早期解码器设计对照，当前学习规则以 [使用手册](GUIDE.md#隐私与许可) 为准。
 
 ## 哪一层决定首选
 

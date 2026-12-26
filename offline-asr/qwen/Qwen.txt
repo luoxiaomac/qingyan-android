@@ -1,0 +1,10 @@
+Optional on-device recognizer for ARM64 Android. Model downloaded separately.
+Qwen3-ASR 0.6B (Qwen), Q8_0 experimental reduced vocabulary, 73,728 rows.
+https://huggingface.co/Qwen/Qwen3-ASR-0.6B
+Q8_0 source revision https://huggingface.co/sakasegawa/Qwen3-ASR-0.6B-GGUF/tree/e6744a19008a6296a361d58868077101e85d210b
+Source SHA-256 416e10c15b4a3d9002bd337d18fc450233fdf68502b6e10d1379d2789838afd0
+Modified by Qingyan on device: token selection, merges, control IDs, embedding rows and tensor offsets.
+Modified GGUF SHA-256 81e547279a654472fd0de1ca4e8f45699e8fc341ae64ff1d23bc37188d053792
+speech.cpp d4b53e6091d28e0f127e718aec06eaa433f407dd with experimental split-encoder interfaces
+ggml 2e0321200c448d94b3528ff69e432125967a8430
+See the accompanying MIT and Apache license texts. No API credentials or model included.

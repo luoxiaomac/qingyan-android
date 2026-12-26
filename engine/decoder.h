@@ -7,6 +7,10 @@ struct Word;
 class Dictionary;
 Dictionary& builtin();
 enum class Layout { Letters, Digits };
+constexpr unsigned kFuzzyZh = 1u; // z<->zh, c<->ch, s<->sh
+constexpr unsigned kFuzzyNg = 2u; // an<->ang, en<->eng, in<->ing
+constexpr unsigned kFuzzyNl = 4u; // n<->l
+constexpr unsigned kFuzzyFh = 8u; // f<->h
 constexpr int kChoices = 16;
 struct Candidate {
     char text[3*kLimit+1];
@@ -34,12 +38,12 @@ class Decoder {
 public:
     explicit Decoder(Layout l=Layout::Letters, const LanguageModel* m=nullptr,
                      const Dictionary& source=builtin()): words(source),primary(m),model(m) { clear(l); }
-    void attach(const LanguageModel* m) { primary=m; clear(layout); }
+    void attach(const LanguageModel* m, bool wideBeam=true) { primary=m; wide=wideBeam; clear(layout); }
     const Dictionary& words;
     void clear(Layout l);
     bool push(char key);
     bool pop();
-    bool sync(Layout l,const char* s,const char* reading="",History seed=0);
+    bool sync(Layout l,const char* s,const char* reading="",History seed=0,unsigned fuzzy=0);
     int syllables(const char** dest, int capacity,bool segmentOnly=false) const;
     void suggest(Results& output) const;
     // Offset counts dictionary hits, not screen slots. A negative next means end.
@@ -48,7 +52,19 @@ public:
 private:
     static constexpr int normalBeam=20, beam=36, histories=8, repairSlot=beam+histories, mixedBeam=32;
     static_assert(repairSlot<=64,"rank masks use one bit per source");
-    struct Path { int score; unsigned word; int prev,rank; History context=0; uint64_t fingerprint=0; unsigned char mixed=0, predMixed=0; };
+    struct Path {
+        int score;
+        unsigned word;
+        int16_t prev;
+        int8_t rank;
+        uint8_t flags=0; // bit 0: mixed, bit 1: predMixed
+        History context=0;
+        uint64_t fingerprint=0;
+        bool isMixed() const { return (flags&1)!=0; }
+        bool isPredMixed() const { return (flags&2)!=0; }
+        void setMixed(bool pred) { flags=static_cast<uint8_t>(1|(pred?2:0)); }
+    };
+    static_assert(sizeof(Path)==32,"Path stays compact across all frames");
     struct Frame {
         unsigned suffix[48];
         unsigned node(int span) const { return span>0 && span<=48 ? suffix[span-1] : 0; }
@@ -75,6 +91,8 @@ private:
     Frame frames[kLimit+1];
     const LanguageModel* primary;
     const LanguageModel* model;
+    unsigned fuzzyMask=0;
+    bool wide=true;
     Layout layout;
     int length,locked;
     char lock[kLimit+1];
@@ -85,6 +103,7 @@ private:
     void repairs(Frame& out) const;
     void abbreviate(Frame& out) const;
     void extend(Frame& dst,int start,unsigned id,const Word& word,const Sources& src);
+    void fuzzyExpand(Frame& frame);
     void mix(Frame& frame);
 };
 }

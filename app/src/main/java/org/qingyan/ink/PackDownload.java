@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-MITNC-1.0
 package org.qingyan.ink;
 
+import org.qingyan.offline.VoiceModel;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
@@ -11,16 +12,22 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Locale;
 
-// Created only by the download button. No access to the editor, keyboard or user data.
+// Only explicit downloads or a single file selected by the user. No access to the editor.
 final class PackDownload {
-    interface Progress { void update(long bytes, long total); }
+    interface Progress {
+        void update(long bytes, long total);
+        default void connecting(String host, int attempt, int count) {}
+    }
+    interface LocalSource { InputStream open() throws IOException; }
     static final class Failure extends IOException {
         Failure(String reason) { super(reason); }
     }
     PackDownload next;
-    final boolean grammar,neural,onnx;
+    final boolean grammar,neural,voice;
+    private final QwenPack qwen;
+    private final LocalSource local;
     private final URI[] sources;
-    private final String expected;
+    final String expected;
     private volatile HttpURLConnection connection;
     private volatile boolean cancelled, committing;
 
@@ -29,6 +36,13 @@ final class PackDownload {
     }
 
     PackDownload(String[] urls, String sha) throws Failure {
+        this(urls,sha,null);
+    }
+
+    PackDownload(String[] urls, String sha, QwenPack qwen) throws Failure {
+        local=null;
+        this.qwen=qwen;
+        if(qwen!=null && !QwenPack.SOURCE.equals(sha))throw new Failure("Qwen 源版本不匹配");
         if (urls==null || urls.length==0) throw new Failure("请填写有效的 HTTPS 直链");
         sources = new URI[urls.length];
         boolean isGrammar=false, isNeural=false, isOnnx=false;
@@ -45,6 +59,10 @@ final class PackDownload {
             boolean g = path.endsWith(".gram");
             boolean n = path.endsWith(".safetensors");
             boolean o = path.endsWith(".onnx");
+            if(qwen!=null) {
+                if(!path.endsWith(".gguf"))throw new Failure("Qwen 下载地址无效");
+                o=true;
+            }
             if (!g && !n && !o && !path.endsWith(".qyd"))
                 throw new Failure("链接路径需以 .qyd、.gram、.safetensors 或 .onnx 结尾");
             if (i==0) { isGrammar=g; isNeural=n; isOnnx=o; }
@@ -53,10 +71,28 @@ final class PackDownload {
         }
         grammar = isGrammar;
         neural = isNeural;
-        onnx = isOnnx;
+        voice = isOnnx;
         expected = sha.trim();
         if (!expected.isEmpty() && !expected.matches("[0-9a-fA-F]{64}"))
             throw new Failure("SHA-256 应为 64 位十六进制字符");
+    }
+
+    // A local import can never fall through to an online source.
+    PackDownload(QwenPack qwen, LocalSource source) {
+        this.qwen=java.util.Objects.requireNonNull(qwen);
+        local=java.util.Objects.requireNonNull(source);
+        sources=new URI[0];
+        grammar=neural=false;
+        voice=true;
+        expected=QwenPack.SOURCE;
+    }
+    boolean importing() { return local!=null; }
+
+    VoiceModel voiceModel() {
+        if(!voice)return null;
+        if(qwen!=null)return VoiceModel.QWEN;
+        return VoiceModel.PARA.sha.equalsIgnoreCase(expected)
+                ?VoiceModel.PARA:null;
     }
 
     private static void checkLink(URI uri) throws Failure {
@@ -86,11 +122,26 @@ final class PackDownload {
     }
 
     void fetch(File target, long limit, Progress progress) throws IOException {
+        if(qwen!=null && limit<QwenPack.DOWNLOAD)throw new Failure("文件超过大小限制");
+        if(local!=null){
+            checkCancelled();
+            try(InputStream in=local.open()){
+                if(in==null)throw new Failure("无法读取本地文件");
+                convert(in,target,progress);
+            }catch(IOException error){
+                target.delete();
+                if(cancelled)throw new Failure("导入已取消");
+                if(error instanceof Failure)throw error;
+                throw new Failure("请检查文件是否完整，并确认有足够的可用空间");
+            }
+            return;
+        }
         IOException lastError = null;
         for (int i=0; i<sources.length; i++) {
             checkCancelled();
             boolean hasMore = i + 1 < sources.length;
             try {
+                if(sources.length>1)progress.connecting(sources[i].getHost(),i+1,sources.length);
                 fetchOne(sources[i], target, limit, progress, hasMore ? 7000 : 12000);
                 return;
             } catch (IOException err) {
@@ -135,9 +186,39 @@ final class PackDownload {
         throw new Failure("下载地址跳转过多");
     }
 
+    private void convert(InputStream source, File target, Progress progress) throws IOException {
+        InputStream in=new java.io.FilterInputStream(source){
+            long count,last;
+            @Override public int read(byte[] b,int offset,int length)throws IOException{
+                checkCancelled();
+                int n=super.read(b,offset,length);
+                if(n>0) {
+                    count+=n;
+                    long now=System.nanoTime();
+                    if(last==0 || now-last>=100_000_000L){
+                        progress.update(count,QwenPack.DOWNLOAD);
+                        last=now;
+                    }
+                }
+                return n;
+            }
+        };
+        try(FileOutputStream out=new FileOutputStream(target)){
+            qwen.convert(in,out);
+            checkCancelled();
+            out.getFD().sync();
+            progress.update(QwenPack.DOWNLOAD,QwenPack.DOWNLOAD);
+        }
+    }
+
     private void stream(HttpURLConnection http, File target, long limit, Progress progress) throws IOException {
         long total = http.getContentLengthLong();
         if (total>limit) throw new Failure("文件超过大小限制");
+        if(qwen!=null) {
+            if(total>=0 && total!=QwenPack.DOWNLOAD)throw new Failure("Qwen 下载文件大小不符");
+            try(InputStream in=http.getInputStream()){ convert(in,target,progress); }
+            return;
+        }
         MessageDigest sha = null;
         if (!expected.isEmpty()) {
             try { sha = MessageDigest.getInstance("SHA-256"); }
@@ -150,7 +231,7 @@ final class PackDownload {
             for (int n; (n=in.read(block))!=-1;) {
                 checkCancelled();
                 if (n==0 || n>limit-bytes || (total>=0 && n>total-bytes)) throw new Failure("文件异常或超过大小限制");
-                if (!neural && !onnx && bytes==0 && block[0]!=(grammar ? 'R' : 'Q'))
+                if (!neural && !voice && bytes==0 && block[0]!=(grammar ? 'R' : 'Q'))
                     throw new Failure("内容与文件类型不符");
                 out.write(block,0,n);
                 if (sha!=null) sha.update(block,0,n);

@@ -40,7 +40,7 @@ final class KeyPulse {
     private final VibrationEffect[] tickFx = new VibrationEffect[SCALES.length];
     private boolean usable;
 
-    KeyPulse(QingyanService ime) {
+    KeyPulse(android.content.Context ime) {
         motor = ime.getSystemService(Vibrator.class);
         if (motor == null || !motor.hasVibrator()) return;
         usable = true;

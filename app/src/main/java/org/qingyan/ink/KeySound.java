@@ -42,12 +42,25 @@ final class KeySound {
         loader.execute(() -> sync(clamped));
     }
 
+    // Settings preview waits off the UI thread for this exact style to finish loading.
+    void preview(int style) {
+        configure(style);
+        if (style > 0) loader.execute(() -> {
+            if (desiredStyle == style && audio != null && audio.getRingerMode() == AudioManager.RINGER_MODE_NORMAL)
+                playLoaded(style);
+        });
+    }
+
     void play(int style) {
         if (style <= 0 || style >= LABELS.length || audio == null) return;
         if (audio.getRingerMode() != AudioManager.RINGER_MODE_NORMAL) return;
         if (desiredStyle != style) configure(style);
+        playLoaded(style);
+    }
+
+    private void playLoaded(int style) {
         synchronized (this) {
-            if (loadedStyle != style) return;
+            if (released || desiredStyle != style || loadedStyle != style) return;
             AudioTrack t = tracks[cursor];
             cursor = (cursor + 1) % POOL;
             if (t == null || t.getState() != AudioTrack.STATE_INITIALIZED) return;

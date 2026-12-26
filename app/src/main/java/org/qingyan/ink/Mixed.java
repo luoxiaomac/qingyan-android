@@ -77,12 +77,18 @@ final class Mixed {
     }
 
     static String[] add(java.util.function.Function<String, String> lookup, String raw, String[] pairs) {
+        return add(lookup, null, raw, pairs);
+    }
+
+    static String[] add(java.util.function.Function<String, String> lookup, English dict, String raw, String[] pairs) {
         if (raw.length() < 2 || raw.length() > 36) return pairs;
         Book book = active;
         HashMap<String, String> terms = book.terms;
         String word = terms.get(raw);
-        boolean fullHan = pairs.length > 1 && raw.equals(pairs[1].replace("'", ""));
+        boolean fullHan = pairs.length > 1 && !pairs[1].isEmpty() && raw.equals(pairs[1].replace("'", ""));
+        boolean singleSyl = fullHan && pairs[1].indexOf('\'') < 0;
         boolean ambiguous = word != null && (book.ambiguous.contains(raw) || fullHan);
+        int insertAt = ambiguous && pairs.length > 0 ? 2 : 0;
 
         // 1. Chinese prefix + English term + Chinese suffix (using fast parts + Session Trie lookup)
         if (word == null) {
@@ -103,36 +109,91 @@ final class Mixed {
                     if (after != null) {
                         word = before + term + after;
                         ambiguous = book.ambiguous.contains(sub) || fullHan;
+                        insertAt = ambiguous && pairs.length > 0 ? 2 : 0;
                         break;
                     }
                 }
             }
         }
 
-        // 2. Prefix completion for English tech/daily terms when raw doesn't parse as full Chinese pinyin
-        if (word == null && raw.length() >= 4) {
-            boolean fullPinyin = pairs.length > 1 && !pairs[1].isEmpty()
-                    && pairs[1].replace("'", "").length() >= raw.length();
-            if (!fullPinyin) {
-                String bestKey = null, bestDisplay = null;
-                for (Map.Entry<String, String> e : terms.entrySet()) {
-                    String k = e.getKey();
-                    if (k.length() > raw.length() && k.startsWith(raw)) {
-                        if (bestKey == null || k.length() < bestKey.length()) {
-                            bestKey = k;
-                            bestDisplay = e.getValue();
-                        }
-                    }
-                }
-                if (bestDisplay != null) {
-                    word = bestDisplay;
-                    ambiguous = pairs.length > 0;
+        // 1b. Chinese fast-part prefix + English dictionary word (e.g. kanxiareview -> 看下review)
+        if (word == null && dict != null && !fullHan) {
+            for (int i = 2; i <= raw.length() - 4; i++) {
+                String prefix = raw.substring(0, i);
+                String han = parts.get(prefix);
+                if (han == null) continue;
+                String sub = raw.substring(i);
+                if (dict.exactWeight(sub) >= 140) {
+                    word = han + dict.exactWord(sub);
+                    insertAt = 0;
+                    break;
                 }
             }
         }
 
+        // 2. Exact word from the built-in 18k English dictionary
+        if (word == null && dict != null) {
+            String exact = dict.exactWord(raw);
+            int w = exact != null ? dict.exactWeight(raw) : -1;
+            if (exact != null) {
+                if (fullHan) {
+                    if (singleSyl) {
+                        if ((raw.length() >= 4 && w >= 140)
+                                || (raw.length() == 3 && w >= 165 && Character.isLowerCase(exact.charAt(0)))) {
+                            word = exact;
+                            insertAt = Math.min(6, pairs.length);
+                        }
+                    } else if (raw.length() >= 3 && w >= 135) {
+                        word = exact;
+                        insertAt = 2;
+                    }
+                } else if (raw.length() >= 5) {
+                    word = exact;
+                    insertAt = 0;
+                } else if (raw.length() == 4) {
+                    word = exact;
+                    insertAt = (pairs.length == 0 || (w >= 150 && pairs[0].length() >= 3))
+                            ? 0 : Math.min(2, pairs.length);
+                } else if (raw.length() == 3) {
+                    if (pairs.length == 0) {
+                        word = exact;
+                        insertAt = 0;
+                    } else if (w >= 145) {
+                        word = exact;
+                        insertAt = 2;
+                    }
+                } else if (raw.length() == 2 && w >= 180) {
+                    word = exact;
+                    insertAt = pairs.length > 0 ? 2 : 0;
+                }
+            }
+        }
+
+        // 3. Prefix completion for English tech/daily terms when raw doesn't parse as full Chinese pinyin
+        if (word == null && raw.length() >= 4 && !fullHan) {
+            String bestKey = null, bestDisplay = null;
+            for (Map.Entry<String, String> e : terms.entrySet()) {
+                String k = e.getKey();
+                if (k.length() > raw.length() && k.startsWith(raw)) {
+                    if (bestKey == null || k.length() < bestKey.length()) {
+                        bestKey = k;
+                        bestDisplay = e.getValue();
+                    }
+                }
+            }
+            if (bestDisplay == null && dict != null) bestDisplay = dict.prefixWord(raw);
+            if (bestDisplay != null) {
+                word = bestDisplay;
+                insertAt = pairs.length > 0 ? 2 : 0;
+            }
+        }
+
         if (word == null) return pairs;
-        int at = ambiguous && pairs.length > 0 ? 2 : 0;
+        for (int i = 0; i < pairs.length; i += 2) {
+            if (word.equals(pairs[i])) return pairs;
+        }
+        int at = Math.min(insertAt, Math.min(pairs.length, 30));
+        at -= at & 1;
         String[] out = new String[Math.min(32, pairs.length + 2)];
         System.arraycopy(pairs, 0, out, 0, at);
         out[at] = word;

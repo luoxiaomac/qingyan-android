@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: LicenseRef-MITNC-1.0
 package org.qingyan.ink;
 
+import org.qingyan.offline.VoiceModel;
 import com.sun.net.httpserver.HttpsConfigurator;
 import com.sun.net.httpserver.HttpsServer;
+import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.security.KeyStore;
 import java.security.MessageDigest;
 import java.util.Arrays;
@@ -35,6 +38,7 @@ public final class DownloadTest {
         HttpsServer server=HttpsServer.create(new InetSocketAddress("127.0.0.1",0),0);
         server.setHttpsConfigurator(new HttpsConfigurator(tls));
         AtomicInteger requests=new AtomicInteger();
+        String qwenFile=System.getenv("QY_QWEN_SOURCE");
         byte[] data=new byte[250000];
         data[0]='Q';
         String digest=HexFormat.of().withUpperCase().formatHex(MessageDigest.getInstance("SHA-256").digest(data));
@@ -47,7 +51,15 @@ public final class DownloadTest {
                             path.equals("/loop.qyd") ? path : "http://127.0.0.1/test.qyd";
                     exchange.getResponseHeaders().add("Location",target);
                     exchange.sendResponseHeaders(302,-1);
-                } else if (path.equals("/error.qyd")) exchange.sendResponseHeaders(404,-1);
+                } else if (path.equals("/error.qyd") || path.equals("/error.gguf")) exchange.sendResponseHeaders(404,-1);
+                else if(path.equals("/bad.gguf")){
+                    exchange.sendResponseHeaders(200,0);
+                    exchange.getResponseBody().write(new byte[5354496]);
+                }else if(path.equals("/original.gguf") && qwenFile!=null){
+                    Path source=Path.of(qwenFile);
+                    exchange.sendResponseHeaders(200,Files.size(source));
+                    Files.copy(source,exchange.getResponseBody());
+                }
                 else {
                     boolean gram=path.equals("/model.gram");
                     byte[] bytes=gram ? new byte[]{'R',1,2,3} : data;
@@ -92,12 +104,52 @@ public final class DownloadTest {
             fallback.fetch(target,data.length,ignore);
             assert Arrays.equals(Files.readAllBytes(target.toPath()),data);
             PackDownload voice=new PackDownload(base+"/model.int8.onnx","");
-            assert voice.onnx && !voice.grammar && !voice.neural;
-            PackDownload slow=new PackDownload(base+"/chunk.qyd","");
+            assert voice.voice && !voice.grammar && !voice.neural && voice.voiceModel()==null;
+            assert new PackDownload(base+"/model.onnx",VoiceModel.PARA.sha).voiceModel()==VoiceModel.PARA;
+            assert new PackDownload(base+"/model.onnx",VoiceModel.QWEN.sha).voiceModel()==null;
+            reject(() -> new PackDownload(base+"/model.gguf",QwenPack.SOURCE));
+            if(Files.isRegularFile(Path.of("offline-asr/qwen/rows.txt"))){
+                QwenPack converter=QwenPackTest.converter();
+                int before=requests.get();
+                PackDownload invalid=new PackDownload(converter,()->new ByteArrayInputStream(data));
+                reject(()->invalid.fetch(target,QwenPack.DOWNLOAD,ignore));
+                assert !target.exists() && requests.get()==before;
+                PackDownload cancelledLocal=new PackDownload(converter,()->{throw new AssertionError("opened after cancel");});
+                cancelledLocal.cancel();
+                reject(()->cancelledLocal.fetch(target,QwenPack.DOWNLOAD,ignore));
+                assert requests.get()==before;
+                int[] attempts={0};
+                PackDownload.Progress routes=new PackDownload.Progress(){
+                    public void connecting(String host,int attempt,int count){
+                        assert host.equals("127.0.0.1") && count==3;
+                        attempts[0]++;
+                        assert attempt==attempts[0] && !target.exists();
+                    }
+                    public void update(long bytes,long total){assert total==QwenPack.DOWNLOAD;}
+                };
+                String[] urls={base+"/error.gguf",base+"/bad.gguf",base+"/original.gguf"};
+                PackDownload qwen=new PackDownload(urls,QwenPack.SOURCE,converter);
+                if(qwenFile==null){
+                    reject(()->qwen.fetch(target,QwenPack.DOWNLOAD,routes));
+                    assert !target.exists();
+                }else{
+                    qwen.fetch(target,QwenPack.DOWNLOAD,routes);
+                    assert Files.size(target.toPath())==QwenPack.INSTALLED;
+                    PackDownload local=new PackDownload(converter,()->Files.newInputStream(Path.of(qwenFile)));
+                    assert local.importing() && local.voiceModel()==VoiceModel.QWEN;
+                    local.fetch(target,QwenPack.DOWNLOAD,ignore);
+                    assert Files.size(target.toPath())==QwenPack.INSTALLED;
+                    System.out.println("Qwen HTTPS fallback and local file both verified the full Q8 and trimmed SHA-256");
+                }
+                assert attempts[0]==3 && requests.get()==before+3;
+            }
+            int start=requests.get();
+            PackDownload slow=new PackDownload(new String[]{base+"/chunk.qyd",base+"/a.qyd"},"");
             try {
                 slow.fetch(target,data.length,(n,total) -> slow.cancel());
                 throw new AssertionError("cancel ignored");
             } catch(IOException cancelled) { assert slow.cancelled(); }
+            assert requests.get()==start+1;
             reject(slow::beginCommit);
             System.out.println("Loopback HTTPS, redirects, integrity, streaming limits and cancellation OK");
         } finally {

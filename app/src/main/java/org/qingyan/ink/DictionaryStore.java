@@ -2,6 +2,7 @@
 package org.qingyan.ink;
 
 import android.content.Context;
+import org.qingyan.offline.VoiceModel;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
@@ -66,6 +67,8 @@ final class DictionaryStore {
     static boolean selected(int kind) { return slot(active,kind)!=0; }
     static String current() { return current; }
     static boolean downloading() { return download!=null; }
+    static boolean voiceTransfer() { return downloading() && download.voice; }
+    static boolean importing() { return downloading() && download.importing(); }
     static boolean cancellable() { return downloading() && download.cancellable(); }
     static String progress() { return progress == null ? "" : progress; }
     static int percent() { return percent; }
@@ -99,11 +102,14 @@ final class DictionaryStore {
     }
 
     static void download(Context context,PackDownload job) {
-        if (busy || downloading()) return;
+        download(context,job,null);
+    }
+    static boolean download(Context context,PackDownload job, android.content.SharedPreferences.Editor activation) {
+        if (busy || downloading()) return false;
         Context app=context.getApplicationContext();
         download=job;
         percent=-1;
-        progress="正在连接下载源…";
+        progress=job.importing()?"正在读取本地模型…":"正在连接下载源…";
         notifyStatus();
         // Allow the IME to reload the current pack even during a long transfer.
         new Thread(() -> {
@@ -119,21 +125,33 @@ final class DictionaryStore {
                 for(PackDownload item=job;item!=null;item=item.next) {
                     job.checkCancelled();
                     step++;
-                    String base=item.onnx?"离线语音模型":(item.neural?"4M 模型":(item.grammar?"语法模型":"大词典"));
+                    if(item.voice && (activation==null || item!=job || item.next!=null || item.voiceModel()==null))
+                        throw new PackDownload.Failure("请使用语音输入中的已验证模型");
+                    String base=item.voice?item.voiceModel().label:(item.neural?"4M 模型":(item.grammar?"语法模型":"大词典"));
                     String label=totalSteps>1 ? base+" "+step+"/"+totalSteps : base;
-                    File dest=item.onnx ? voiceStage(app) : staging(app,item.grammar,item.neural);
-                    long limit=item.onnx ? OfflineVoice.MODEL_LIMIT : (item.neural?Neural.SIZE:LIMIT[item.grammar ? GRAMMAR : LEXICON]);
-                    item.fetch(dest,limit,(bytes,total) -> {
-                        int pct=total>0 ? (int)(100*bytes/total) : -1;
-                        String size=android.text.format.Formatter.formatShortFileSize(app,bytes);
-                        main.post(() -> {
-                            if(download!=job || job.cancelled()) return;
-                            percent=pct;
-                            progress=label+" · "+size+(pct<0 ? "" : "  ·  "+pct+"%");
-                            notifyStatus();
-                        });
+                    File dest=item.voice ? voiceStage(app) : staging(app,item.grammar,item.neural);
+                    long limit=item.voice ? (item.voiceModel()==VoiceModel.QWEN?QwenPack.DOWNLOAD:OfflineVoice.MODEL_LIMIT) : (item.neural?Neural.SIZE:LIMIT[item.grammar ? GRAMMAR : LEXICON]);
+                    item.fetch(dest,limit,new PackDownload.Progress(){
+                        String route=job.importing()?" · 本地导入":"";
+                        public void connecting(String host,int attempt,int count){
+                            route=" · 线路 "+attempt+"/"+count;
+                            display(-1,(attempt==1?"正在连接 ":"正在切换至 ")+host+route);
+                        }
+                        public void update(long bytes,long total){
+                            int pct=total>0 ? (int)(100*bytes/total) : -1;
+                            String size=android.text.format.Formatter.formatShortFileSize(app,bytes);
+                            display(pct,label+route+" · "+size+(pct<0 ? "" : "  ·  "+pct+"%"));
+                        }
+                        private void display(int pct,String text){
+                            main.post(() -> {
+                                if(download!=job || job.cancelled()) return;
+                                percent=pct;
+                                progress=text;
+                                notifyStatus();
+                            });
+                        }
                     });
-                    if(item.onnx) voiceItem=item;
+                    if(item.voice) voiceItem=item;
                     else if(item.neural) neuralItem=item;
                     else {
                         if(packHead==null) packHead=packTail=item;
@@ -144,20 +162,21 @@ final class DictionaryStore {
                 if(voiceItem!=null) {
                     voiceItem.beginCommit();
                     File vf=voiceStage(app);
-                    File target=OfflineVoice.modelFile(app);
+                    VoiceModel model=voiceItem.voiceModel();
+                    File target=OfflineVoice.modelFile(app,model);
                     File dir=target.getParentFile();
                     if(dir!=null && !dir.isDirectory() && !dir.mkdirs())
                         throw new PackDownload.Failure("无法创建离线语音目录");
-                    if(target.exists()) target.delete();
-                    if(!vf.renameTo(target)) {
-                        try (InputStream in=new FileInputStream(vf); FileOutputStream out=new FileOutputStream(target)) {
-                            byte[] buf=new byte[65536];
-                            for(int n;(n=in.read(buf))!=-1;) out.write(buf,0,n);
-                            out.getFD().sync();
-                        }
-                        vf.delete();
-                    }
-                    Cloud.prefs(app).edit().putBoolean(OfflineVoice.KEY,true).apply();
+                    // Both private directories are on the same volume. Keep the old file on failure.
+                    if(!vf.renameTo(target))throw new PackDownload.Failure("语音模型保存失败");
+                    main.post(()->{
+                        // The editor contains only the chosen route and already sealed credentials.
+                        activation.apply();
+                        download=null;
+                        message=model.label+" 已启用";
+                        notifyStatus();
+                    });
+                    return;
                 }
                 if(neuralItem!=null) {
                     neuralItem.beginCommit();
@@ -166,7 +185,7 @@ final class DictionaryStore {
                     nf.delete();
                 }
                 if(packHead==null) {
-                    final String doneMsg=voiceItem!=null ? "离线语音模型已下载并启用" : "4M 模型已启用";
+                    final String doneMsg="4M 模型已启用";
                     main.post(()->{
                         download=null;
                         message=doneMsg;
@@ -183,14 +202,17 @@ final class DictionaryStore {
                 });
             } catch (Exception error) {
                 clearStage(app);
-                String reason=error instanceof PackDownload.Failure ? error.getMessage() : "下载失败，请检查网络、地址和可用空间";
+                String reason=error instanceof PackDownload.Failure ? error.getMessage() :
+                        job.importing()?"导入失败，请重新选择本地文件":"下载失败，请检查网络、地址和可用空间";
                 main.post(() -> {
                     download=null;
-                    message=(job.cancelled() ? "下载已取消" : reason)+"，仍用"+current;
+                    message=(job.cancelled() ? (job.importing()?"导入已取消":"下载已取消") : reason)
+                            +(job.voice?"，语音模型未更改":"，仍用"+current);
                     notifyStatus();
                 });
             }
         },"pack-download").start();
+        return true;
     }
     static void cancel() {
         if (!cancellable()) return;
@@ -210,7 +232,7 @@ final class DictionaryStore {
         staging(app,false,true).delete();
         voiceStage(app).delete();
     }
-    // Only called on the dictionary worker. Publish a usable small session before
+    // Only called on the dictionary worker. Publish the bundled session before
     // validating large external files, even if the activity starts before the IME.
     private static void prepare(Context app) {
         if (!cleaned) {
@@ -220,7 +242,8 @@ final class DictionaryStore {
         if (installed) return;
         try (android.content.res.AssetFileDescriptor data=app.getAssets().openFd("ink.qyd")) {
             installed=Session.install(data.getParcelFileDescriptor().getFd(),
-                    data.getStartOffset(),data.getLength());
+                    data.getStartOffset(),data.getLength(),
+                    new File(app.getNoBackupFilesDir(),"builtin-qyd").getAbsolutePath());
         } catch (IOException unavailable) {
             // An external dictionary can still be used.
         }
@@ -394,8 +417,8 @@ final class DictionaryStore {
         if (job!=null) download=null;
         started=true;
         active=selected;
-        current=(slot(active,LEXICON)==0 ? "内置词典" : "外部词典 · "+next.size()+" 条")
-                +(next.hasModel() ? "  /  句内模型已启用" : "  /  基础排序");
+        current=(slot(active,LEXICON)==0 ? "内置大词典（"+next.size()+" 条）" : "外部词典（"+next.size()+" 条）")
+                +(next.hasModel() ? " · 万象语法已启用" : "");
         message=fallback ? "部分文件不可用，已切换到"+current : current;
         offer(next);
         finish();

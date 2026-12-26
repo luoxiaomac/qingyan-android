@@ -69,9 +69,8 @@ struct Image {
             const Record& r=records[i];
             if(r.count>=2 && r.count<=6) ++total;
         }
-        mixedTotal=total;
         mixedRows=total ? static_cast<MixedEntry*>(malloc(sizeof(MixedEntry)*total)) : nullptr;
-        if(total && !mixedRows) return;
+        mixedTotal=mixedRows ? total : 0;
         struct Rank { uint32_t id; int weight; };
         Rank chars[26][64]{};
         Rank graphs[3][64]{};
@@ -244,7 +243,7 @@ bool validImage(const void* data, size_t size, Image& next,bool verified=false) 
     }
     return true;
 }
-// These two files live only beside an app-owned, immutable slot. Neither is
+// Derived indexes live in private storage, bound to a slot or APK range. Neither is
 // accepted as an import. Replacing a slot changes its inode or change time.
 // A failed write or stale receipt always falls back to the full validator.
 struct Identity {
@@ -263,10 +262,20 @@ struct Identity {
     }
 };
 struct Receipt {
-    uint64_t version=2;
+    uint64_t version=4;
+    uint64_t offset=0,length=0;
     uint64_t sorted=0;
     Identity dictionary{},index{};
 };
+struct MixedCacheHeader {
+    uint32_t mixedTotal;
+    uint32_t charTop[26][64];
+    uint32_t digraphTop[3][64];
+    uint8_t charTopN[26];
+    uint8_t digraphTopN[3];
+    uint8_t pad[3];
+};
+static_assert(sizeof(MixedCacheHeader)%4==0 && sizeof(MixedEntry)%4==0);
 struct File {
     int fd;
     ~File() { if(fd>=0) close(fd); }
@@ -284,7 +293,9 @@ struct File {
 struct IndexCache {
     char index[4096],stamp[4096];
     Receipt current;
-    bool init(const char* path,int fd) {
+    bool init(const char* path,int fd,uint64_t offset,uint64_t length) {
+        current.offset=offset;
+        current.length=length;
         if(strlen(path)+8>=sizeof(index) || !current.dictionary.capture(fd)) return false;
         strcpy(index,path); strcat(index,".idx");
         strcpy(stamp,path); strcat(stamp,".stamp");
@@ -297,7 +308,7 @@ struct IndexCache {
         current.sorted=expected.sorted;
         File file{open(index,O_RDONLY|O_CLOEXEC|O_NOFOLLOW)};
         if(file.fd<0 || !current.index.capture(file.fd) ||
-           current.dictionary.bytes!=dictBytes ||
+           current.length!=dictBytes ||
            memcmp(&expected,&current,sizeof(expected))) return false;
         size_t bytes=current.index.bytes;
         if(bytes<sizeof(image.offsets) || bytes>maxBytes ||
@@ -308,8 +319,16 @@ struct IndexCache {
         bool monotonic=image.offsets[0]==0 && image.offsets[676]<=image.count;
         for(int i=0;monotonic && i<676;i++) monotonic=image.offsets[i]<=image.offsets[i+1];
         size_t front=sizeof(image.offsets)+size_t(image.offsets[676])*sizeof(InitialMatch);
-        if(!monotonic || front>bytes ||
-           !image.shortcuts.attach(static_cast<char*>(data)+front,bytes-front,image.count)) {
+        if(!monotonic || front+sizeof(MixedCacheHeader)>bytes) {
+            munmap(data,bytes);
+            return false;
+        }
+        MixedCacheHeader mh{};
+        memcpy(&mh,static_cast<char*>(data)+front,sizeof(mh));
+        front+=sizeof(mh);
+        size_t mixedBytes=size_t(mh.mixedTotal)*sizeof(MixedEntry);
+        if(mh.mixedTotal>image.count || mixedBytes>bytes-front ||
+           !image.shortcuts.attach(static_cast<char*>(data)+front+mixedBytes,bytes-front-mixedBytes,image.count)) {
             munmap(data,bytes);
             return false;
         }
@@ -320,7 +339,30 @@ struct IndexCache {
                 return false;
             }
         }
+        auto* mixed=mh.mixedTotal ? reinterpret_cast<MixedEntry*>(static_cast<char*>(data)+front) : nullptr;
+        for(uint32_t i=0;i<mh.mixedTotal;i++) {
+            if(mixed[i].id>=image.count || mixed[i].signature[7]!=0) {
+                munmap(data,bytes);
+                return false;
+            }
+        }
+        for(int i=0;i<26;i++) {
+            if(mh.charTopN[i]>64) { munmap(data,bytes); return false; }
+            for(int j=0;j<mh.charTopN[i];j++)
+                if(mh.charTop[i][j]>=image.count) { munmap(data,bytes); return false; }
+        }
+        for(int i=0;i<3;i++) {
+            if(mh.digraphTopN[i]>64) { munmap(data,bytes); return false; }
+            for(int j=0;j<mh.digraphTopN[i];j++)
+                if(mh.digraphTop[i][j]>=image.count) { munmap(data,bytes); return false; }
+        }
         image.phrases=phrases;
+        image.mixedTotal=mh.mixedTotal;
+        image.mixedRows=mixed;
+        memcpy(image.charTop,mh.charTop,sizeof(image.charTop));
+        memcpy(image.charTopN,mh.charTopN,sizeof(image.charTopN));
+        memcpy(image.digraphTop,mh.digraphTop,sizeof(image.digraphTop));
+        memcpy(image.digraphTopN,mh.digraphTopN,sizeof(image.digraphTopN));
         image.ordered[0]=current.sorted&1;
         image.ordered[1]=current.sorted&2;
         image.cache=data;
@@ -328,14 +370,22 @@ struct IndexCache {
         return true;
     }
     void save(const Image& image) {
-        if(!image.phrases || !image.shortcuts.complete()) return;
+        if(!image.phrases || !image.shortcuts.complete() || (image.mixedTotal && !image.mixedRows)) return;
         // Never truncate a file that another decoder may still have mapped.
         unlink(stamp);
         unlink(index);
+        MixedCacheHeader mh{};
+        mh.mixedTotal=image.mixedTotal;
+        memcpy(mh.charTop,image.charTop,sizeof(mh.charTop));
+        memcpy(mh.charTopN,image.charTopN,sizeof(mh.charTopN));
+        memcpy(mh.digraphTop,image.digraphTop,sizeof(mh.digraphTop));
+        memcpy(mh.digraphTopN,image.digraphTopN,sizeof(mh.digraphTopN));
         constexpr int flags=O_WRONLY|O_CREAT|O_EXCL|O_CLOEXEC;
         File file{open(index,flags,0600)};
         if(file.fd<0 || !file.send(image.offsets,sizeof(image.offsets)) ||
            !file.send(image.phrases,image.offsets[676]*sizeof(InitialMatch)) ||
+           !file.send(&mh,sizeof(mh)) ||
+           (image.mixedTotal && !file.send(image.mixedRows,size_t(image.mixedTotal)*sizeof(MixedEntry))) ||
            !image.shortcuts.save(file) || fsync(file.fd) || !current.index.capture(file.fd)) return;
         current.sorted=image.ordered[0]+2*image.ordered[1];
         File proof{open(stamp,flags,0600)};
@@ -356,8 +406,8 @@ Dictionary::~Dictionary() {
         else {
             img->shortcuts.release();
             free(img->phrases);
+            free(img->mixedRows);
         }
-        free(img->mixedRows);
         munmap(img->base,img->length);
         free(img);
     }
@@ -368,8 +418,8 @@ unsigned Dictionary::size() const {
     return img ? img->count : 0;
 }
 // Called from synchronized initialization, before opening any session.
-bool Dictionary::map(int fd, int64_t first, int64_t size) {
-    return openImage(fd,first,size,nullptr);
+bool Dictionary::map(int fd, int64_t first, int64_t size,const char* cachePath) {
+    return openImage(fd,first,size,cachePath);
 }
 bool Dictionary::openImage(int fd,int64_t first,int64_t size,const char* privatePath) {
     struct stat st;
@@ -387,11 +437,10 @@ bool Dictionary::openImage(int fd,int64_t first,int64_t size,const char* private
     auto* memory=malloc(sizeof(Image));
     Image* next=memory ? new(memory) Image{} : nullptr;
     IndexCache cache;
-    const bool store=privatePath && cache.init(privatePath,fd);
+    const bool store=privatePath && cache.init(privatePath,fd,first,size);
     if(next && store && cache.reuse(*next,static_cast<const char*>(base)+skip,size_t(size))) {
         next->base=base;
         next->length=length;
-        next->indexMixed();
         data.store(next,std::memory_order_release);
         return true;
     }

@@ -16,6 +16,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.*;
+import static org.qingyan.ink.SettingsCatalog.TITLES;
 
 public class MainActivity extends Activity {
     // Keep the editor task intact when settings are opened from the IME.
@@ -40,8 +41,11 @@ public class MainActivity extends Activity {
     }
     private final android.content.SharedPreferences.OnSharedPreferenceChangeListener neuralWatch=this::onNeuralPrefChanged;
     private void onNeuralPrefChanged(android.content.SharedPreferences p,String k) {
+        if("nine".equals(k) && !isDestroyed() && !isFinishing()){
+            if(home!=null)home.refresh();else syncLayout();
+        }
         if("neural".equals(k) && !isDestroyed() && !isFinishing()) {
-            if(section==HOME) refreshPackSummary();
+            if(home!=null) home.models();
             else if(section==PACKS) packUi.refreshNeuralState();
         }
     }
@@ -53,13 +57,13 @@ public class MainActivity extends Activity {
         android.content.SharedPreferences p=Cloud.prefs(this);
         if(!p.contains("secret") || p.getString("base","").isEmpty()) {
             if(section==TRANSLATE) {
-                Toast.makeText(this,"请先在下方填写并保存大模型 API Key",Toast.LENGTH_SHORT).show();
+                Toast.makeText(this,"请先在「连接翻译服务」中填写并保存 API Key",Toast.LENGTH_SHORT).show();
                 return;
             }
             showDialog(new AlertDialog.Builder(this).setTitle("请先配置大模型")
-                .setMessage("AI 一句话定制复用「AI 与翻译」的大模型接口与密钥，配置一次即可使用。")
+                .setMessage("AI 定制使用「文A 翻译」里的服务密钥。请先连接翻译服务。")
                 .setNegativeButton("取消",null)
-                .setPositiveButton("去配置",(d,w)->startActivity(new Intent(this,getClass()).putExtra("section",TRANSLATE))).create());
+                .setPositiveButton("去配置",(d,w)->open(TRANSLATE)).create());
             return;
         }
         DialogStyle.Palette pal=new DialogStyle.Palette(this);
@@ -246,6 +250,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onDestroy() {
         if(aiJob!=null) { aiJob.cancel(); aiJob=null; }
+        if(controls!=null)controls.release();
         starter.dismiss();
         if(confirmDialog!=null) { confirmDialog.dismiss(); confirmDialog=null; }
         super.onDestroy();
@@ -289,42 +294,31 @@ public class MainActivity extends Activity {
         },"ink-profile").start();
     }
     private static final int IMPORT_PROFILE=16,EXPORT_PROFILE=17,EXPORT_PROFILE_TEXT=18;
-    static final int PICK_PACK = 4, PICK_NEURAL=15;
+    static final int PICK_PACK = 4, PICK_NEURAL=15, PICK_QWEN=19;
+    private VoiceSettings voiceSettings;
     private LinearLayout saveBar;
     Runnable refreshOffline;
-    static final int HOME=0, LOOK=1, TRANSLATE=2, SPEAK=3, PACKS=4, PRIVACY=5;
-    private static final String[] TITLES={"轻言","键盘与手感","AI 与翻译","语音输入","词典与模型","输入与隐私"};
-    private final TextView[] summaries=new TextView[TITLES.length];
-    private TextView activation;
+    private boolean voiceDownloading;
+    // The IME still opens these section IDs directly.
+    static final int HOME=SettingsCatalog.HOME, LOOK=SettingsCatalog.LOOK, TRANSLATE=SettingsCatalog.TRANSLATE,
+            SPEAK=SettingsCatalog.SPEAK, PACKS=SettingsCatalog.PACKS, PRIVACY=SettingsCatalog.PRIVACY,
+            TOUCH=SettingsCatalog.TOUCH, TYPING=SettingsCatalog.TYPING, MORE=SettingsCatalog.MORE, FIND=SettingsCatalog.FIND;
+    private TextView trialButton;
+    private SettingsHome home;
+    private KeyboardSettings controls;
     private int section;
-    private void open(int index) {
-        startActivity(new Intent(this,MainActivity.class).putExtra("section",index));
+    void open(int index) { open(index,""); }
+    void open(int index,String anchor) {
+        startActivity(new Intent(this,MainActivity.class).putExtra("section",index).putExtra("anchor",anchor));
     }
-    private boolean selected() {
+    boolean selected() {
         String name=Settings.Secure.getString(getContentResolver(),Settings.Secure.DEFAULT_INPUT_METHOD);
         return name!=null && name.startsWith(getPackageName()+"/");
     }
     private void refreshHome() {
-        if(section!=HOME) return;
-        boolean active=selected();
-        boolean enabled=active || enabled();
-        activation.setText(active?"✓  使用中":enabled?"切换键盘":"启用键盘");
-        activation.setContentDescription(active?"已使用轻言，点击切换键盘":activation.getText());
-        activation.setTextColor(active?accentColor:0xffffffff);
-        activation.setBackground(shape(active?tintColor:0xff107258,20));
-        android.content.SharedPreferences p=Cloud.prefs(this);
-        summaries[LOOK].setText(Appearance.themeName(p));
-        summaries[TRANSLATE].setText(p.contains("secret")?Cloud.LANG[p.getInt("language",1)].split("（")[0]:"未设置");
-        summaries[SPEAK].setText(OfflineVoice.enabled(p)?(OfflineVoice.installed(this)?"离线中文":"离线包未安装"):p.contains("voiceSecret")?new String[]{"Whisper","腾讯","豆包"}[p.getInt("speech",0)]:"未设置");
-        summaries[PRIVACY].setText(p.getBoolean("learn",true)?"学习已开":"学习已关");
-        refreshPackSummary();
-    }
-    private void refreshPackSummary() {
-        android.content.SharedPreferences p=Cloud.prefs(this);
-        summaries[PACKS].setText(DictionaryStore.downloading()?"下载中":
-                (DictionaryStore.selected(DictionaryStore.LEXICON)?"外部词典":"内置词典")+
-                (DictionaryStore.selected(DictionaryStore.GRAMMAR)?" · 语法":"")+
-                (p.getBoolean("neural",false)?" · 4M":""));
+        if(trialButton!=null) trialButton.setText(selected()?"试打":enabled()?"选轻言":"去开启");
+        if(home!=null)home.refresh();
+        else syncLayout();
     }
     // The system picker can change the active IME without pausing this page.
     private final android.database.ContentObserver imeChange=new android.database.ContentObserver(
@@ -333,28 +327,43 @@ public class MainActivity extends Activity {
             if(!isDestroyed() && !isFinishing()) refreshHome();
         }
     };
-    private boolean enabled() {
+    boolean enabled() {
         InputMethodManager manager=getSystemService(InputMethodManager.class);
         for(android.view.inputmethod.InputMethodInfo info:manager.getEnabledInputMethodList()) {
             if(getPackageName().equals(info.getPackageName())) return true;
         }
         return false;
     }
-    private void activate() {
-        if(enabled()) { getSystemService(InputMethodManager.class).showInputMethodPicker(); return; }
-        startActivity(new Intent(Settings.ACTION_INPUT_METHOD_SETTINGS));
+    void activate() {
+        try {
+            if(enabled()) getSystemService(InputMethodManager.class).showInputMethodPicker();
+            else startActivity(new Intent(Settings.ACTION_INPUT_METHOD_SETTINGS));
+        } catch(android.content.ActivityNotFoundException | SecurityException unavailable) {
+            Toast.makeText(this,"请在系统设置中搜索「输入法」，开启并选择轻言",Toast.LENGTH_LONG).show();
+        }
     }
     private final DictionaryStore.Status onStatus = (text,busy,external,grammar) -> {
-        if(!busy && section==HOME && Intent.ACTION_MAIN.equals(getIntent().getAction())) starter.prompt(this,null);
-        if(section==HOME) { refreshPackSummary(); return; }
+        if(home!=null) { home.models(); return; }
+        if(section==SPEAK && refreshOffline!=null) {
+            refreshOffline.run();
+            if(!busy && voiceDownloading) Toast.makeText(this,text,Toast.LENGTH_SHORT).show();
+            voiceDownloading=DictionaryStore.downloading();
+        }
         if(section==PACKS) packUi.onStatus(text,busy,external,grammar);
     };
+
+    @Override public void onWindowFocusChanged(boolean focus) {
+        super.onWindowFocusChanged(focus);
+        if(focus && !isFinishing() && (home!=null || trialButton!=null))refreshHome();
+    }
 
     @Override protected void onResume() {
         super.onResume();
         if(refreshOffline!=null) refreshOffline.run();
-        if(section==HOME) getContentResolver().registerContentObserver(
-                Settings.Secure.getUriFor(Settings.Secure.DEFAULT_INPUT_METHOD),false,imeChange);
+        if(section==HOME) {
+            getContentResolver().registerContentObserver(Settings.Secure.getUriFor(Settings.Secure.DEFAULT_INPUT_METHOD),false,imeChange);
+            getContentResolver().registerContentObserver(Settings.Secure.getUriFor(Settings.Secure.ENABLED_INPUT_METHODS),false,imeChange);
+        }
         Cloud.prefs(this).registerOnSharedPreferenceChangeListener(neuralWatch);
         refreshHome();
         packUi.refreshNeuralLabel();
@@ -372,6 +381,10 @@ public class MainActivity extends Activity {
         super.onActivityResult(request,result,data);
         if(request==IMPORT_PROFILE || request==EXPORT_PROFILE || request==EXPORT_PROFILE_TEXT) {
             if(result==RESULT_OK && data!=null) profileResult(request,data.getData());
+            return;
+        }
+        if(request==PICK_QWEN && voiceSettings!=null && result==RESULT_OK && data!=null){
+            voiceSettings.importQwen(data.getData());
             return;
         }
         if(section!=PACKS) return;
@@ -429,14 +442,26 @@ public class MainActivity extends Activity {
 
     Spinner options(LinearLayout panel,String[] values,int selected) {
         Spinner pick=new Spinner(this);
-        ArrayAdapter<String> a=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,values);
-        a.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        ArrayAdapter<String> a=new ArrayAdapter<String>(this,android.R.layout.simple_spinner_item,values){
+            private View item(int i,View reuse,boolean popup){
+                TextView t=reuse instanceof TextView?(TextView)reuse:label("",15,textColor,false);
+                t.setText(getItem(i));
+                t.setTextColor(textColor);
+                t.setGravity(Gravity.CENTER_VERTICAL);
+                t.setPadding(dp(popup?16:6),dp(9),dp(6),dp(9));
+                t.setMinHeight(dp(48));
+                return t;
+            }
+            @Override public View getView(int i,View v,android.view.ViewGroup p){return item(i,v,false);}
+            @Override public View getDropDownView(int i,View v,android.view.ViewGroup p){return item(i,v,true);}
+        };
+        pick.setPopupBackgroundDrawable(shape(cardColor,12));
         pick.setAdapter(a);
-        pick.setSelection(selected);
+        pick.setSelection(Math.min(values.length-1,Math.max(0,selected)));
         LinearLayout wrap=new LinearLayout(this);
         wrap.setBackground(bordered(fieldColor,12,lineColor,1));
         wrap.setPadding(dp(8),0,dp(4),0);
-        wrap.addView(pick,-1,dp(44));
+        wrap.addView(pick,-1,-2);
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);
         lp.topMargin=dp(8);
         panel.addView(wrap,lp);
@@ -449,23 +474,32 @@ public class MainActivity extends Activity {
         caption.setPadding(0,dp(8),dp(12),0);
         row.addView(caption);
         LinearLayout box=new LinearLayout(this);
-        row.addView(box,new LinearLayout.LayoutParams(0,-2,1));
+        if(compact()){
+            row.setOrientation(LinearLayout.VERTICAL);
+            row.addView(box,-1,-2);
+        }else row.addView(box,new LinearLayout.LayoutParams(0,-2,1));
         Spinner select=options(box,values,current);
         select.setPrompt(name);
         parent.addView(row);
         return select;
     }
+    LinearLayout cardBox(){
+        LinearLayout box=new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setBackground(bordered(cardColor,20,lineColor,1));
+        box.setPadding(dp(16),dp(16),dp(16),dp(16));
+        return box;
+    }
     LinearLayout card(LinearLayout body,String title) {
-        LinearLayout section=new LinearLayout(this);
-        section.setOrientation(LinearLayout.VERTICAL);
-        section.setBackground(bordered(cardColor,20,lineColor,1));
-        section.setPadding(dp(18),dp(18),dp(18),dp(18));
+        LinearLayout box=cardBox();
         TextView head=label(title,17,textColor,true);
         head.setPadding(0,0,0,dp(6));
-        section.addView(head);
-        body.addView(new View(this),1,dp(14));
-        body.addView(section);
-        return section;
+        if(android.os.Build.VERSION.SDK_INT>=28)head.setAccessibilityHeading(true);
+        box.addView(head);
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);
+        lp.topMargin=dp(12);
+        body.addView(box,lp);
+        return box;
     }
     void select(Spinner picker,java.util.function.IntConsumer apply) {
         picker.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
@@ -473,7 +507,7 @@ public class MainActivity extends Activity {
             public void onItemSelected(AdapterView<?> p,View v,int i,long id) { apply.accept(i); }
         });
     }
-    private LinearLayout pickerRow(LinearLayout parent,String title,String[] values,int initial,java.util.function.IntConsumer onPick) {
+    LinearLayout pickerRow(LinearLayout parent,String title,String[] values,int initial,java.util.function.IntConsumer onPick) {
         int[] cur={Math.max(0,Math.min(values.length-1,initial))};
         LinearLayout row=new LinearLayout(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
@@ -484,6 +518,7 @@ public class MainActivity extends Activity {
         TextView val=label(values[cur[0]]+"  ▾",13,accentColor,true);
         val.setBackground(DialogStyle.pill(tintColor,lineColor,dp(11),0,0));
         val.setPadding(dp(11),dp(7),dp(11),dp(7));
+        val.setMaxWidth(Math.max(dp(116),Math.min(dp(200),getResources().getDisplayMetrics().widthPixels/2-dp(30))));
         row.addView(val,-2,-2);
         row.setOnClickListener(v->{
             String[] menuItems=new String[values.length];
@@ -498,15 +533,14 @@ public class MainActivity extends Activity {
         return row;
     }
 
-    private void addThemeStrip(LinearLayout appearance, android.content.SharedPreferences p) {
+    void addThemeStrip(LinearLayout appearance, android.content.SharedPreferences p) {
         boolean systemDark=(getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
                 == android.content.res.Configuration.UI_MODE_NIGHT_YES;
         java.util.List<Appearance.CustomTheme> custom=Appearance.customThemes(p);
         int total=Appearance.THEMES.length+custom.size();
         int[] selected={Appearance.theme(p)};
-        TextView system=action("跟随系统",false,v->{});
+        int columns=compact() || getResources().getConfiguration().screenWidthDp<380?2:4;
         View[] cards=new View[total];
-        cards[0]=system;
         Runnable refresh=()->{
             for(int i=0;i<cards.length;i++) {
                 boolean active=i==selected[0];
@@ -514,17 +548,16 @@ public class MainActivity extends Activity {
                 cards[i].setBackground(bordered(active?tintColor:fieldColor,15,
                         active?accentColor:lineColor,active?2:1));
             }
-            system.setText(selected[0]==0?"跟随系统 ✓":"跟随系统");
         };
         LinearLayout row=null;
-        for(int i=1;i<total;i++) {
+        for(int i=0;i<total;i++) {
             final int id=i;
             final boolean isCustom=i>=Appearance.THEMES.length;
             final int customIdx=i-Appearance.THEMES.length;
-            if((i-1)%3==0) {
+            if(i%columns==0) {
                 row=new LinearLayout(this);
                 LinearLayout.LayoutParams rlp=new LinearLayout.LayoutParams(-1,-2);
-                if(i>1) rlp.topMargin=dp(8);
+                if(i>0) rlp.topMargin=dp(8);
                 appearance.addView(row,rlp);
             }
             Appearance colors=isCustom ? Appearance.previewCustom(custom.get(customIdx),systemDark)
@@ -533,7 +566,7 @@ public class MainActivity extends Activity {
             LinearLayout item=new LinearLayout(this);
             item.setOrientation(LinearLayout.VERTICAL);
             item.setGravity(Gravity.CENTER);
-            item.setPadding(dp(7),dp(9),dp(7),dp(8));
+            item.setPadding(dp(4),dp(9),dp(4),dp(8));
             LinearLayout swatch=new LinearLayout(this);
             swatch.setOrientation(LinearLayout.VERTICAL);
             swatch.setBackground(bordered(colors.surface,9,colors.neumorphic?colors.rim:colors.divider,1));
@@ -565,7 +598,7 @@ public class MainActivity extends Activity {
             item.addView(caption,-1,-2);
             cards[i]=item;
             LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);
-            if((i-1)%3>0) lp.leftMargin=dp(7);
+            if(i%columns>0) lp.leftMargin=dp(7);
             row.addView(item,lp);
             item.setOnClickListener(v->{
                 selected[0]=id;
@@ -585,163 +618,44 @@ public class MainActivity extends Activity {
                 });
             }
         }
-        int rem=(total-1)%3;
+        int rem=total%columns;
         if(rem!=0 && row!=null) {
-            for(int k=rem;k<3;k++) {
+            for(int k=rem;k<columns;k++) {
                 LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(0,1,1);
                 sp.leftMargin=dp(7);
                 row.addView(new View(this),sp);
             }
         }
         if(!custom.isEmpty()) note(appearance,"长按自定义主题可删除。");
-        system.setOnClickListener(v->{
-            selected[0]=0;
-            p.edit().putInt("theme",0).remove("palette").apply();
-            refresh.run();
-        });
-        LinearLayout actions=new LinearLayout(this);
-        LinearLayout.LayoutParams actLp=new LinearLayout.LayoutParams(-1,dp(44));
+        LinearLayout.LayoutParams actLp=new LinearLayout.LayoutParams(-1,-2);
         actLp.topMargin=dp(10);
-        appearance.addView(actions,actLp);
-        actions.addView(system,new LinearLayout.LayoutParams(0,-1,1));
-        actions.addView(new View(this),dp(8),1);
-        actions.addView(action("AI 生成皮肤",true,v->openAiCustomize()),new LinearLayout.LayoutParams(0,-1,1));
+        appearance.addView(action("用 AI 设计皮肤",false,v->openAiCustomize()),actLp);
         refresh.run();
     }
 
     private void addSettings(LinearLayout body) {
-        android.content.SharedPreferences p=Cloud.prefs(this);
-        if(section==TRANSLATE || section==SPEAK) { saveBar=ServiceSettings.build(this,body,section==SPEAK); return; }
-        LinearLayout appearance=card(body,section==LOOK?"键盘主题":"剪贴板");
-        if(section==LOOK) {
-            addThemeStrip(appearance,p);
-            LinearLayout.LayoutParams btnLp=new LinearLayout.LayoutParams(-1,dp(44));
-            btnLp.topMargin=dp(8);
-            appearance.addView(action("工具栏快捷键",false,v->showDialog(Appearance.customize(this))),btnLp);
-            appearance=card(body,"布局与手感");
-            boolean isNine=p.contains("nine")?p.getBoolean("nine",false)
-                    :getSharedPreferences("layout",MODE_PRIVATE).getBoolean("nine",false);
-            pickerRow(appearance,"拼音布局",new String[]{"全拼 · 26 键","九键 · T9"},isNine?1:0,i->{
-                boolean want=i==1;
-                p.edit().putBoolean("nine",want).apply();
-                getSharedPreferences("layout",MODE_PRIVATE).edit().putBoolean("nine",want).apply();
-            });
-            String[] pulseShort={"关闭","1 档 很轻","2 档 轻柔","3 档 适中","4 档 清脆","5 档 硬件清脆","6 档 原生扎实"};
-            pickerRow(appearance,"按键震动",pulseShort,KeyPulse.level(p),
-                    i -> p.edit().putInt("pulse",i).putBoolean("pulseV2",true).apply());
-            if(android.os.Build.VERSION.SDK_INT>=35)
-                note(appearance,"需同时开启系统键盘震动。");
-            String[] soundShort={"关闭","茶轴","麻将音","水滴"};
-            pickerRow(appearance,"按键音效",soundShort,Math.max(0,Math.min(soundShort.length-1,p.getInt("keySound",0))),
-                    i -> p.edit().putInt("keySound",i).apply());
-            pickerRow(appearance,"单手模式",new String[]{"关闭","贴左","贴右"},Math.max(0,Math.min(2,p.getInt("oneHand",0))),
-                    i -> p.edit().putInt("oneHand",i).apply());
-            toggle(appearance,"折叠屏展开自动分体（26 键）","splitFold",true);
-            note(appearance,"展开大屏时左右分体便于双手打字，单手模式开启时保持单手。");
-            String[] candShort={"偏小","适中（默认）","偏大","特大"};
-            pickerRow(appearance,"候选字号",candShort,Keyboard.candidateTier(p),
-                    i -> p.edit().putInt("candidateSize",i).apply());
-            pickerRow(appearance,"按键字号",candShort,Keyboard.keyFontTier(p),
-                    i -> p.edit().putInt("keyFontSize",i).apply());
-            toggle(appearance,"按键微弹动画","motion",true);
-            toggle(appearance,"按键气泡","bubble",true);
-            toggle(appearance,"输入框内预览","inline",false);
-            pickerRow(appearance,"上标手势",new String[]{"上滑","下滑","关闭"},p.getInt("symbolSwipe",0),
-                    i->p.edit().putInt("symbolSwipe",i).apply());
-            TextView size=label("",13,subtleColor,false);
-            size.setPadding(0,dp(10),0,0);
-            appearance.addView(size);
-            android.widget.SeekBar height=new android.widget.SeekBar(this);
-            height.setMax(40);
-            height.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener(){
-                public void onProgressChanged(android.widget.SeekBar b,int value,boolean user) {
-                    size.setText("键盘高度 "+(value+85)+"%"+(value==13?" · 默认":""));
-                    if(user && !b.isPressed()) p.edit().putInt("height",value+85).apply();
-                }
-                public void onStartTrackingTouch(android.widget.SeekBar b) {}
-                public void onStopTrackingTouch(android.widget.SeekBar b) {
-                    p.edit().putInt("height",b.getProgress()+85).apply();
-                }
-            });
-            int percent=p.getInt("height",98);
-            height.setProgress(percent-85);
-            size.setText("键盘高度 "+percent+"%"+(percent==98?" · 默认":""));
-            height.setContentDescription("键盘高度");
-            appearance.addView(height,-1,dp(42));
-            EditText trial=field("点这里试打",InputType.TYPE_CLASS_TEXT);
-            appearance.addView(trial,-1,dp(48));
-
-            LinearLayout voiceCard=card(body,"长按空格听写");
-            Switch hold=option(voiceCard,"长按空格听写",p.getBoolean("spaceSpeech",true));
-            LinearLayout speedWrap=pickerRow(voiceCard,"长按触发",new String[]{"快速 · 120ms","标准 · 220ms","稳妥 · 400ms"},
-                    p.getInt("holdMode",1),i->p.edit().putInt("holdMode",i).apply());
-            LinearLayout warm=new LinearLayout(this);
-            warm.setOrientation(LinearLayout.VERTICAL);
-            voiceCard.addView(warm,-1,-2);
-            toggle(warm,"按下即预录","spacePreRoll",true);
-            note(warm,"提前缓冲减少开头漏字，短按或横滑自动丢弃不上传。");
-            warm.setVisibility(hold.isChecked()?View.VISIBLE:View.GONE);
-            speedWrap.setVisibility(hold.isChecked()?View.VISIBLE:View.GONE);
-            hold.setOnCheckedChangeListener((v,on)->{
-                p.edit().putBoolean("spaceSpeech",on).apply();
-                warm.setVisibility(on?View.VISIBLE:View.GONE);
-                speedWrap.setVisibility(on?View.VISIBLE:View.GONE);
-            });
-
-            LinearLayout profiles=card(body,"配置与分享");
-            note(profiles,"导入或导出 JSON 配置，自动排除密钥、学习与剪贴板。");
-            LinearLayout pair=new LinearLayout(this);
-            LinearLayout.LayoutParams pairLp=new LinearLayout.LayoutParams(-1,dp(46));
-            pairLp.topMargin=dp(10);
-            profiles.addView(pair,pairLp);
-            pair.addView(action("导入配置",false,v->profileFile(IMPORT_PROFILE)),new LinearLayout.LayoutParams(0,-1,1));
-            pair.addView(new View(this),dp(10),1);
-            pair.addView(action("导出配置",false,v->showDialog(DialogStyle.menu(this,"导出配置",
-                    new String[]{"仅导出外观与预设（推荐分享）","包含自定义短语与提示词"},
-                    idx->profileFile(idx==0 ? EXPORT_PROFILE : EXPORT_PROFILE_TEXT)))),new LinearLayout.LayoutParams(0,-1,1));
+        if(section==SPEAK) {
+            voiceSettings=new VoiceSettings(this,body);
+            saveBar=voiceSettings.build();
             return;
         }
-        toggle(appearance,"验证码提示","codes",true);
-        toggle(appearance,"识别链接 / 手机号 / 单号","smartClip",false);
-        toggle(appearance,"剪贴板历史（最近 12 条）","clips",false);
-        note(appearance,"仅在本机内存处理，退出清空；AI 怎么回已移至「AI 与翻译」。");
-        appearance=card(body,"拼音与联想");
-        toggle(appearance,"输出繁体中文","traditional",false);
-        toggle(appearance,"中英/数字自动空格（盘古之白）","panguSpace",true);
-        toggle(appearance,"成对符号自动补全与双删","autoPair",true);
-        toggle(appearance,"动态热区纠偏","dynamicHitbox",true);
-        toggle(appearance,"算式与日期候选","smartCalc",true);
-        note(appearance,"输入 rq / sj / xq 或 12*3= 即出结果。");
-        toggle(appearance,"词语联想","wordAssoc",true);
-        toggle(appearance,"Emoji 联想","emojiSuggest",true);
-        toggle(appearance,"颜文字联想","emoticonSuggest",true);
-        toggle(appearance,"英文选词补空格","englishSpace",true);
-        toggle(appearance,"全拼模糊音","fuzzy",false);
-        toggle(appearance,"本机学习与联想","learn",true);
-        toggle(appearance,"光标前四字上下文","cursorContext",true);
-        appearance.addView(new View(this),1,dp(14));
-        appearance.addView(action("管理快捷短语（文本替换）",false,v->openPhrasesManager()),-1,dp(46));
-        note(appearance,"输入自定义缩写（如 yx / dz）直接出预设文本，随时增删。");
-        appearance.addView(new View(this),1,dp(8));
-        appearance.addView(action("管理已学词",false,v->manageLearnedWords()),-1,dp(46));
-        note(appearance,"长按候选也可删除学习记录。词典原有的词仍可正常出现。");
-        TextView wipe=action("清空学习与热区记录",false,v->{
-            showDialog(new AlertDialog.Builder(this).setTitle("清空记录？").setMessage("将删除已学词、热区偏移、最近使用的表情和符号，无法恢复。")
-                .setNegativeButton("取消",null).setPositiveButton("清空",(dialog,n)->{
-                    LearningStore.get(p);
-                    LearningStore.deleted(true);
-                }).create());
-        });
-        wipe.setTextColor((night?0xffffa69d:0xffaa5049));
-        wipe.setBackground(shape((night?0xff422e2c:0xfffcf1ef),14));
-        appearance.addView(wipe,-1,dp(46));
+        if(section==TRANSLATE) { saveBar=ServiceSettings.build(this,body,false); return; }
+        controls=new KeyboardSettings(this,body);
+        controls.build(section);
     }
 
-    private void manageLearnedWords() {
+    void importProfile(){profileFile(IMPORT_PROFILE);}
+    void exportProfile(){
+        showDialog(DialogStyle.menu(this,"导出设置",
+                new String[]{"只分享外观与预设","也包含我的短语和提示词"},
+                idx->profileFile(idx==0 ? EXPORT_PROFILE : EXPORT_PROFILE_TEXT)));
+    }
+
+    void manageLearnedWords() {
         Personal personal=LearningStore.get(Cloud.prefs(this));
         String[] words=personal.words();
         if(words.length==0) {
-            Toast.makeText(this,"还没有已学词",Toast.LENGTH_SHORT).show();
+            Toast.makeText(this,"还没有已学词。多次点选同一个词后，会在这里看到它。",Toast.LENGTH_LONG).show();
             return;
         }
         boolean[] checked=new boolean[words.length];
@@ -777,6 +691,8 @@ public class MainActivity extends Activity {
         v.setTextSize(15);
         v.setTextColor(textColor);
         v.setMinHeight(dp(50));
+        v.setSwitchPadding(dp(10));
+        v.setPadding(0,dp(6),0,dp(6));
         v.setChecked(checked);
         panel.addView(v,-1,-2);
         return v;
@@ -791,14 +707,14 @@ public class MainActivity extends Activity {
         return Math.round(value * getResources().getDisplayMetrics().density);
     }
 
-    private GradientDrawable shape(int color, int radius) {
+    GradientDrawable shape(int color, int radius) {
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(color);
         bg.setCornerRadius(dp(radius));
         return bg;
     }
 
-    private GradientDrawable bordered(int color, int radius, int strokeColor, int strokeDp) {
+    GradientDrawable bordered(int color, int radius, int strokeColor, int strokeDp) {
         GradientDrawable bg = shape(color, radius);
         bg.setStroke(Math.max(1, dp(strokeDp)), strokeColor);
         return bg;
@@ -816,6 +732,8 @@ public class MainActivity extends Activity {
     TextView action(String text, boolean solid, View.OnClickListener onClick) {
         TextView v = label(text, 15, solid ? 0xffffffff : accentColor, true);
         v.setGravity(Gravity.CENTER);
+        v.setMinHeight(dp(48));
+        v.setPadding(dp(6),dp(6),dp(6),dp(6));
         StateListDrawable bg = new StateListDrawable();
         bg.addState(new int[]{android.R.attr.state_pressed}, shape(solid ? 0xff0b5344 : lineColor, 14));
         bg.addState(new int[]{}, solid ? shape(0xff0f735d, 14) : shape(tintColor, 14));
@@ -826,135 +744,59 @@ public class MainActivity extends Activity {
 
     private final KeyArt art=new KeyArt();
     private View icon(int kind) { return icon(kind,accentColor); }
-    private View icon(int kind,int tint) {
+    View icon(int kind,int tint) {
         return new View(this) {
             @Override protected void onDraw(android.graphics.Canvas c) {
                 art.icon(c,kind,getWidth()*.5f,getHeight()*.5f,dp(22),tint);
             }
         };
     }
-    private void entry(LinearLayout list,int index,int glyph,int tint) {
-        if(list.getChildCount()>0) {
-            View rule=new View(this);
-            rule.setBackgroundColor(lineColor);
-            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,1);
-            lp.leftMargin=dp(62);
-            list.addView(rule,lp);
-        }
-        LinearLayout row=new LinearLayout(this);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(15),0,dp(15),0);
-        row.setMinimumHeight(dp(62));
-        View symbol=icon(glyph,tint);
-        symbol.setBackground(shape((tint & 0xffffff)|0x16000000,11));
-        row.addView(symbol,dp(35),dp(35));
-        TextView text=label(TITLES[index],16,textColor,true);
-        text.setPadding(dp(12),dp(10),0,dp(10));
-        row.addView(text,new LinearLayout.LayoutParams(0,-2,1));
-        TextView value=label("",13,subtleColor,false);
-        value.setMaxWidth(dp(150));
-        value.setSingleLine(true);
-        value.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        summaries[index]=value;
-        row.addView(value);
-        TextView arrow=label("›",23,0xff90a59d,false);
-        arrow.setPadding(dp(9),0,0,dp(3));
-        row.addView(arrow);
-        row.setBackground(new android.graphics.drawable.RippleDrawable(
-                android.content.res.ColorStateList.valueOf(0x22137962),null,shape(cardColor,18)));
-        row.setOnClickListener(v->open(index));
-        list.addView(row);
+    boolean compact(){
+        android.content.res.Configuration c=getResources().getConfiguration();
+        return c.screenWidthDp<360 || c.fontScale>1.15f;
     }
-    private LinearLayout group(LinearLayout body) {
-        LinearLayout list=new LinearLayout(this);
-        list.setOrientation(LinearLayout.VERTICAL);
-        list.setBackground(shape(cardColor,22));
 
-        body.addView(list,-1,-2);
-        return list;
+    private TextView[] layoutOptions;
+    boolean nine(){
+        return Cloud.prefs(this).getBoolean("nine",getSharedPreferences("layout",MODE_PRIVATE).getBoolean("nine",false));
     }
-    private LinearLayout category(LinearLayout body,String title) {
-        TextView caption=label(title,13,subtleColor,true);
-        caption.setPadding(dp(6),dp(21),0,dp(8));
-        body.addView(caption);
-        return group(body);
+    LinearLayout layoutChoice(){
+        LinearLayout group=new LinearLayout(this);
+        group.setPadding(dp(4),dp(4),dp(4),dp(4));
+        group.setBackground(shape(night?0xff22372f:0xffe3efea,17));
+        layoutOptions=new TextView[2];
+        for(int i=0;i<2;i++){
+            boolean want=i==1;
+            TextView button=label(want?"九键拼音":"全拼 26 键",15,textColor,true);
+            button.setGravity(Gravity.CENTER);
+            button.setMinHeight(dp(48));
+            button.setOnClickListener(v->{
+                if(nine()==want)return;
+                Cloud.prefs(this).edit().putBoolean("nine",want).apply();
+                getSharedPreferences("layout",MODE_PRIVATE).edit().putBoolean("nine",want).apply();
+                syncLayout();
+            });
+            group.addView(button,new LinearLayout.LayoutParams(0,-2,1));
+            layoutOptions[i]=button;
+        }
+        syncLayout();
+        return group;
     }
-    private void home(LinearLayout body) {
-        LinearLayout header=new LinearLayout(this);
-        header.setGravity(Gravity.CENTER_VERTICAL);
-        ImageView logo=new ImageView(this);
-        logo.setImageResource(R.drawable.mark);
-        header.addView(logo,dp(49),dp(49));
-        LinearLayout brand=new LinearLayout(this);
-        brand.setPadding(dp(12),0,0,0);
-        brand.setOrientation(LinearLayout.VERTICAL);
-        brand.addView(label("轻言",25,textColor,true));
-        TextView caption=label("QINGYAN",10,subtleColor,true);
-        caption.setLetterSpacing(.18f);
-        brand.addView(caption);
-        header.addView(brand,new LinearLayout.LayoutParams(0,-2,1));
-        activation=action("启用键盘",true,v->activate());
-        activation.setTextSize(13);
-        header.addView(activation,dp(98),dp(44));
-        body.addView(header);
-        body.addView(new View(this),1,dp(20));
-        LinearLayout panel=new LinearLayout(this);
-        panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setPadding(dp(18),dp(6),dp(18),dp(12));
-        panel.setBackground(night ? shape(0xff1b3932,22) : new Landscape(dp(22)));
-        LinearLayout top=new LinearLayout(this);
-        top.setGravity(Gravity.CENTER_VERTICAL);
-        top.addView(icon(KeyArt.KEYS),dp(21),dp(21));
-        TextView trial=label("试打",14,accentColor,true);
-        trial.setPadding(dp(7),0,0,0);
-        top.addView(trial,new LinearLayout.LayoutParams(0,-2,1));
-        EditText edit=new EditText(this);
-        TextView clear=label("清空",14,accentColor,true);
-        clear.setGravity(Gravity.CENTER_VERTICAL|Gravity.END);
-        clear.setOnClickListener(v->edit.getText().clear());
-        clear.setVisibility(View.INVISIBLE);
-        edit.setOnFocusChangeListener((v,focused)->{
-            clear.setVisibility(focused || edit.length()>0?View.VISIBLE:View.INVISIBLE);
-            clear.setEnabled(edit.length()>0);
-            clear.setAlpha(edit.length()>0?1f:.55f);
-        });
-        edit.addTextChangedListener(new android.text.TextWatcher() {
-            public void beforeTextChanged(CharSequence t,int a,int b,int c) {}
-            public void onTextChanged(CharSequence t,int a,int b,int c) {
-                clear.setVisibility(edit.hasFocus() || t.length()>0?View.VISIBLE:View.INVISIBLE);
-                clear.setEnabled(t.length()>0);
-                clear.setAlpha(t.length()>0?1f:.55f);
-            }
-            public void afterTextChanged(android.text.Editable t) {}
-        });
-        top.addView(clear,dp(60),dp(46));
-        panel.addView(top);
-        edit.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_MULTI_LINE|
-                InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        edit.setHint("点这里，试试轻言");
-        edit.setHintTextColor(subtleColor);
-        edit.setTextColor(textColor);
-        edit.setTextSize(20);
-        edit.setBackground(null);
-        edit.setPadding(0,dp(4),0,0);
-        edit.setGravity(Gravity.TOP|Gravity.START);
-        edit.setSaveEnabled(false);
-        edit.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
-        panel.addView(edit,-1,dp(68));
-        panel.setOnClickListener(v->{
-            edit.requestFocus();
-            getSystemService(InputMethodManager.class).showSoftInput(edit,0);
-        });
-        body.addView(panel);
-        LinearLayout daily=category(body,"常用设置");
-        entry(daily,LOOK,KeyArt.PALETTE,accentColor);
-        entry(daily,TRANSLATE,KeyArt.TRANSLATE,(night?0xff88bcfc:0xff3875b6));
-        entry(daily,SPEAK,KeyArt.MIC,(night?0xffc5a2ff:0xff8664b2));
-        LinearLayout local=category(body,"本机管理");
-        entry(local,PACKS,KeyArt.BOOK,(night?0xffffc588:0xffa46a30));
-        entry(local,PRIVACY,KeyArt.PRIVACY,accentColor);
+    void syncLayout(){
+        if(layoutOptions==null)return;
+        boolean nine=nine();
+        for(int i=0;i<2;i++){
+            boolean selected=(i==1)==nine;
+            TextView v=layoutOptions[i];
+            if(v.getBackground()!=null && v.isSelected()==selected)continue;
+            v.setSelected(selected);
+            v.setTextColor(selected?accentColor:subtleColor);
+            v.setBackground(DialogStyle.pill(selected?cardColor:0,tintColor,dp(14),0,0));
+            v.setElevation(selected?dp(1):0);
+        }
     }
-    private void openPhrasesManager() {
+
+    void openPhrasesManager() {
         android.content.SharedPreferences p=Cloud.prefs(this);
         org.json.JSONObject obj;
         try { obj=new org.json.JSONObject(p.getString("phrases","{}")); }
@@ -1024,7 +866,20 @@ public class MainActivity extends Activity {
                 }).create());
     }
     int canvasColor, cardColor, fieldColor, textColor, subtleColor, accentColor, lineColor, tintColor;
-    private boolean night;
+    boolean night;
+    private void testKeyboard(){
+        if(!selected()){activate();return;}
+        EditText trial=field("试试刚改好的键盘",0);
+        LinearLayout panel=new LinearLayout(this);
+        panel.setPadding(dp(20),dp(8),dp(20),0);
+        panel.addView(trial,-1,-2);
+        AlertDialog d=new AlertDialog.Builder(this).setTitle("试打").setView(panel)
+                .setPositiveButton("完成",null).create();
+        d.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
+        showDialog(d);
+        trial.requestFocus();
+    }
+
     @Override public void onCreate(Bundle bundle) {
         super.onCreate(bundle);
         night=(getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
@@ -1044,6 +899,7 @@ public class MainActivity extends Activity {
         if(section<0 || section>=TITLES.length) section=HOME;
         ScrollView scroll=new ScrollView(this);
         scroll.setFillViewport(true);
+        scroll.setId(0x514901); // Save the scroll position when Android recreates a settings page.
         scroll.setVerticalScrollBarEnabled(false);
         getWindow().setStatusBarColor(canvasColor);
         getWindow().getDecorView().setSystemUiVisibility(night ? 0 : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR |
@@ -1060,29 +916,51 @@ public class MainActivity extends Activity {
         LinearLayout body=new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
         int edge=Math.max(dp(18),(getResources().getDisplayMetrics().widthPixels-dp(556))/2);
-        body.setPadding(edge,dp(16),edge,dp(22));
+        body.setPadding(edge,section==HOME?dp(16):0,edge,dp(24));
         body.setFocusableInTouchMode(true);
-        if(section==HOME) home(body);
-        else {
+        // In landscape the IME leaves very little height. Keep the focused field scrollable.
+        boolean shortPage=getResources().getConfiguration().screenHeightDp<480;
+        if(section==HOME){
+            home=new SettingsHome(this);
+            home.build(body);
+        }else{
             LinearLayout header=new LinearLayout(this);
+            int inset=shortPage?0:edge;
+            header.setPadding(inset,dp(8),inset,dp(4));
             header.setGravity(Gravity.CENTER_VERTICAL);
             View back=icon(KeyArt.BACK);
             back.setContentDescription("返回");
-            back.setBackground(shape(cardColor,22));
+            back.setBackground(DialogStyle.pill(cardColor,tintColor,dp(24),0,0));
             back.setOnClickListener(v->finish());
-            header.addView(back,dp(46),dp(46));
-            TextView title=label(TITLES[section],22,textColor,true);
-            title.setPadding(dp(14),0,0,0);
-            header.addView(title);
-            body.addView(header);
-            if(section==PACKS) packUi.build(body);
+            header.addView(back,dp(48),dp(48));
+            TextView title=label(section==SPEAK?VoiceSettings.title(this):TITLES[section],21,textColor,true);
+            title.setPadding(dp(12),0,0,0);
+            if(!shortPage || section!=FIND)header.addView(title,new LinearLayout.LayoutParams(0,-2,1));
+            if(section==LOOK || section==TOUCH || section==TYPING){
+                trialButton=action("试打",false,v->testKeyboard());
+                trialButton.setMinWidth(dp(64));
+                header.addView(trialButton,-2,-2);
+            }
+            (shortPage?body:page).addView(header,-1,-2);
+            if(section==FIND)new SettingsFinder(this).build(body,shortPage?header:null);
+            else if(section==PACKS) packUi.build(body);
             else addSettings(body);
         }
         scroll.addView(body);
         page.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
-        if(saveBar!=null) page.addView(saveBar,-1,-2);
+        if(saveBar!=null){
+            if(shortPage)saveBar.setPadding(dp(8),dp(10),dp(8),dp(12));
+            (shortPage?body:page).addView(saveBar,-1,-2);
+        }
         setContentView(page);
         body.requestFocus();
+        String anchor=getIntent().getStringExtra("anchor");
+        if(bundle==null && anchor!=null && !anchor.isEmpty()){
+            View target=body.findViewWithTag(anchor);
+            if(target!=null)scroll.post(()->{
+                if(target.getTop()>scroll.getHeight()/3)scroll.scrollTo(0,Math.max(0,target.getTop()-dp(10)));
+            });
+        }
         confirmFile();
     }
 }

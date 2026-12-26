@@ -10,6 +10,22 @@ final class Revision {
     private String keys = "", text = "", spelling = "";
     boolean active() { return !keys.isEmpty(); }
     void clear() { keys=text=spelling=""; }
+    String prefixText() { return text; }
+    String tailKeys(String raw) {
+        if(keys.isEmpty()) return raw;
+        if(!raw.startsWith(keys)) return "";
+        String rest=raw.substring(keys.length());
+        return rest.startsWith("'") ? rest.substring(1) : rest;
+    }
+    void extend(String raw,String word,String reading,int consumed) {
+        if(keys.isEmpty()) return;
+        int offset=keys.length()+(raw.startsWith("'",keys.length())?1:0);
+        int end=Math.min(raw.length(),offset+consumed);
+        while(end>offset && raw.charAt(end-1)=='\'') end--;
+        text=text+word;
+        spelling=spelling.isEmpty()?reading:spelling+"'"+reading;
+        keys=raw.substring(0,end);
+    }
     private static final String MAP = "22233344455566677778889999";
 
     static String code(boolean nine, String py) {

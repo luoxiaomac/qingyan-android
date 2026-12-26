@@ -9,7 +9,7 @@ import android.graphics.Path;
 final class KeyArt {
     static final int ERASE=1, RETURN=2, SHIFT=3, CAPS=4, TOOLS=5, SMILE=6, MIC=7,
             CLIP=8, EDIT=9, HIDE=10, EXPAND=11, COLLAPSE=12, CLOSE=13,
-            KEYS=14, SLIDERS=15, TRANSLATE=16, PRIVACY=17, BOOK=18, PALETTE=19, SWAP=20, BACK=21;
+            KEYS=14, SLIDERS=15, TRANSLATE=16, PRIVACY=17, BOOK=18, PALETTE=19, SWAP=20, BACK=21, SEARCH=22;
     private final Paint pen=new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path erase=new Path(),shift=new Path();
     KeyArt() {
@@ -30,6 +30,10 @@ final class KeyArt {
         pen.setStyle(Paint.Style.STROKE);
         pen.setStrokeWidth(1.8f);
         switch(kind) {
+            case SEARCH:
+                c.drawCircle(10,10,6.5f,pen);
+                c.drawLine(15,15,21,21,pen);
+                break;
             case ERASE:
                 c.drawPath(erase,pen);
                 c.drawLine(11.4f,9.2f,16.8f,14.8f,pen); c.drawLine(11.4f,14.8f,16.8f,9.2f,pen);

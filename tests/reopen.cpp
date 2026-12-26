@@ -39,6 +39,28 @@ int main(int argc,char** argv) {
     char buf[65536];
     while(size_t n=fread(buf,1,sizeof(buf),in)) assert(fwrite(buf,1,n,out)==n);
     fclose(in); fclose(out);
+    // Model a stored ZIP entry surrounded by unrelated bytes in a single APK.
+    std::string apk=file+".apk", cache=file+".builtin";
+    in=fopen(file.c_str(),"rb"); out=fopen(apk.c_str(),"w+b");
+    assert(in && out);
+    for(int copy=0;copy<2;copy++) {
+        assert(fwrite("head",1,4,out)==4);
+        rewind(in);
+        while(size_t n=fread(buf,1,sizeof(buf),in)) assert(fwrite(buf,1,n,out)==n);
+    }
+    long bytes=ftell(in);
+    fclose(in);
+    assert(!fflush(out));
+    for(int i=0;i<2;i++) {
+        Dictionary d;
+        assert(d.map(fileno(out),4,bytes,cache.c_str()) && d.size()>0);
+        assert(!access((cache+".stamp").c_str(),F_OK));
+    }
+    Dictionary bad;
+    assert(!bad.map(fileno(out),0,bytes,cache.c_str()));
+    assert(!bad.map(fileno(out),4,bytes-1,cache.c_str()));
+    fclose(out);
+    unlink((cache+".idx").c_str()); unlink((cache+".stamp").c_str()); unlink(apk.c_str());
     auto expected=trial(file.c_str());
     assert(!expected.empty());
     for(int i=0;i<5;i++) assert(trial(file.c_str())==expected);

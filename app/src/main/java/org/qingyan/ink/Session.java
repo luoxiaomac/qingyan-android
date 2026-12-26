@@ -3,7 +3,7 @@ package org.qingyan.ink;
 
 final class Session implements AutoCloseable {
     static { System.loadLibrary("ink"); }
-    static synchronized native boolean install(int fd, long offset, long size);
+    static synchronized native boolean install(int fd, long offset, long size, String cachePath);
     private static native long open(String path,String grammar);
     private static native int count(long handle);
     // The IME can collect keys before the first background mapping completes.
@@ -47,7 +47,7 @@ final class Session implements AutoCloseable {
         finally { lock.readLock().unlock(); }
     }
     private static native void release(long handle);
-    private static native String[] decode(long handle, boolean digits, String raw, String pinned, boolean contextual,long history,int[] scores);
+    private static native String[] decode(long handle, boolean digits, String raw, String pinned, boolean contextual,long history,int[] scores,int fuzzy);
 
     private static native String[] syllables(long handle,boolean segmentOnly);
     private static native String[] repair(long handle,String raw,String edges,boolean fuzzy);
@@ -105,20 +105,24 @@ final class Session implements AutoCloseable {
         final boolean digits;
         final String raw, pinned;
         final long history;
+        final int fuzzy;
         volatile String[] completed;
         String[] corrected;
         int margin;
         volatile int[] scores;
-        Request(boolean digits,String raw,String pinned,long history) {
+        Request(boolean digits,String raw,String pinned,long history,int fuzzy) {
             this.digits=digits;
             this.raw=raw;
             this.pinned=pinned;
             this.history=history;
+            this.fuzzy=fuzzy;
         }
     }
     private final java.util.concurrent.locks.ReentrantReadWriteLock lock =
             new java.util.concurrent.locks.ReentrantReadWriteLock();
     private volatile long handle;
+    private volatile int fuzzyMask;
+    void setFuzzy(int mask) { fuzzyMask=mask; }
     private long context;
     private Request request;
     private int[] latestScores=new int[0];
@@ -157,7 +161,7 @@ final class Session implements AutoCloseable {
         if(repair==null || repair.length<2 || repair[1].isEmpty()) return;
         String fixed=Revision.code(original.digits,repair[1].replace("'",""));
         if(fixed.equals(original.raw)) return;
-        Request other=new Request(original.digits,fixed,null,original.history);
+        Request other=new Request(original.digits,fixed,null,original.history,original.fuzzy);
         String[] ranked=rank(other);
         if(ranked!=null && Revision.editable(original.digits,fixed,ranked)) {
             original.corrected=new String[]{ranked[0],ranked[1]};
@@ -165,38 +169,25 @@ final class Session implements AutoCloseable {
                 original.margin=other.scores[0]-original.scores[0];
         }
     }
-    private static final java.lang.reflect.Method LOG = logMethod();
-    private static java.lang.reflect.Method logMethod() {
-        try { return Class.forName("android.util.Log").getMethod("i", String.class, String.class); }
-        catch (Throwable ignored) { return null; }
-    }
-    private static void logDecode(long us, int keys) {
-        if (LOG == null) return;
-        try { LOG.invoke(null, "QingyanDecode", "us=" + us + " keys=" + keys); }
-        catch (Throwable ignored) {}
-    }
     String[] rank(Request r) {
         lock.readLock().lock();
         try {
             if(handle==0) return null;
             int[] values=new int[16];
-            long began=System.nanoTime();
-            String[] items=decode(handle,r.digits,r.raw,r.pinned,true,r.history,values);
-            logDecode((System.nanoTime()-began)/1000, r.raw.length());
+            String[] items=decode(handle,r.digits,r.raw,r.pinned,true,r.history,values,r.fuzzy);
             r.scores=items==null ? null : java.util.Arrays.copyOf(values,items.length/2);
             return items;
         } finally { lock.readLock().unlock(); }
     }
     String[] suggest(boolean digits, String raw, String pinned) {
         long seed=context;
-        request=model && !raw.isEmpty() ? new Request(digits,raw,pinned,seed) : null;
+        int fuzzy=digits?0:fuzzyMask;
+        request=model && !raw.isEmpty() ? new Request(digits,raw,pinned,seed,fuzzy) : null;
         context=0;
         lock.readLock().lock();
         try {
             int[] values=new int[16];
-            long began=System.nanoTime();
-            String[] items = handle==0 ? null : decode(handle, digits, raw, pinned,false,model?seed:0,values);
-            logDecode((System.nanoTime()-began)/1000, raw.length());
+            String[] items = handle==0 ? null : decode(handle, digits, raw, pinned,false,model?seed:0,values,fuzzy);
             latestScores=items==null ? new int[0] : java.util.Arrays.copyOf(values,items.length/2);
             return items == null ? new String[0] : items;
         } finally { lock.readLock().unlock(); }

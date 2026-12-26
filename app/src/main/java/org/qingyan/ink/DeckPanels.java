@@ -212,7 +212,7 @@ final class DeckPanels {
         shortcut(kb, first, KeyArt.SMILE, "表情", () -> kb.openPanel(2));
         shortcut(kb, first, KeyArt.EDIT, "编辑", () -> kb.openPanel(0));
         LinearLayout last = row(kb, deck, room - room / 2);
-        shortcut(kb, last, KeyArt.PALETTE, "外观手感", () -> kb.settings(MainActivity.LOOK));
+        shortcut(kb, last, KeyArt.PALETTE, "键盘外观", () -> kb.settings(MainActivity.LOOK));
         shortcut(kb, last, KeyArt.TOOLS, "工具栏", kb.ime::customize);
         shortcut(kb, last, KeyArt.SWAP, "切输入法", () -> kb.ime.key("picker"));
         shortcut(kb, last, KeyArt.SLIDERS, "全部设置", () -> kb.settings(MainActivity.HOME));
@@ -273,7 +273,7 @@ final class DeckPanels {
         LinearLayout bottom = row(kb, deck, bottomH);
         tile(kb, bottom, "数字键盘", false, () -> { kb.closePanel(); kb.ime.key("num"); });
         tile(kb, bottom, "符号键盘", false, () -> { kb.closePanel(); kb.ime.key("sym"); });
-        tile(kb, bottom, "外观与皮肤", false, () -> kb.settings(MainActivity.LOOK));
+        tile(kb, bottom, "键盘外观", false, () -> kb.settings(MainActivity.LOOK));
     }
 
     private static void repeatTile(Keyboard kb, LinearLayout row, String label, Runnable action) {

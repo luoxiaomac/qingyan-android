@@ -155,7 +155,7 @@ void Decoder::extend(Frame& dst,int start,unsigned id,const Word& w,const Source
     // Keep one earlier full-keyboard repair alive through subsequent exact
     // words. It cannot displace a literal parse, or feed another repair.
     if(prefix.carried) {
-        Path p{prefix.paths[repairSlot].score+gain,id,start,repairSlot};
+        Path p{prefix.paths[repairSlot].score+gain,id,static_cast<int16_t>(start),static_cast<int8_t>(repairSlot)};
         if(!dst.carried || p.score>dst.paths[repairSlot].score) dst.paths[repairSlot]=p;
         dst.carried=true;
     }
@@ -169,7 +169,7 @@ void Decoder::extend(Frame& dst,int start,unsigned id,const Word& w,const Source
     int scores[repairSlot];
     uint64_t computed=0;
     const bool byReading=layout==Layout::Digits && model && primary->keypad;
-    Path best{-2147483647,id,start,0};
+    Path best{-2147483647,id,static_cast<int16_t>(start),0};
     auto take=[&](int i) {
         int rank=src.rank[i];
         auto& prev=prefix.paths[rank];
@@ -190,7 +190,7 @@ void Decoder::extend(Frame& dst,int start,unsigned id,const Word& w,const Source
             suffix=suffix*257+static_cast<unsigned char>(w.text[j]);
             scale*=257;
         }
-        Path p{value,id,start,rank};
+        Path p{value,id,static_cast<int16_t>(start),static_cast<int8_t>(rank)};
         p.fingerprint=prev.fingerprint*scale+suffix;
         if(model) {
             p.context=model->advance(model->data,prior,w);
@@ -241,7 +241,7 @@ bool Decoder::push(char key) {
     graph.begin(length);
     // Only the model-backed keypad search needs extra competing paths.
     // Keep the eight independent reading slots and the foreground beam intact.
-    frame.limit=layout==Layout::Digits && primary && primary->keypad ? beam : normalBeam;
+    frame.limit=wide && layout==Layout::Digits && primary && primary->keypad ? beam : normalBeam;
     frame.count = frame.active = 0;
     frame.carried=false;
     frame.mixedCount=0;
@@ -254,67 +254,78 @@ bool Decoder::push(char key) {
         const auto& n = index.nodes[node];
         if(!n.exact) continue;
         const Frame& prefix=frames[start];
-        bool contextual=model && (start ? keys[start-1]!=39 : prefix.paths[0].context!=0);
-        Sources src(prefix,contextual);
-        if(layout==Layout::Digits && start && keys[start-1]!=39) {
-            const bool weakCut=model && primary->keypad && start>locked && graph.ambiguousSingle(start);
-            for(int i=0;i<src.end;i++) {
-                Word tail=words.entry(prefix.paths[src.rank[i]].word);
-                if(tail.categories&1) src.joins|=1ULL<<i;
-                if(weakCut && !words.syllable(tail.syllables[tail.count-1])[1]) src.penalized|=1ULL<<i;
+        if (prefix.count || prefix.carried) {
+            bool contextual=model && (start ? keys[start-1]!=39 : prefix.paths[0].context!=0);
+            Sources src(prefix,contextual);
+            if(layout==Layout::Digits && start && keys[start-1]!=39) {
+                const bool weakCut=model && primary->keypad && start>locked && graph.ambiguousSingle(start);
+                for(int i=0;i<src.end;i++) {
+                    Word tail=words.entry(prefix.paths[src.rank[i]].word);
+                    if(tail.categories&1) src.joins|=1ULL<<i;
+                    if(weakCut && !words.syllable(tail.syllables[tail.count-1])[1]) src.penalized|=1ULL<<i;
+                }
             }
-        }
-        // QYD1 does not require sorted ids. Only use the outer bound if
-        // validation proved monotonicity including the keypad bias.
-        const bool sorted=(start || !model || !model->initial) &&
-            n.exact>unsigned(frame.limit) && !locked && !prefix.carried &&
-            (!contextual || (model->maxGain>=0 && model->maxGain<1000000)) && words.ordered(layout);
-        const int bonus=(sorted && contextual ? model->maxGain : 0)+
-            (layout==Layout::Digits && start ? ranking::maxJoin : 0);
-        for (unsigned j = 0; j < n.exact; ++j) {
-            unsigned id = index.ids[n.ids + j];
-            const auto& word = words.entry(id);
-            if (!matches(start, word)) continue;
-            if(word.count==1) {
-                const char* py=words.syllable(word.syllables[0]);
-                bool vowel=false;
-                for(const char* p=py;*p;++p) if(strchr("aeiouv",*p)) vowel=true;
-                if(vowel) graph.connect(start,length);
+            // QYD1 does not require sorted ids. Only use the outer bound if
+            // validation proved monotonicity including the keypad bias.
+            const bool sorted=prefix.count && (start || !model || !model->initial) &&
+                n.exact>unsigned(frame.limit) && !locked && !prefix.carried &&
+                (!contextual || (model->maxGain>=0 && model->maxGain<1000000)) && words.ordered(layout);
+            const int bonus=(sorted && contextual ? model->maxGain : 0)+
+                (layout==Layout::Digits && start ? ranking::maxJoin : 0);
+            for (unsigned j = 0; j < n.exact; ++j) {
+                unsigned id = index.ids[n.ids + j];
+                const auto& word = words.entry(id);
+                if (!matches(start, word)) continue;
+                if(word.count==1) {
+                    const char* py=words.syllable(word.syllables[0]);
+                    bool vowel=false;
+                    for(const char* p=py;*p;++p) if(strchr("aeiouv",*p)) vowel=true;
+                    if(vowel) graph.connect(start,length);
+                }
+                // Never lose a syllable edge needed by the reading rail.
+                if(sorted && j>=unsigned(frame.limit) && (length-start>6 || graph.has(start,length))) {
+                    int threshold=!model && layout==Layout::Letters && frame.count==frame.limit
+                        ? frame.paths[frame.limit-1].score : frame.floor();
+                    if(prefix.paths[0].score+ranking::exact(word,layout)+bonus<=threshold) break;
+                }
+                extend(frame,start,id,word,src);
             }
-            // Never lose a syllable edge needed by the reading rail.
-            if(sorted && j>=unsigned(frame.limit) && (length-start>6 || graph.has(start,length))) {
-                int threshold=!model && layout==Layout::Letters && frame.count==frame.limit
-                    ? frame.paths[frame.limit-1].score : frame.floor();
-                if(prefix.paths[0].score+ranking::exact(word,layout)+bonus<=threshold) break;
+        } else if (length - start <= 6 && !graph.has(start, length)) {
+            for (unsigned j = 0; j < n.exact; ++j) {
+                const auto& word = words.entry(index.ids[n.ids + j]);
+                if (word.count != 1 || !matches(start, word)) continue;
+                const char* py = words.syllable(word.syllables[0]);
+                bool vowel = false;
+                for (const char* p = py; *p; ++p) if (strchr("aeiouv", *p)) { vowel = true; break; }
+                if (vowel) { graph.connect(start, length); break; }
             }
-            extend(frame,start,id,word,src);
         }
         if(layout==Layout::Letters && frames[start].mixedCount && n.exact) {
             int mixedN=frames[start].mixedCount<8?frames[start].mixedCount:8;
             unsigned limit=n.exact<8?n.exact:8;
             for(int m=0;m<mixedN;m++) {
-                const Path& prefix=frames[start].mixed[m];
+                const Path& mp=frames[start].mixed[m];
                 for(unsigned j=0;j<limit;++j) {
                     unsigned id=index.ids[n.ids+j];
                     const Word& word=words.entry(id);
                     if(!matches(start,word)) continue;
                     int gain=ranking::exact(word,layout);
-                    if(model && prefix.context) gain+=model->score(model->data, prefix.context, word);
-                    Path p{prefix.score+gain, id, start, m};
-                    p.mixed=1;
-                    p.predMixed=1;
-                    if(model) p.context=model->advance(model->data, prefix.context, word);
+                    if(model && mp.context) gain+=model->score(model->data, mp.context, word);
+                    Path p{mp.score+gain, id, static_cast<int16_t>(start), static_cast<int8_t>(m)};
+                    p.setMixed(true);
+                    if(model) p.context=model->advance(model->data, mp.context, word);
                     uint64_t suffix=0, scale=1;
                     for(int b=0;b<word.count*3;b++) {
                         suffix=suffix*257+static_cast<unsigned char>(word.text[b]);
                         scale*=257;
                     }
-                    p.fingerprint=prefix.fingerprint*scale+suffix;
+                    p.fingerprint=mp.fingerprint*scale+suffix;
                     frame.insertMixed(p);
                 }
             }
         }
     }
+    if(fuzzyMask && layout==Layout::Letters && !locked) fuzzyExpand(frame);
     if(layout==Layout::Letters && !locked && !strchr(keys,'\'')) mix(frame);
     if(layout==Layout::Letters && !frame.count && length>=2 && !frame.node(length)) {
         Frame repaired;
@@ -409,7 +420,7 @@ int Decoder::segments(Results& output,int offset,const char* sound) const {
     return -1;
 }
 
-bool Decoder::sync(Layout l, const char *s, const char *reading, History seed) {
+bool Decoder::sync(Layout l, const char *s, const char *reading, History seed, unsigned fuzzy) {
     int n = 0;
     while (s[n]) {
         if (n == kLimit) return false;
@@ -436,9 +447,11 @@ bool Decoder::sync(Layout l, const char *s, const char *reading, History seed) {
         letters[used++] = *p;
     }
     if (!model || !n) seed=0;
-    if (frames[0].paths[0].context != seed || layout != l || used != locked || (used && (memcmp(lock, letters, used)
+    if (l != Layout::Letters || used > 0) fuzzy=0;
+    if (frames[0].paths[0].context != seed || layout != l || fuzzyMask != fuzzy || used != locked || (used && (memcmp(lock, letters, used)
             || memcmp(ends, cuts, used * sizeof(bool))))) {
         clear(l);
+        fuzzyMask=fuzzy;
         frames[0].paths[0].context=seed;
         locked = used;
         memcpy(lock, letters, used);
@@ -461,7 +474,7 @@ void Decoder::emit(Path path, Results& out) const {
         if (!path.prev) break;
         if (path.prev < 0 || path.prev > kLimit) return;
         const Frame& prior = frames[path.prev];
-        if (path.predMixed) {
+        if (path.isPredMixed()) {
             if (path.rank < 0 || path.rank >= prior.mixedCount) return;
             path = prior.mixed[path.rank];
         } else {
@@ -569,7 +582,7 @@ void Decoder::suggest(Results& out) const {
             const History history=frames[start].paths[prefixRank].context;
             if(model && history && (!start || keys[start-1]!=39))
                 score+=model->score(model->data,history,word)/2;
-            ranked.insert({score, id, start, prefixRank});
+            ranked.insert({score, id, static_cast<int16_t>(start), static_cast<int8_t>(prefixRank)});
         }
     }
 
@@ -598,6 +611,114 @@ void Decoder::suggest(Results& out) const {
     for (int i = 0; i < ranked.count; ++i) emit(ranked.paths[i], out);
 }
 
+void Decoder::fuzzyExpand(Frame& frame) {
+    const auto& index = words.dictionary(Layout::Letters);
+    auto isVowel = [](char c) {
+        return c=='a'||c=='e'||c=='i'||c=='o'||c=='u'||c=='v';
+    };
+    auto isBoundaryBefore = [&](int pos, int start) {
+        return pos == start || isVowel(keys[pos-1]) || keys[pos-1]=='n' || keys[pos-1]=='g';
+    };
+    constexpr int maxEdits = 2;
+    struct State { unsigned node; int pos, edits; };
+    int from = length > 18 ? length - 18 : 0;
+    for (int start = from; start < length; ++start) {
+        const Frame& prefix = frames[start];
+        if (!prefix.count) continue;
+        bool hasCut = false;
+        for (int k = start; k < length; ++k) if (keys[k] == '\'') { hasCut = true; break; }
+        if (hasCut) continue;
+        const bool contextual = model && (start ? keys[start-1] != 39 : prefix.paths[0].context != 0);
+        const int prefixN = prefix.count < 8 ? prefix.count : 8;
+        State stack[64];
+        int sp = 0;
+        stack[sp++] = {0, start, 0};
+        int budget = 96;
+        while (sp && budget > 0) {
+            State cur = stack[--sp];
+            --budget;
+            if (cur.pos == length) {
+                if (!cur.edits || !cur.node) continue;
+                const Node& n = index.nodes[cur.node];
+                if (!n.exact) continue;
+                unsigned limit = n.exact < 8 ? n.exact : 8;
+                int penalty = 20 * cur.edits;
+                for (unsigned j = 0; j < limit; ++j) {
+                    unsigned id = index.ids[n.ids + j];
+                    const Word& w = words.entry(id);
+                    if (!matches(start, w)) continue;
+                    int gain = ranking::exact(w, layout) - penalty;
+                    if (!start && !locked && model && model->initial && !prefix.paths[0].context)
+                        gain += model->initial(model->data, w);
+                    uint64_t suffix = 0, scale = 1;
+                    for (int b = 0; b < w.count * 3; ++b) {
+                        suffix = suffix * 257 + static_cast<unsigned char>(w.text[b]);
+                        scale *= 257;
+                    }
+                    for (int i = 0; i < prefixN; ++i) {
+                        const Path& prev = prefix.paths[i];
+                        int value = prev.score + gain;
+                        History prior = contextual ? prev.context : 0;
+                        if (prior) value += model->score(model->data, prior, w);
+                        Path p{value, id, static_cast<int16_t>(start), static_cast<int8_t>(i)};
+                        p.fingerprint = prev.fingerprint * scale + suffix;
+                        if (model) {
+                            p.context = model->advance(model->data, prior, w);
+                            frame.retain(p.context << 1, p);
+                        }
+                        frame.insert(p);
+                    }
+                }
+                continue;
+            }
+            char c = keys[cur.pos];
+            unsigned exact = index.step(cur.node, c);
+            if (exact && sp < 64) stack[sp++] = {exact, cur.pos + 1, cur.edits};
+            if (cur.edits >= maxEdits) continue;
+            if ((fuzzyMask & kFuzzyZh) && isBoundaryBefore(cur.pos, start) && (c=='z'||c=='c'||c=='s')) {
+                // Insert 'h': z/c/s -> zh/ch/sh
+                if (cur.pos + 1 == length || keys[cur.pos + 1] != 'h') {
+                    unsigned n1 = index.step(cur.node, c);
+                    unsigned n2 = n1 ? index.step(n1, 'h') : 0;
+                    if (n2 && sp < 64) stack[sp++] = {n2, cur.pos + 1, cur.edits + 1};
+                }
+                // Delete 'h': zh/ch/sh -> z/c/s
+                if (cur.pos + 1 < length && keys[cur.pos + 1] == 'h') {
+                    unsigned n1 = index.step(cur.node, c);
+                    if (n1 && sp < 64) stack[sp++] = {n1, cur.pos + 2, cur.edits + 1};
+                }
+            }
+            if ((fuzzyMask & kFuzzyNg) && cur.pos > start && c == 'n') {
+                char prev = keys[cur.pos - 1];
+                if (prev=='a'||prev=='e'||prev=='i') {
+                    // Insert 'g': an/en/in -> ang/eng/ing
+                    if (cur.pos + 1 == length || keys[cur.pos + 1] != 'g') {
+                        unsigned n1 = index.step(cur.node, 'n');
+                        unsigned n2 = n1 ? index.step(n1, 'g') : 0;
+                        if (n2 && sp < 64) stack[sp++] = {n2, cur.pos + 1, cur.edits + 1};
+                    }
+                    // Delete 'g': ang/eng/ing -> an/en/in
+                    if (cur.pos + 1 < length && keys[cur.pos + 1] == 'g') {
+                        unsigned n1 = index.step(cur.node, 'n');
+                        if (n1 && sp < 64) stack[sp++] = {n1, cur.pos + 2, cur.edits + 1};
+                    }
+                }
+            }
+            if ((fuzzyMask & kFuzzyNl) && isBoundaryBefore(cur.pos, start) &&
+                    cur.pos + 1 < length && isVowel(keys[cur.pos + 1]) && (c=='n'||c=='l')) {
+                unsigned n1 = index.step(cur.node, c == 'n' ? 'l' : 'n');
+                if (n1 && sp < 64) stack[sp++] = {n1, cur.pos + 1, cur.edits + 1};
+            }
+            if ((fuzzyMask & kFuzzyFh) && isBoundaryBefore(cur.pos, start) &&
+                    !(cur.pos > start && (keys[cur.pos-1]=='z'||keys[cur.pos-1]=='c'||keys[cur.pos-1]=='s')) &&
+                    (c=='f'||c=='h')) {
+                unsigned n1 = index.step(cur.node, c == 'f' ? 'h' : 'f');
+                if (n1 && sp < 64) stack[sp++] = {n1, cur.pos + 1, cur.edits + 1};
+            }
+        }
+    }
+}
+
 void Decoder::mix(Frame& frame) {
     auto initial=[](char c) {
         return c=='b'||c=='p'||c=='m'||c=='f'||c=='d'||c=='t'||c=='n'||c=='l'||c=='g'||c=='k'||
@@ -622,31 +743,37 @@ void Decoder::mix(Frame& frame) {
             suffix=suffix*257+static_cast<unsigned char>(word.text[j]);
             scale*=257;
         }
-        auto emitPrefix=[&](int base,int rank,unsigned char predMixed,uint64_t fingerprint,History prior) {
-            Path p{base+gain, id, start, rank};
-            p.mixed=1;
-            p.predMixed=predMixed;
+        auto emitPrefix=[&](int base,int rank,bool predMixed,uint64_t fingerprint,History prior) {
+            Path p{base+gain, id, static_cast<int16_t>(start), static_cast<int8_t>(rank)};
+            p.setMixed(predMixed);
             p.fingerprint=fingerprint*scale+suffix;
             if(model) p.context=model->advance(model->data, prior, word);
             frame.insertMixed(p);
         };
-        if(!start) { emitPrefix(0,0,0,0,0); return; }
+        if(!start) {
+            History seed=frames[0].paths[0].context;
+            int base=0;
+            if(model && seed) base+=model->score(model->data, seed, word);
+            else if(!locked && model && model->initial) base+=model->initial(model->data, word);
+            emitPrefix(base,0,false,0,seed);
+            return;
+        }
         int exactN=prefix.count<12?prefix.count:12;
         for(int i=0;i<exactN;i++) {
             int base=prefix.paths[i].score;
             if(model && prefix.paths[i].context)
                 base+=model->score(model->data, prefix.paths[i].context, word);
-            emitPrefix(base, i, 0, prefix.paths[i].fingerprint, prefix.paths[i].context);
+            emitPrefix(base, i, false, prefix.paths[i].fingerprint, prefix.paths[i].context);
         }
-        int mixedN=prefix.mixedCount;
+        int mixedN=prefix.mixedCount<16?prefix.mixedCount:16;
         for(int i=0;i<mixedN;i++) {
             int base=prefix.mixed[i].score;
             if(model && prefix.mixed[i].context)
                 base+=model->score(model->data, prefix.mixed[i].context, word);
-            emitPrefix(base, i, 1, prefix.mixed[i].fingerprint, prefix.mixed[i].context);
+            emitPrefix(base, i, true, prefix.mixed[i].fingerprint, prefix.mixed[i].context);
         }
         if(!exactN && !mixedN && prefix.carried)
-            emitPrefix(prefix.paths[repairSlot].score, repairSlot, 0, 0, 0);
+            emitPrefix(prefix.paths[repairSlot].score, repairSlot, false, 0, 0);
     };
 
     int from=length>24?length-24:0;
@@ -683,8 +810,12 @@ void Decoder::mix(Frame& frame) {
                 memcpy(seenSig[seen++], cur.sig, 8);
                 unsigned count=0;
                 auto rows=words.signature(cur.sig, count);
-                unsigned limit=count<32?count:32;
-                for(unsigned i=0;i<limit;i++) {
+                // Cap matched candidates rather than raw signature rows so full-syllable
+                // constraints (e.g. sheng+b or sh+bing) are not crowded out by top-32 initials.
+                unsigned scanLimit=count<256?count:256;
+                unsigned matchLimit=cur.abbrev<cur.chars?16u:24u;
+                unsigned matched=0;
+                for(unsigned i=0;i<scanLimit && matched<matchLimit;i++) {
                     Word word=words.entry(rows[i].id);
                     if(word.count!=cur.chars) continue;
                     bool ok=true, digraph=false;
@@ -700,7 +831,7 @@ void Decoder::mix(Frame& frame) {
                             ++abbrevN;
                         } else if(b-a!=int(strlen(py)) || memcmp(keys+a, py, size_t(b-a))) ok=false;
                     }
-                    if(ok && abbrevN) offer(start, rows[i].id, abbrevN, digraph);
+                    if(ok && abbrevN) { offer(start, rows[i].id, abbrevN, digraph); ++matched; }
                 }
                 continue;
             }
@@ -811,7 +942,7 @@ void Decoder::repairs(Frame& ranked) const {
                 if (!strchr(word.reading, 39)) continue;
                 int score = frames[start].paths[0].score + ranking::repair(word) - penalty;
                 if (penalty && frame.count && score >= frame.paths[0].score) score = frame.paths[0].score - 1;
-                ranked.insert({score, id, start, 0});
+                ranked.insert({score, id, static_cast<int16_t>(start), 0});
             }
         };
         for (int start = length-4; start >= locked && length-start<=49; --start) {

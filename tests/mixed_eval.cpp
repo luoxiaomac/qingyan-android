@@ -99,60 +99,43 @@ int main(int argc, char** argv) {
         times.push_back(std::chrono::duration<double, std::micro>(Clock::now() - t0).count() /
                         std::max<size_t>(1, c.keys.size()));
         if (neural && r.count >= 2) {
+            // Mirror SentenceRanker.rerank(): only rerank complete full-pinyin matches.
+            std::string firstFlat;
+            for (char ch : std::string(r.items[0].spelling)) if (ch != '\'') firstFlat.push_back(ch);
             int firstLen = int(strlen(r.items[0].text) / 3);
-            int margin = grammar ? 45 : 60;
-            int tokens[6 * 48]{};
-            int scores[6]{};
-            int map[6]{};
-            int count = 0;
-            for (int i = 0; i < r.count && count < 6; ++i) {
-                int len = int(strlen(r.items[i].text) / 3);
-                if (len != firstLen || firstLen < 1 || firstLen > 48) continue;
-                if (i && r.items[0].score - r.items[i].score > margin) continue;
-                bool ok = true;
-                for (int j = 0; j < firstLen; ++j) {
-                    uint16_t unit = 0;
-                    if (utf16(r.items[i].text + j * 3, 3, &unit, 1) != 1 || !ids[unit]) { ok = false; break; }
-                    tokens[count * firstLen + j] = ids[unit];
-                }
-                if (!ok) continue;
-                map[count] = i;
-                scores[count] = r.items[i].score;
-                ++count;
-            }
-            if (count >= 2 && map[0] == 0) {
-                float weight = 0.70f;
-                // Mirror the app guard: exact full-pinyin or pure-initial hits
-                // need a larger fused margin before the reranker may replace them.
-                std::string spelling = r.items[0].spelling;
-                std::string flat;
-                for (char ch : spelling) if (ch != '\'') flat.push_back(ch);
-                bool full = flat == c.keys;
-                bool initials = false;
-                if (!full) {
-                    int parts = 1;
-                    for (char ch : spelling) if (ch == '\'') ++parts;
-                    if (parts >= 2 && parts == int(c.keys.size())) {
-                        initials = true;
-                        int at = 0;
-                        for (size_t i = 0; i < spelling.size() && initials; ++i) {
-                            if (i == 0 || spelling[i - 1] == '\'') {
-                                if (at >= int(c.keys.size()) || spelling[i] != c.keys[size_t(at)]) initials = false;
-                                ++at;
-                            }
-                        }
+            if (firstFlat == c.keys && firstLen > 1 && firstLen <= 48) {
+                int margin = grammar ? 45 : 60;
+                int tokens[6 * 48]{};
+                int scores[6]{};
+                int map[6]{};
+                int count = 0;
+                for (int i = 0; i < r.count && count < 6; ++i) {
+                    int len = int(strlen(r.items[i].text) / 3);
+                    if (len != firstLen) continue;
+                    if (i && r.items[0].score - r.items[i].score > margin) continue;
+                    if (i && strcmp(r.items[i].spelling, r.items[0].spelling) != 0) {
+                        std::string candFlat;
+                        for (char ch : std::string(r.items[i].spelling)) if (ch != '\'') candFlat.push_back(ch);
+                        if (candFlat != c.keys) continue;
                     }
+                    bool ok = true;
+                    for (int j = 0; j < firstLen; ++j) {
+                        uint16_t unit = 0;
+                        if (utf16(r.items[i].text + j * 3, 3, &unit, 1) != 1 || !ids[unit]) { ok = false; break; }
+                        tokens[count * firstLen + j] = ids[unit];
+                    }
+                    if (!ok) continue;
+                    map[count] = i;
+                    scores[count] = r.items[i].score;
+                    ++count;
                 }
-                if (initials) {
-                    weight = 1.25f;
-                    scores[0] += 48;
-                }
-                (void)full;
-                int winner = net->rerank(nullptr, 0, tokens, scores, count, firstLen, weight);
-                if (winner > 0 && winner < count) {
-                    Candidate best = r.items[map[winner]];
-                    for (int i = map[winner]; i > 0; --i) r.items[i] = r.items[i - 1];
-                    r.items[0] = best;
+                if (count >= 2 && map[0] == 0) {
+                    int winner = net->rerank(nullptr, 0, tokens, scores, count, firstLen, 0.70f);
+                    if (winner > 0 && winner < count) {
+                        Candidate best = r.items[map[winner]];
+                        for (int i = map[winner]; i > 0; --i) r.items[i] = r.items[i - 1];
+                        r.items[0] = best;
+                    }
                 }
             }
         }

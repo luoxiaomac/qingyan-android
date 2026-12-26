@@ -23,7 +23,7 @@ def records(data):
     for w,p,_,weight,bias,_,_ in struct.iter_unpack('<IIIBbBB',data[offset:offset+16*count]):
         yield text(w),text(p),weight,bias
 
-def build(folder, version=7):
+def build(folder, version=8):
     base = list(records(checked(folder/'qingyan-large-v4.qyd',BASE)))
     notices = checked(folder/'qingyan-large-v4-NOTICES.txt',NOTICE).decode()
     extra = pack.load(lexicon.ROOT/'data/large-daily.tsv')
@@ -37,7 +37,8 @@ def build(folder, version=7):
             raise ValueError(w)
         rows.append((w,p,weight,0))
     rows.sort(key=lambda r:-r[2])
-    for path in ('large-life.tsv','large-scenes.tsv')[:version-5]:
+    extras = ('large-life.tsv','large-scenes.tsv','large-newwords.tsv')[:version-5]
+    for path in extras:
         # Append only. Stable sort keeps all v5 tie-breaks and keypad biases.
         life = pack.load(lexicon.ROOT/'data'/path)
         current = {(w,p) for w,p,_,_ in rows}
@@ -63,6 +64,6 @@ if __name__=='__main__':
     import argparse
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('folder',type=Path)
-    parser.add_argument('--version',type=int,choices=[5,6,7],default=7)
+    parser.add_argument('--version',type=int,choices=[5,6,7,8],default=8)
     args = parser.parse_args()
     build(args.folder,args.version)

@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: LicenseRef-MITNC-1.0
 package org.qingyan.ink;
 
+import org.qingyan.offline.VoiceModel;
+
 import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.os.Handler;
 import android.view.inputmethod.InputConnection;
+import android.view.inputmethod.EditorInfo;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.stream.IntStream;
@@ -22,8 +25,12 @@ final class SpeechController {
             Executors.newSingleThreadExecutor(r -> new Thread(r, "ink-mic"));
 
     private Microphone.Clip clip, warm;
+    // The source belongs to this IME instance. Same-signature instrumentation can
+    // substitute PCM at the capture boundary without exposing a replay endpoint.
+    private java.util.function.Supplier<Microphone.Clip> source = Microphone.Clip::new;
     private OfflineVoice offline;
-    private OfflineStream streamSession;
+    private interface LocalInput {void accept(byte[] frame);void finish();void cancel();}
+    private LocalInput streamSession;
     private final Runnable expireWarm = this::discardWarm;
 
     private final Runnable startModel = this::warmIfHeld;
@@ -33,7 +40,7 @@ final class SpeechController {
     void prepareSpace(boolean preRoll, boolean local) {
         discardWarm();
         if (ime.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != 0) return;
-        Microphone.Clip pending = new Microphone.Clip();
+        Microphone.Clip pending = source.get();
         warm = pending;
         microphone.execute(() -> pending.prepare(ime, preRoll));
         // Most taps are over before this point. Never open the model on every keystroke.
@@ -60,12 +67,45 @@ final class SpeechController {
     private volatile short[] readings;
     private VoiceHints hint;
     private String[] hintActions;
+    private void selectOfflineModel() {
+        VoiceModel model=OfflineVoice.selected(Cloud.prefs(ime));
+        if(offline!=null && offline.model==model)return;
+        if(offline!=null)offline.close();
+        offline=new OfflineVoice(ime,model);
+    }
     void prepareOfflinePanel() {
         if (clip != null) return;
-        if (offline == null) offline = new OfflineVoice(ime);
+        selectOfflineModel();
         offline.prewarm();
     }
+    // Only the hybrid mode delays insertion. No audio or editor objects in recovery.
+    private static final String[] POLISHED = {"原稿", "撤回", "标点", "精简"};
+    private static final String[] RECOVER = {"取回听写"};
+    private Cloud.Target cleanup;
+    private PendingPolish polish;
+    private String savedText, savedPackage;
+    private int savedField;
+    private final Runnable expireSaved = this::expireOriginal;
+    private void expireOriginal() { clearSaved(); ime.refreshTools(); }
+    private final class PendingPolish {
+        final Cloud.Job job = new Cloud.Job();
+        final SharedPreferences prefs;
+        final InputConnection editor = voiceEditor;
+        final int cursor = voiceAnchor;
+        final String raw, context, owner;
+        final int field;
+        final Runnable timeout = () -> finishPolish(this, null, "整理超时");
+        PendingPolish(SharedPreferences prefs, String raw, String context) {
+            this.prefs = prefs;
+            this.raw = raw;
+            this.context = context;
+            EditorInfo info = ime.getCurrentInputEditorInfo();
+            owner = info == null ? null : info.packageName;
+            field = info == null ? 0 : info.fieldId;
+        }
+    }
     private String receipt;
+    private String rawBeforePolish;
     private InputConnection receiptEditor;
     private int receiptEnd;
     private final Runnable doneSpeech = this::onReceiptExpired;
@@ -80,11 +120,14 @@ final class SpeechController {
         ime.refreshTools();
     }
 
-    boolean active() { return clip != null; }
+    boolean active() { return clip != null || polishing(); }
+    boolean polishing() { return polish != null; }
+    boolean hybridRecording() { return cleanup != null && clip != null; }
+    void useOriginal() { if (polish != null) finishPolish(polish, null, null); }
     boolean hasProvisional() { return !provisional.isEmpty(); }
-    boolean hasReceipt() { return receipt != null; }
+    boolean hasReceipt() { return receipt != null || canRecover(); }
     boolean editable() { return clip != null && clip.live != null && !clip.released; }
-    boolean waiting() { return clip != null && clip.released; }
+    boolean waiting() { return polishing() || (clip != null && clip.released); }
     boolean cancelling() { return clip != null && clip.cancelHint; }
     boolean activeSpace() { return clip != null && clip.fromSpace && !clip.released && !clip.cancelled; }
     void releaseSpace(boolean cancel) {
@@ -97,9 +140,15 @@ final class SpeechController {
     boolean startingSpace() { return clip != null && clip.fromSpace && !clip.ready; }
 
     String[] receiptLabels(SharedPreferences prefs) {
-        if (receipt == null) return null;
+        if (receipt == null) return canRecover() ? RECOVER : null;
+        if (rawBeforePolish != null) return POLISHED;
         if (hintActions != null) return hintActions;
-        return prefs.contains("secret") ? TRANSLATE_ACTIONS : SPEECH_ACTIONS;
+        return cloudActions(prefs) ? TRANSLATE_ACTIONS : SPEECH_ACTIONS;
+    }
+
+    private static boolean cloudActions(SharedPreferences prefs) {
+        // Local-only dictation exposes only edits that can run on this device.
+        return prefs.contains("secret") && (!OfflineVoice.enabled(prefs) || Cloud.Target.dictation(prefs)!=null);
     }
 
     int[] languages(SharedPreferences prefs) {
@@ -123,6 +172,7 @@ final class SpeechController {
         ui.removeCallbacks(doneSpeech);
         hint = null;
         hintActions = null;
+        rawBeforePolish = null;
         receipt = null;
         receiptEditor = null;
     }
@@ -136,10 +186,13 @@ final class SpeechController {
     }
 
     void cancelAll() {
+        if (polish != null) saveInterrupted(polish);
         boolean streamWasActive = streamSession != null;
         if (streamSession != null) streamSession.cancel();
         streamSession = null;
-        if (streamWasActive && offline != null) offline.close();
+        // Qwen cancels the per-utterance feed and clears its KV history in the
+        // serial decoder lane. Keep only the model warm for an immediate retry.
+        if (streamWasActive && offline != null && offline.qwen == null) offline.close();
         discardWarm();
         if (recovery != null) { recovery.dismiss(); recovery = null; }
         if (clip != null) clip.cancel();
@@ -150,6 +203,7 @@ final class SpeechController {
     void shutdown() {
         cancelAll();
         releaseIdleModel();
+        clearSaved();
         dropReceipt();
         microphone.shutdown(); // Let the queued hardware release finish.
     }
@@ -164,6 +218,10 @@ final class SpeechController {
     }
 
     void onSelectionChanged(int oldStart, int oldEnd, int start, int end, int composingStart, int composingEnd) {
+        if (polish != null && (start != polish.cursor || end != start)) {
+            saveInterrupted(polish);
+            ime.render();
+        }
         if (clip != null && voiceAnchor < 0 && composingStart >= 0 && start == end && end == composingEnd) {
             voiceAnchor = composingStart;
         }
@@ -210,6 +268,7 @@ final class SpeechController {
     }
 
     private void resetVoiceState() {
+        cleanup = null;
         voiceEditor = null;
         provisional = "";
         voiceAnchor = -1;
@@ -241,7 +300,7 @@ final class SpeechController {
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             return;
         }
-        Microphone.Clip recording = fromSpace && warm != null ? warm : new Microphone.Clip();
+        Microphone.Clip recording = fromSpace && warm != null ? warm : source.get();
         if (recording == warm) {
             ui.removeCallbacks(startModel);
             ui.removeCallbacks(expireWarm);
@@ -257,28 +316,52 @@ final class SpeechController {
         ime.resetBoundary();
         recording.fromSpace = fromSpace;
         recording.offline = local;
+        cleanup = local && voiceAnchor >= 0 && !ime.isPrivate() ? Cloud.Target.dictation(prefs) : null;
         if (local) {
-            if (offline == null) offline = new OfflineVoice(ime);
-            offline.warm();
-            if (readings == null && !prefs.getString("offlineChoices", "").isEmpty()) {
-                new Thread(() -> {
-                    try (java.io.InputStream in = ime.getAssets().open("voice.bin")) {
-                        readings = VoiceHints.load(in);
-                    } catch (java.io.IOException ignored) { /* exact aliases still work */ }
-                }, "ink-voice-readings").start();
+            selectOfflineModel();
+            if(offline.qwen!=null){
+                QwenClient q=offline.qwen;
+                LocalInput current=new LocalInput(){
+                    public void accept(byte[] frame){q.accept(frame);}
+                    public void finish(){q.finish();}
+                    public void cancel(){q.cancel();}
+                };
+                streamSession=current;
+                q.start(text->previewOffline(recording,text),text->finishOffline(prefs,recording,text,null));
+                recording.localFrames=frame->ui.post(()->{
+                    if(clip==recording && !recording.cancelled && streamSession==current)current.accept(frame);
+                });
+            }else{
+                offline.warm();
+                if (readings == null && !prefs.getString("offlineChoices", "").isEmpty()) {
+                    new Thread(() -> {
+                        try (java.io.InputStream in = ime.getAssets().open("voice.bin")) {
+                            readings = VoiceHints.load(in);
+                        } catch (java.io.IOException ignored) { /* exact aliases still work */ }
+                    }, "ink-voice-readings").start();
+                }
+                boolean sense = offline.model == VoiceModel.SENSE;
+                boolean boost = sense && prefs.getBoolean("offlineName", true);
+                String hints = sense ? prefs.getString("offlineTerms", "") : "";
+                boolean useItn = sense && prefs.getBoolean("offlineItn", true);
+                // Per recording, never shared with another editor, retry or recovery.
+                StringBuilder alternatives = cleanup != null && cleanup.provider == 1 ? new StringBuilder() : null;
+                OfflineStream session = new OfflineStream(
+                        (audio, itn, finalPart, clues, reply) -> offline.recognize(audio, boost, hints, itn,
+                                !sense && !finalPart, clues, reply),
+                        useItn, alternatives, sense ? null : offline::interruptPreview,
+                        text -> previewOffline(recording, text),
+                        text -> finishOffline(prefs, recording, text, alternatives));
+                streamSession = new LocalInput(){
+                    public void accept(byte[] frame){session.accept(frame);}
+                    public void finish(){session.finish();}
+                    public void cancel(){session.cancel();}
+                };
+                recording.localFrames = frame -> ui.post(() -> {
+                    if (clip == recording && !recording.cancelled) session.accept(frame);
+                });
             }
-            boolean boost = prefs.getBoolean("offlineName", true);
-            String hints = prefs.getString("offlineTerms", "");
-            OfflineStream session = new OfflineStream(
-                    (audio, itn, reply) -> offline.recognize(audio, boost, hints, itn, reply),
-                    prefs.getBoolean("offlineItn", true),
-                    text -> previewOffline(recording, text),
-                    text -> finishOffline(prefs, recording, text));
-            streamSession = session;
-            recording.localFrames = frame -> ui.post(() -> {
-                if (clip == recording && !recording.cancelled) session.accept(frame);
-            });
-        } else if (prefs.getInt("speech", 0) != 0) {
+        } else if (prefs.getInt("speech", 0) == 1 || prefs.getInt("speech", 0) == 2 || prefs.getInt("speech", 0) == 4) {
             LiveSpeech stream = new LiveSpeech(prefs, text -> ui.post(() -> {
                 if (clip != recording || recording.cancelled || ime.isPrivate() || !ime.isShowing()
                         || voiceEditor == null || voiceEditor != ime.getCurrentInputConnection()
@@ -300,24 +383,50 @@ final class SpeechController {
     }
 
     void handleReceiptAction(SharedPreferences prefs, int index) {
+        if (receipt == null) {
+            if (index == 0 && canRecover() && ime.toolsAllowed() && ime.cursorCollapsed()) {
+                String text = savedText;
+                if (ime.writeText(text, 0) != null) { clearSaved(); ime.resetBoundary(); }
+                ime.refreshTools();
+            }
+            return;
+        }
         String source = receipt;
         int end = receiptEnd;
         InputConnection c = receiptEditor;
+        String origRaw = rawBeforePolish;
         VoiceHints choice = index == 0 ? hint : null;
         if (hintActions != null) index--;
         dropReceipt();
         ime.refreshTools();
+        if (origRaw != null) {
+            if (index == 0) {
+                replaceSpeech(c, source, end, origRaw);
+                return;
+            }
+            index--;
+            String next = index == 0 ? "" : index == 1 ? SpeechText.cycle(source) : SpeechText.clean(source);
+            if (next.equals(source)) {
+                ime.notice("没有可精简的语气词");
+                rememberSpeech(c, source);
+                rawBeforePolish = origRaw;
+                ime.refreshTools();
+            } else {
+                replaceSpeech(c, source, end, next);
+            }
+            return;
+        }
         if (choice != null) {
             replaceSpeech(c, source, end, choice.result);
             return;
         }
-        if (index == 2 && prefs.contains("secret")) {
+        if (index == 2 && cloudActions(prefs)) {
             if (speechMatches(c, source, end))
                 ime.sendCloud(task -> task.rewrite(prefs, source, 0), null, t -> replaceSpeech(c, source, end, t));
             return;
         }
         if (index == 3) {
-            if (speechMatches(c, source, end))
+            if (cloudActions(prefs) && speechMatches(c, source, end))
                 ime.sendCloud(task -> task.translate(prefs, source, 1), null, t -> replaceSpeech(c, source, end, t));
             return;
         }
@@ -331,20 +440,26 @@ final class SpeechController {
         }
     }
 
-    private void commitSpeech(SharedPreferences prefs, String text) {
+    private String formatSpeech(SharedPreferences prefs, String text) {
         if (prefs.getBoolean("speechClean", false)) text = SpeechText.clean(text);
         if (prefs.getBoolean("trimSpeechEnd", true)) text = SpeechText.trimEnding(text);
         else if (prefs.getBoolean("speechPunctuation", false)) text = SpeechText.punctuate(text);
+        return text;
+    }
+
+    private boolean commitSpeech(SharedPreferences prefs, String text) {
+        text = formatSpeech(prefs, text);
         int start = provisional.isEmpty() ? ime.cursorPos() : voiceAnchor;
         InputConnection c = ime.getCurrentInputConnection();
         ime.resetBoundary();
-        String written = ime.writeText(text);
+        String written = ime.writeText(text, provisional.length());
         if (written != null && start >= 0 && c != null && written.length() <= 2048 && !ime.isPrivate()) {
             // The live transcript is composing text, not an additional prefix.
             if (!provisional.isEmpty()) ime.trackCursor(start + written.length());
             rememberSpeech(c, written);
         }
         ime.refreshTools();
+        return written != null;
     }
 
     private void rememberSpeech(InputConnection c, String text) {
@@ -393,7 +508,7 @@ final class SpeechController {
                     retry.released = true;
                     clip = retry;
                     voiceEditor = ime.getCurrentInputConnection();
-                    if (prefs.getInt("speech", 0) != 0) retry.live = new LiveSpeech(prefs, t -> {});
+                    if (prefs.getInt("speech", 0) == 1 || prefs.getInt("speech", 0) == 2 || prefs.getInt("speech", 0) == 4) retry.live = new LiveSpeech(prefs, t -> {});
                     ime.refreshTools();
                     new Thread(() -> recognize(prefs, retry, pcm, lang, true), "ink-retry").start();
                 }).setNegativeButton("放弃", null);
@@ -423,7 +538,9 @@ final class SpeechController {
                 clip = null;
                 if (text == null) {
                     resetVoiceState();
-                    ime.sendCloud(task -> task.transcribe(prefs, pcm), hint -> retrySpeech(prefs, pcm, "", lang, hint),
+                    boolean doubaoFlash = prefs.getInt("speech", 0) == 3;
+                    ime.sendCloud(task -> doubaoFlash ? task.transcribeDoubaoFlash(prefs, pcm) : task.transcribe(prefs, pcm),
+                            hint -> retrySpeech(prefs, pcm, "", lang, hint),
                             t -> { if (lang < 0) commitSpeech(prefs, t); else translateSpeech(prefs, t, lang); });
                 } else if (lang < 0) {
                     String chosen = recording.edits.revise(text);
@@ -460,6 +577,10 @@ final class SpeechController {
                 || !ime.isShowing() || ime.isPrivate() || voiceEditor == null
                 || voiceEditor != ime.getCurrentInputConnection() || text.equals(provisional)
                 || (provisional.isEmpty() && !ime.cursorCollapsed())) return;
+        if (cleanup != null) {
+            if (ime.board != null) ime.board.voiceTranscript(text);
+            return;
+        }
         if (voiceEditor.setComposingText(text, 1)) {
             if (provisional.isEmpty() && ime.cursorPos() >= 0) voiceAnchor = ime.cursorPos();
             provisional = text;
@@ -467,7 +588,7 @@ final class SpeechController {
         if (ime.board != null) ime.board.voiceTranscript(text);
     }
 
-    private void finishOffline(SharedPreferences prefs, Microphone.Clip recording, String text) {
+    private void finishOffline(SharedPreferences prefs, Microphone.Clip recording, String text, StringBuilder alternatives) {
         if (clip != recording || recording.cancelled) return;
         clip = null;
         streamSession = null;
@@ -478,22 +599,157 @@ final class SpeechController {
         if (!valid || text == null || text.isEmpty()) {
             clearSpeech();
             if (valid) ime.notice(text == null ? "离线听写未完成，请检查离线包" : "没听清，请再说一次");
-        } else {
-            // Keep composing active until commitText replaces it, including the last syllable.
-            dropReceipt();
-            commitSpeech(prefs, text);
-            if (receipt != null) {
-                hint = VoiceHints.find(receipt, prefs.getString("offlineChoices", ""), readings);
-                if (hint != null) {
-                    String[] base = receiptLabels(prefs);
-                    hintActions = new String[base.length + 1];
-                    hintActions[0] = "→" + hint.target;
-                    System.arraycopy(base, 0, hintActions, 1, base.length);
-                }
+            ime.render();
+            return;
+        }
+        text = SpeechText.technicalNames(text);
+        boolean autoPolish = cleanup != null && cleanup.matches(Cloud.Target.dictation(prefs)) && !ime.isPrivate();
+        boolean skipShort = autoPolish && prefs.getBoolean("offlinePolishSkipShort", true)
+                && SpeechText.shouldSkipPolish(text);
+        if (autoPolish && !skipShort) {
+            String context = readPolishContext(prefs, voiceEditor);
+            String hotwords = collectHotwords(prefs);
+            startPolish(prefs, text, context, hotwords, alternatives == null ? "" : alternatives.toString());
+            return;
+        }
+        // Keep composing active until commitText replaces it, including the last syllable.
+        dropReceipt();
+        // Short utterances still skip the network. Only format for the selected AI path.
+        String shortText = skipShort && cleanup.provider == 1 ? SpeechNumbers.format(text) : text;
+        commitSpeech(prefs, shortText);
+        if (receipt != null) {
+            if (!shortText.equals(text)) rememberOriginal(prefs, text);
+            hint = VoiceHints.find(receipt, prefs.getString("offlineChoices", ""), readings);
+            if (hint != null) {
+                String[] base = receiptLabels(prefs);
+                hintActions = new String[base.length + 1];
+                hintActions[0] = "→" + hint.target;
+                System.arraycopy(base, 0, hintActions, 1, base.length);
             }
-            resetVoiceState();
+        }
+        resetVoiceState();
+        ime.render();
+    }
+
+    private void startPolish(SharedPreferences prefs, String raw, String anchor, String hotwords, String candidates) {
+        Cloud.Target target = cleanup;
+        // The editor guard stays local even when the user declines sharing context.
+        PendingPolish pending = new PendingPolish(prefs, raw, anchor);
+        String context = prefs.getBoolean("polishContext", false) ? anchor : "";
+        dropReceipt();
+        polish = pending;
+        resetVoiceState();
+        ime.refreshTools();
+        if (ime.board != null) ime.board.voiceTranscript(raw);
+        ui.postDelayed(pending.timeout, 12000);
+        new Thread(() -> {
+            try {
+                boolean deepSeek = target.provider == 1;
+                String clues = deepSeek ? SpeechText.acousticClues(raw, candidates) : "";
+                String draft = deepSeek ? SpeechNumbers.format(raw) : raw;
+                String reply = pending.job.polishSpeech(target, draft, context, hotwords, clues);
+                String out = SpeechText.technicalNames(deepSeek ? SpeechNumbers.checked(draft, reply, context, clues)
+                        : SpeechText.sanitizePolished(raw, reply, context, clues));
+                ui.post(() -> finishPolish(pending, out, null));
+            } catch (Exception e) {
+                String error = e instanceof Cloud.Status ? e.getMessage() : "AI 整理失败";
+                ui.post(() -> finishPolish(pending, null, error));
+            }
+        }, "ink-polish").start();
+    }
+
+    private void clearSaved() {
+        ui.removeCallbacks(expireSaved);
+        savedText = savedPackage = null;
+    }
+
+    private boolean canRecover() {
+        if (savedText == null || !ime.isShowing() || ime.isPrivate() || !ime.cursorCollapsed()) return false;
+        EditorInfo info = ime.getCurrentInputEditorInfo();
+        return info != null && savedPackage.equals(info.packageName) && savedField == info.fieldId;
+    }
+
+    void dismissReceipt() {
+        if (receipt == null && canRecover()) clearSaved();
+        dropReceipt();
+    }
+
+    private void saveInterrupted(PendingPolish pending) {
+        polish = null;
+        ui.removeCallbacks(pending.timeout);
+        pending.job.cancel();
+        if (pending.owner == null || pending.owner.isEmpty()) return;
+        clearSaved();
+        savedText = formatSpeech(pending.prefs, pending.raw);
+        savedPackage = pending.owner;
+        savedField = pending.field;
+        ui.postDelayed(expireSaved, 120000);
+    }
+
+    private void finishPolish(PendingPolish pending, String out, String error) {
+        if (polish != pending) return;
+        ui.removeCallbacks(pending.timeout);
+        if (out == null) pending.job.cancel();
+        InputConnection c = pending.editor;
+        if (!ime.isShowing() || ime.isPrivate() || c == null || c != ime.getCurrentInputConnection()
+                || !ime.cursorAt(pending.cursor)
+                || !pending.context.equals(readPolishContext(pending.prefs, c))) {
+            saveInterrupted(pending);
+            ime.render();
+            return;
+        }
+        polish = null;
+        if (!commitSpeech(pending.prefs, out == null ? pending.raw : out)) {
+            saveInterrupted(pending);
+        } else {
+            if (receipt != null) rememberOriginal(pending.prefs, pending.raw);
+            if (error != null) ime.notice(error + "，已使用原稿");
         }
         ime.render();
+    }
+
+    private void rememberOriginal(SharedPreferences prefs, String original) {
+        String raw = formatSpeech(prefs, original);
+        if (receipt.startsWith(" ") && !raw.startsWith(" ")) raw = " " + raw;
+        if (!raw.equals(receipt)) rawBeforePolish = raw;
+    }
+
+    private static String collectHotwords(SharedPreferences prefs) {
+        java.util.LinkedHashSet<String> set = new java.util.LinkedHashSet<>();
+        if (prefs.getBoolean("offlineName", true)) set.add("轻言输入法");
+        // Newly configured cleanup providers only receive their own hotwords.
+        String[] keys = prefs.contains("polishProvider") ? new String[]{"offlineTerms"} : new String[]{"offlineTerms", "hotwords"};
+        for (String key : keys) {
+            String v = prefs.getString(key, "");
+            if (v == null || v.isEmpty()) continue;
+            for (String part : v.split("[,，、\\n\\r]+")) {
+                String trimmed = part.trim();
+                if (!trimmed.isEmpty()) set.add(trimmed);
+            }
+        }
+        StringBuilder sb = new StringBuilder();
+        for (String w : set) {
+            if (sb.length() + w.length() + 1 > 240) break;
+            if (sb.length() > 0) sb.append('，');
+            sb.append(w);
+        }
+        return sb.toString();
+    }
+
+    private String readPolishContext(SharedPreferences prefs, InputConnection editor) {
+        if (editor == null || (!prefs.getBoolean("cursorContext", true) && !prefs.getBoolean("polishContext", false))) return "";
+        try {
+            int keep = provisional.length();
+            int limit = prefs.getBoolean("polishContext", false) ? 24 : 4;
+            CharSequence before = editor.getTextBeforeCursor(keep + limit, 0);
+            if (before == null) return "";
+            String s = before.toString();
+            if (keep > 0 && s.endsWith(provisional)) s = s.substring(0, s.length() - keep);
+            s = s.trim();
+            return s.length() > limit ? s.substring(s.length() - limit) : s;
+        } catch (RuntimeException ignored) {
+            return "";
+        }
     }
 
     private void capture(SharedPreferences prefs, Microphone.Clip recording) {

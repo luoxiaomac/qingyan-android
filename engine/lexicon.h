@@ -49,7 +49,8 @@ public:
     Dictionary(const Dictionary&)=delete;
     Dictionary& operator=(const Dictionary&)=delete;
     ~Dictionary();
-    bool map(int fd, int64_t first, int64_t size);
+    // cachePath is permitted only for an immutable APK and app-private index.
+    bool map(int fd, int64_t first, int64_t size,const char* cachePath=nullptr);
     bool load(const char* path);
     // Only for immutable, app-private slots. Never pass a caller-supplied path.
     bool loadPrivate(const char* path);

@@ -1,0 +1,199 @@
+# SPDX-License-Identifier: MIT
+# 轻言常用网络与新词 · 词语、音节、编辑分值（不包含怼人/生僻烂梗）。
+# 日常网络与社交热词
+躺平	tang ping	50
+摸鱼	mo yu	50
+摆烂	bai lan	50
+社恐	she kong	50
+社牛	she niu	48
+破防	po fang	50
+真香	zhen xiang	50
+踩雷	cai lei	50
+避雷	bi lei	50
+平替	ping ti	50
+智商税	zhi shang shui	48
+显眼包	xian yan bao	48
+班味	ban wei	48
+去班味	qu ban wei	46
+精神内耗	jing shen nei hao	48
+电子榨菜	dian zi zha cai	48
+拉满	la man	48
+绷不住	beng bu zhu	48
+主打一个	zhu da yi ge	48
+太绝了	tai jue le	48
+离大谱	li da pu	46
+硬控	ying kong	46
+水灵灵	shui ling ling	46
+整活	zheng huo	48
+吃瓜	chi gua	50
+回血	hui xue	48
+蹲一个	dun yi ge	48
+求链接	qiu lian jie	48
+破圈	po quan	48
+仪式感	yi shi gan	50
+钝感力	dun gan li	46
+边界感	bian jie gan	48
+分寸感	fen cun gan	48
+颗粒度	ke li du	46
+底层逻辑	di ceng luo ji	48
+情绪稳定	qing xu wen ding	48
+内核稳定	nei he wen ding	46
+自洽	zi qia	46
+断舍离	duan she li	48
+悦己	yue ji	46
+微醺	wei xun	46
+早八	zao ba	48
+脆皮	cui pi	46
+发疯文学	fa feng wen xue	44
+已读不回	yi du bu hui	48
+秒回	miao hui	48
+互关	hu guan	48
+取关	qu guan	48
+顶流	ding liu	48
+素人	su ren	46
+探店	tan dian	50
+生图	sheng tu	48
+精修	jing xiu	48
+网感	wang gan	46
+梗图	geng tu	46
+剧透	ju tou	50
+催婚	cui hun	48
+运动搭子	yun dong da zi	46
+学习搭子	xue xi da zi	46
+游戏搭子	you xi da zi	46
+咖啡搭子	ka fei da zi	46
+追剧搭子	zhui ju da zi	46
+聊天搭子	liao tian da zi	46
+省流	sheng liu	46
+太香了	tai xiang le	48
+没毛病	mei mao bing	48
+走心	zou xin	48
+二刷	er shua	46
+三刷	san shua	46
+安利一下	an li yi xia	46
+种草了	zhong cao le	46
+被种草	bei zhong cao	46
+太值了	tai zhi le	48
+超预期	chao yu qi	48
+质感拉满	zhi gan la man	44
+体验感	ti yan gan	48
+舒适圈	shu shi quan	48
+电量满格	dian liang man ge	44
+精神食粮	jing shen shi liang	46
+# 消费、出行与生活方式新词
+反向旅游	fan xiang lv you	48
+围炉煮茶	wei lu zhu cha	48
+城市漫步	cheng shi man bu	46
+溯溪	su xi	46
+飞盘	fei pan	46
+匹克球	pi ke qiu	46
+陆冲	lu chong	44
+夜骑	ye qi	46
+平价替代	ping jia ti dai	48
+国潮	guo chao	48
+美拉德	mei la de	44
+多巴胺穿搭	duo ba an chuan da	46
+静奢风	jing she feng	44
+老钱风	lao qian feng	44
+新中式	xin zhong shi	48
+轻奢	qing she	48
+盲盒	mang he	50
+潮玩	chao wan	48
+手办	shou ban	50
+二次元	er ci yuan	50
+漫展	man zhan	48
+吃谷	chi gu	46
+痛包	tong bao	44
+联名款	lian ming kuan	48
+限定款	xian ding kuan	48
+情绪消费	qing xu xiao fei	46
+消费降级	xiao fei jiang ji	46
+消费升级	xiao fei sheng ji	46
+薅羊毛	hao yang mao	48
+小时达	xiao shi da	46
+无人配送	wu ren pei song	46
+无人驾驶	wu ren jia shi	48
+扫街	sao jie	46
+主理人	zhu li ren	48
+网红店	wang hong dian	48
+必吃榜	bi chi bang	48
+黑珍珠	hei zhen zhu	46
+轻断食	qing duan shi	46
+抗糖	kang tang	46
+零糖	ling tang	46
+零卡	ling ka	46
+巴斯克	ba si ke	46
+恰巴塔	qia ba ta	44
+碱水包	jian shui bao	46
+小甜水	xiao tian shui	44
+现炒	xian chao	48
+宝藏小店	bao zang xiao dian	46
+闭眼入	bi yan ru	46
+错峰出行	cuo feng chu xing	46
+# AI、科技与数码新词
+闭源	bi yuan	48
+深度思考	shen du si kao	48
+智能助手	zhi neng zhu shou	48
+语音克隆	yu yin ke long	46
+低延迟	di yan chi	48
+算力卡	suan li ka	46
+磁轴	ci zhou	46
+静音轴	jing yin zhou	44
+氮化镓	dan hua jia	48
+反向充电	fan xiang chong dian	46
+三折叠	san zhe die	46
+阔折叠	kuo zhe die	44
+灵动岛	ling dong dao	48
+跨屏协同	kua ping xie tong	46
+软路由	ruan lu you	46
+扫拖机器人	sao tuo ji qi ren	48
+净饮机	jing yin ji	46
+低空经济	di kong jing ji	48
+人形机器人	ren xing ji qi ren	48
+机器狗	ji qi gou	46
+空间计算	kong jian ji suan	46
+脑机接口	nao ji jie kou	48
+商业航天	shang ye hang tian	46
+液冷超充	ye leng chao chong	46
+城市领航	cheng shi ling hang	46
+智舱	zhi cang	46
+智驾版	zhi jia ban	46
+大模型应用	da mo xing ying yong	44
+离线识别	li xian shi bie	46
+热词	re ci	48
+# 职场与内容高频词
+赋能	fu neng	48
+对齐颗粒度	dui qi ke li du	44
+拉通	la tong	48
+组合拳	zu he quan	48
+客单价	ke dan jia	48
+投产比	tou chan bi	46
+获客成本	huo ke cheng ben	46
+流量池	liu liang chi	46
+流量密码	liu liang mi ma	48
+付费流量	fu fei liu liang	46
+品控	pin kong	48
+企微	qi wei	48
+裸辞	luo ci	48
+混合办公	hun he ban gong	46
+弹性打卡	tan xing da ka	46
+日活	ri huo	46
+月活	yue huo	46
+降本增效	jiang ben zeng xiao	48
+私域流量	si yu liu liang	46
+公域流量	gong yu liu liang	46
+# 补充高频生活与数码词
+太卷了	tai juan le	48
+卷不动	juan bu dong	46
+吃土	chi tu	46
+剧荒	ju huang	46
+追更	zhui geng	48
+嗑糖	ke tang	44
+多云转晴	duo yun zhuan qing	46
+冰丝	bing si	48
+德训鞋	de xun xie	46
+勃肯鞋	bo ken xie	46
+电子医保	dian zi yi bao	48
+电子驾照	dian zi jia zhao	48
+取消订阅	qu xiao ding yue	48
+实时字幕	shi shi zi mu	48

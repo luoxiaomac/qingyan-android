@@ -100,12 +100,6 @@ class SentenceRanker {
                         pre[j]=tok;
                     }
                     float decoderWeight=.70f;
-                    // High-confidence whole-word hits keep the decoder winner unless
-                    // the neural margin is clearly larger. Tuned only as a general guard.
-                    if(!nine && confidentInitials(raw, pairs[1])) {
-                        decoderWeight=1.25f;
-                        candScores[0]+=48;
-                    }
                     if(nine && hasGram) {
                         // Short fragments have many near ties. Require clear
                         // neural evidence before changing the original winner.
@@ -129,20 +123,6 @@ class SentenceRanker {
             }
         }
         return rerankPair(pairs,previous,raw,nine);
-    }
-
-    static boolean confidentFull(String raw, String spelling) {
-        return raw!=null && spelling!=null && spelling.replace("'", "").equals(raw);
-    }
-
-    static boolean confidentInitials(String raw, String spelling) {
-        if(raw==null || spelling==null || raw.isEmpty() || confidentFull(raw, spelling)) return false;
-        String[] parts=spelling.split("'");
-        if(parts.length<2 || parts.length!=raw.length()) return false;
-        for(int i=0;i<parts.length;i++) {
-            if(parts[i].isEmpty() || parts[i].charAt(0)!=raw.charAt(i)) return false;
-        }
-        return true;
     }
 
     private String[] rerankPair(String[] pairs,String previous,String raw,boolean nine) {
@@ -171,7 +151,6 @@ class SentenceRanker {
             }
             for(int token:tokens) if(token==0) return pairs;
             float threshold=(nine?3f:3.5f)+0.4f*(i/2-1);
-            if(!nine && confidentInitials(raw, pairs[1])) threshold+=2.5f;
             if(!(difference(weights,tokens,follow)>threshold)) return pairs;
             String[] improved=pairs.clone();
             System.arraycopy(pairs,0,improved,2,i);

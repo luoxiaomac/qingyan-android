@@ -90,6 +90,30 @@ final class Composition {
         return pinnedEnd==0 ? null : prefix.substring(0,pinnedEnd);
     }
     boolean canSegment() { return !revision.active() && length()>start; }
+    String drawerPrefix() { return revision.active() ? revision.prefixText() : ""; }
+    boolean canBrowseDrawer() {
+        return canSegment() || (revision.active() && !revision.tailKeys(tail()).isEmpty());
+    }
+    Session.Page drawerPage(Session session,int offset,String sound) {
+        if(canSegment()) return page(session,offset,sound);
+        if(revision.active() && !revision.tailKeys(tail()).isEmpty()) return current=session.page(offset,sound);
+        return null;
+    }
+    boolean validRevisedTail(Session.Page page,int index) {
+        if(!revision.active() || page==null || page!=current || index<0 || index>=page.count()
+                || page.length(index)<=0) return false;
+        String rem=revision.tailKeys(tail());
+        return !rem.isEmpty() && page.length(index)<=rem.length();
+    }
+    boolean lockRevisedTail(Session.Page page,int index) {
+        if(!validRevisedTail(page,index)) return false;
+        String rem=revision.tailKeys(tail());
+        if(page.length(index)>=rem.length()) return false;
+        readings.consume(page.spelling(index));
+        revision.extend(tail(),page.word(index),page.spelling(index),page.length(index));
+        current=null;
+        return true;
+    }
     String[] refine(String[] pairs) {
         readings.present(pairs);
         return latest=revision.decorate(pairs);

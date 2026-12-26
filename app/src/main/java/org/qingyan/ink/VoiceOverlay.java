@@ -19,10 +19,11 @@ final class VoiceOverlay extends View {
     private static final int CANCEL_RED = 0xffe5484d;
     private static final int CANCEL_RED_DEEP = 0xffb82c32;
 
+    private final QingyanService ime;
     private final Appearance theme;
     private final float unit;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
+    private final android.text.TextPaint textPaint = new android.text.TextPaint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
     private final Path waveBack = new Path();
     private final Path waveFront = new Path();
     private final Typeface medium = Typeface.create("sans-serif-medium", Typeface.NORMAL);
@@ -34,7 +35,10 @@ final class VoiceOverlay extends View {
     private float phase = 0f;
     private long startedAt;
     private String transcript = "";
-    private boolean animating;
+    private boolean animating, polishing, hybrid;
+    private long polishStarted;
+    private int transcriptWidth;
+    private String shown = "";
     private int shaderW, shaderH, shaderMixKey = -1;
     private Shader backWaveShader, frontWaveShader, orbShader;
 
@@ -53,6 +57,7 @@ final class VoiceOverlay extends View {
 
     VoiceOverlay(QingyanService ime, Appearance theme) {
         super(ime);
+        this.ime = ime;
         this.theme = theme;
         this.unit = getResources().getDisplayMetrics().density;
         setVisibility(GONE);
@@ -69,7 +74,12 @@ final class VoiceOverlay extends View {
         cancelling = cancel;
         waiting = wait;
         starting = start;
-        setContentDescription(wait ? "正在识别" : cancel ? "松开取消" : "松手上屏，上滑取消");
+        if (!polishing && ime.polishingVoice()) polishStarted = SystemClock.uptimeMillis();
+        polishing = ime.polishingVoice();
+        hybrid = ime.hybridRecording();
+        if (wait) targetAmp = 0.08f;
+        setContentDescription(polishing ? "AI 整理中，可点用原稿" : wait ? "正在识别"
+                : cancel ? "松开取消" : hybrid ? "松手整理，上滑取消" : "松手上屏，上滑取消");
         if (newlyShown) {
             transcript = "";
             targetAmp = 0.22f;
@@ -101,7 +111,9 @@ final class VoiceOverlay extends View {
         animating = false;
         removeCallbacks(tick);
         animate().cancel();
-        transcript = "";
+        transcript = shown = "";
+        transcriptWidth = 0;
+        polishing = false;
         if (ValueAnimator.areAnimatorsEnabled() && getVisibility() == VISIBLE) {
             animate().alpha(0f).setDuration(110)
                     .withEndAction(() -> { if (!active) setVisibility(GONE); }).start();
@@ -121,6 +133,7 @@ final class VoiceOverlay extends View {
         String next = text == null ? "" : text;
         if (!next.equals(transcript)) {
             transcript = next;
+            transcriptWidth = 0;
             invalidate();
         }
     }
@@ -200,7 +213,7 @@ final class VoiceOverlay extends View {
         float maxExtra = unit * (18f + amp * 16f);
 
         paint.setStyle(Paint.Style.STROKE);
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; !polishing && i < 3; i++) {
             float t = (elapsed * speed + i / 3f) % 1f;
             float progress = cancelMix > 0.45f ? (1f - t) : t;
             float rr = orbR + progress * maxExtra;
@@ -230,7 +243,9 @@ final class VoiceOverlay extends View {
         paint.setColor(Color.WHITE);
         paint.setStrokeCap(Paint.Cap.ROUND);
         paint.setStrokeWidth(orbR * 0.11f);
-        for (int i = -2; i <= 2; i++) {
+        if (polishing) {
+            drawThinking(c, paint, cx, cy, orbR, elapsed);
+        } else for (int i = -2; i <= 2; i++) {
             float weight = 1f - Math.abs(i) * 0.22f;
             float osc = 0.65f + 0.35f * (float) Math.sin(phase * 2.4f + i * 1.1f);
             float barH = orbR * (waiting ? 0.12f : Math.max(0.11f, amp * 0.42f * weight * osc));
@@ -244,17 +259,22 @@ final class VoiceOverlay extends View {
             textPaint.setTextSize(unit * 14f);
             textPaint.setTextAlign(Paint.Align.CENTER);
             textPaint.setColor(theme.ink);
-            String shown = android.text.TextUtils.ellipsize(transcript, new android.text.TextPaint(textPaint),
-                    Math.max(unit * 120f, w - unit * 36f), android.text.TextUtils.TruncateAt.START).toString();
+            if (w != transcriptWidth) {
+                transcriptWidth = w;
+                shown = android.text.TextUtils.ellipsize(transcript, textPaint,
+                        Math.max(0f, w - unit * 36f), android.text.TextUtils.TruncateAt.START).toString();
+            }
             float ty = Math.max(unit * 22f, cy - orbR - unit * 16f);
             c.drawText(shown, cx, ty, textPaint);
         }
 
         // 5. Status pill below orb
-        String pillText = waiting ? "正在识别…"
+        String pillText = polishing ? (SystemClock.uptimeMillis() - polishStarted < 2500
+                ? "AI 正在整理" : "仍在整理 · 可用原稿")
+                : waiting ? "正在识别…"
                 : cancelling ? "松开取消录音"
                 : starting ? "正在启动麦克风…"
-                : "松手上屏 · 上滑取消";
+                : hybrid ? "松手整理 · 上滑取消" : "松手上屏 · 上滑取消";
         textPaint.setTypeface(medium);
         textPaint.setTextSize(unit * 12.5f);
         textPaint.setTextAlign(Paint.Align.CENTER);
@@ -273,6 +293,19 @@ final class VoiceOverlay extends View {
         textPaint.setColor(cancelling ? CANCEL_RED : accent);
         float baseline = pillY + pillH * 0.5f - (textPaint.ascent() + textPaint.descent()) * 0.5f;
         c.drawText(pillText, cx, baseline, textPaint);
+    }
+
+    // Same time-based motion for the space overlay and the dedicated voice panel.
+    static void drawThinking(Canvas c, Paint p, float cx, float cy, float r, float seconds) {
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(r * .06f);
+        float arc = r * .77f;
+        c.drawArc(cx-arc, cy-arc, cx+arc, cy+arc, seconds*225f, 108f, false, p);
+        p.setStyle(Paint.Style.FILL);
+        for (int i = -1; i <= 1; i++) {
+            float wave = (float) Math.sin(seconds * 6.3f - i * .95f);
+            c.drawCircle(cx + i*r*.32f, cy - wave*r*.09f, r*(.094f + .018f*wave), p);
+        }
     }
 
     private void buildWave(Path path, int w, int h, float baseY, float lift, float p, float freq) {

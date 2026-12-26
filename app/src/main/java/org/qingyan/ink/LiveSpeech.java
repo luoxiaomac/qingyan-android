@@ -16,9 +16,9 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 
 /** Capture never waits on DNS, TLS, Keystore, or a slow recognizer. */
 final class LiveSpeech {
-    static final String[] TYPES={"Whisper 兼容 · 停止后识别","腾讯混元 · 实时","豆包 Seed-ASR · 实时"};
-    static final String[] MODELS={"whisper-1","Hy-ASR","volc.seedasr.sauc.duration"};
-    static final String[] HOSTS={"","asr.cloud.tencent.com","openspeech.bytedance.com"};
+    static final String[] TYPES={"Whisper 兼容 · 停止后识别","腾讯混元 · 实时","豆包 Seed-ASR · 实时","豆包极速版 · 非实时","腾讯标准版 16k_zh · 实时"};
+    static final String[] MODELS={"whisper-1","Hy-ASR","volc.seedasr.sauc.duration","volc.bigasr.auc_turbo","16k_zh"};
+    static final String[] HOSTS={"","asr.cloud.tencent.com","openspeech.bytedance.com","openspeech.bytedance.com","asr.cloud.tencent.com"};
     static final String DEFAULT_WORDS="轻言输入法";
     private final SpeechSocket socket=new SpeechSocket();
     private final BlockingQueue<byte[]> queue=new ArrayBlockingQueue<>(300);
@@ -129,7 +129,7 @@ final class LiveSpeech {
                     break;
                 }
                 socket.send(2,seed?packet(0x20,data):data);
-                if(queue.size()>1) Thread.sleep(seed?20:5);
+                if(queue.size()>1) Thread.sleep(seed?20:("Hy-ASR".equals(model)?5:40));
             }
         } catch(Exception e){ fail(e); }
     }
@@ -159,8 +159,11 @@ final class LiveSpeech {
         checkTencent(json);
         JSONObject value=json.optJSONObject("result");
         if(value!=null && value.opt("voice_text_str") instanceof String) {
-            parts.put(value.optInt("index",0),value.getString("voice_text_str"));
-            last=String.join("",parts.values());
+            String text=value.getString("voice_text_str");
+            if(!text.isEmpty()) {
+                parts.put(value.optInt("index",0),text);
+                last=String.join("",parts.values());
+            }
         }
         return json.optInt("final")==1;
     }
@@ -218,7 +221,7 @@ final class LiveSpeech {
         params.put("nonce",""+ThreadLocalRandom.current().nextInt(1,Integer.MAX_VALUE));
         params.put("secretid",ids[1]); params.put("voice_id",UUID.randomUUID().toString());
         params.put("voice_format","1"); params.put("engine_model_type",model);
-        params.put("needvad","0"); params.put("filter_modal","0"); params.put("convert_num_mode","1");params.put("filter_punc","0");
+        params.put("needvad","Hy-ASR".equals(model)?"0":"1"); params.put("filter_modal","0"); params.put("convert_num_mode","1");params.put("filter_punc","0");
         if(!words.isEmpty()) params.put("hotword_list",Hotwords.tencent(words));
         String path="/asr/v2/"+ids[0]+"?";
         StringJoiner plain=new StringJoiner("&"), escaped=new StringJoiner("&");

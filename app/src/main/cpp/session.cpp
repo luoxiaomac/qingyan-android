@@ -141,7 +141,7 @@ Java_org_qingyan_ink_Session_open(JNIEnv* env, jclass, jstring path, jstring gra
         bool loaded=toUtf8(env,grammar,filename,sizeof(filename)) && state->gram.load(filename);
         void* extra=loaded ? malloc(sizeof(Decoder)) : nullptr;
         if(!extra) { dispose(state); return 0; }
-        state->decoder.attach(state->gram.model());
+        state->decoder.attach(state->gram.model(), false);
         state->background=new(extra) Decoder(Layout::Letters,state->gram.model(),state->decoder.words);
     }
     return reinterpret_cast<jlong>(state);
@@ -160,13 +160,13 @@ Java_org_qingyan_ink_Session_release(JNIEnv*, jclass, jlong handle) {
 
 extern "C" JNIEXPORT jobjectArray JNICALL
 Java_org_qingyan_ink_Session_decode(JNIEnv* env, jclass, jlong handle, jboolean digits, jstring raw, jstring pinned,
-                                    jboolean contextual, jlong seed, jintArray scores) {
+                                    jboolean contextual, jlong seed, jintArray scores, jint fuzzy) {
     auto* session = contextual && handle ? reinterpret_cast<Local*>(handle)->background : get(handle);
     if (!session || !raw || !session->words.ready()) return nullptr;
     const char* code = env->GetStringUTFChars(raw, nullptr);
     if (!code) return nullptr;
     const char* reading = pinned ? env->GetStringUTFChars(pinned, nullptr) : "";
-    bool ok = reading && session->sync(digits ? Layout::Digits : Layout::Letters, code, reading, static_cast<History>(seed));
+    bool ok = reading && session->sync(digits ? Layout::Digits : Layout::Letters, code, reading, static_cast<History>(seed), static_cast<unsigned>(fuzzy));
     if (pinned && reading) env->ReleaseStringUTFChars(pinned, reading);
     env->ReleaseStringUTFChars(raw, code);
     if (!ok) return nullptr;
@@ -243,8 +243,12 @@ Java_org_qingyan_ink_Session_moreThan(JNIEnv*, jclass, jlong handle, jint count)
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
-Java_org_qingyan_ink_Session_install(JNIEnv*,jclass,jint fd,jlong offset,jlong bytes) {
-    return mapDictionary(fd,offset,bytes);
+Java_org_qingyan_ink_Session_install(JNIEnv* env,jclass,jint fd,jlong offset,jlong bytes,jstring cache) {
+    const char* path=cache ? env->GetStringUTFChars(cache,nullptr) : nullptr;
+    if(cache && !path) return JNI_FALSE;
+    bool ok=builtin().map(fd,offset,bytes,path);
+    if(path) env->ReleaseStringUTFChars(cache,path);
+    return ok;
 }
 
 extern "C" JNIEXPORT jobjectArray JNICALL
