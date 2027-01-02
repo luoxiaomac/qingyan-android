@@ -447,6 +447,22 @@ Java_org_qingyan_ink_Session_repair(JNIEnv* env,jclass,jlong handle,jstring raw,
     if(digits && !touched) return nullptr;
     const Dictionary& words=decoder->words;
     const Trie& trie=words.dictionary(digits?Layout::Digits:Layout::Letters);
+    unsigned rawNode=0;
+    for(int i=0;i<size;i++) { rawNode=trie.step(rawNode,char(keys[i])); if(!rawNode) break; }
+    bool rawExact=rawNode && trie.nodes[rawNode].exact>0;
+    int rawExactMultiWeight=0;
+    if(rawExact) {
+        const Node& rn=trie.nodes[rawNode];
+        for(unsigned j=0;j<rn.exact && j<4;j++) {
+            Word rw=words.entry(trie.ids[rn.ids+j]);
+            if(rw.count>1 && rw.weight>rawExactMultiWeight) rawExactMultiWeight=rw.weight;
+        }
+    }
+    // When 26-key input has no edge-touch hint and no fuzzy pinyin, and already
+    // matches an exact multi-char word, ignore much rarer speculative edits
+    // (e.g. chifan -> 垂范) while keeping plausible colliding typos (e.g. diqu -> 地球).
+    const int minWeight=(!digits && !touched && !fuzzy && rawExactMultiWeight>16)
+            ? rawExactMultiWeight-16 : 0;
     unsigned best=0;
     int high=0;
     auto finish=[&](unsigned node,int from,int bonus) {
@@ -456,12 +472,9 @@ Java_org_qingyan_ink_Session_repair(JNIEnv* env,jclass,jlong handle,jstring raw,
         for(unsigned j=0;j<n.exact && j<4;j++) {
             unsigned id=trie.ids[n.ids+j];
             Word w=words.entry(id);
-            if(w.count>1 && w.weight+bonus>high) { high=w.weight+bonus; best=id; }
+            if(w.count>1 && w.weight>=minWeight && w.weight+bonus>high) { high=w.weight+bonus; best=id; }
         }
     };
-    unsigned rawNode=0;
-    for(int i=0;i<size;i++) { rawNode=trie.step(rawNode,char(keys[i])); if(!rawNode) break; }
-    bool rawExact=rawNode && trie.nodes[rawNode].exact>0;
 
     unsigned prefix=0;
     for(int i=0;i<size;i++) {

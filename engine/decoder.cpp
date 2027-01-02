@@ -650,7 +650,24 @@ void Decoder::suggest(Results& out, bool standalone) const {
         return;
     }
     // Predict the unfinished last syllable, including when earlier words are complete.
+    bool hasWholeWord=false;
+    int bestWholeScore=-2147483647, bestWholeChars=0;
+    if(frame.node(length)) {
+        const Node& whole=index.nodes[frame.node(length)];
+        for(unsigned k=0;k<whole.exact;++k) {
+            Word w=words.entry(img, index.ids[whole.ids+k]);
+            if(!matches(0,w)) continue;
+            if(w.count>=2) {
+                hasWholeWord=true;
+                int sc=ranking::exact(w,layout)+(standalonePair?ranking::standaloneLift(w):0);
+                if(sc>bestWholeScore) { bestWholeScore=sc; bestWholeChars=w.count; }
+            }
+        }
+    }
+    const bool shortWhole = hasWholeWord && bestWholeChars>=2 && bestWholeChars<=3 &&
+            !locked && !strchr(keys,39);
     for (int start = length>48?length-48:0; start < length; ++start) {
+        if (shortWhole && start > 0) continue;
         unsigned node = frame.node(length-start);
         if (!node || (!frames[start].count && (!frames[start].carried || frame.count))) continue;
         const auto& n = index.nodes[node];
@@ -663,6 +680,7 @@ void Decoder::suggest(Results& out, bool standalone) const {
             int score = frames[start].paths[prefixRank].score + ranking::completion(word, missing);
             // A longer phrase extending a complete multi-syllable entry should be
             // reachable before unrelated individual character combinations.
+            bool cleanExt = false;
             if (start == 0 && n.exact && length >= 4) {
                 for (unsigned k = 0; k < n.exact; ++k) {
                     const char* match = words.entry(img, index.ids[n.ids + k]).reading;
@@ -670,10 +688,14 @@ void Decoder::suggest(Results& out, bool standalone) const {
                     if (strchr(match, '\'') && !strncmp(match, word.reading, bytes)
                             && word.reading[bytes] == '\'') {
                         score = ranking::extension(word, missing);
+                        cleanExt = true;
                         break;
                     }
                 }
             }
+            // For short whole words (2..3 chars), skip noisy mid-syllable or rare completions
+            // (e.g. 吃饭按 for chifan, 怎么饿 for zenme).
+            if (shortWhole && (!cleanExt || word.weight < 48)) continue;
             // Half weight on an unfinished word. Never use a cut as context.
             const History history=frames[start].paths[prefixRank].context;
             if(model && history && (!start || keys[start-1]!=39))
@@ -692,14 +714,19 @@ void Decoder::suggest(Results& out, bool standalone) const {
         repairs(ranked);
     }
     const bool covered = layout==Layout::Letters && graph.fullCover(length) && frame.count;
-    // Full-pinyin coverage keeps the exact Top-3 intact. Mixed paths may follow.
-    int floorScore = ranked.count ? ranked.paths[0].score : -2147483647;
-    if (covered && ranked.count >= 3) floorScore = ranked.paths[2].score;
-    else if (covered && ranked.count) floorScore = ranked.paths[ranked.count - 1].score;
-    for (int i = 0; i < frame.mixedCount; ++i) {
-        Path p = frame.mixed[i];
-        if (covered && p.score >= floorScore) p.score = floorScore - 1;
-        ranked.insert(p);
+    // When full pinyin already matches an exact dictionary word or single syllable,
+    // do not inject speculative mixed-shorthand paths (e.g. xinkule -> 洗内裤了).
+    const bool suppressMixed = covered && frame.node(length) && index.nodes[frame.node(length)].exact > 0;
+    if (!suppressMixed) {
+        // Full-pinyin coverage keeps the exact Top-3 intact. Mixed paths may follow.
+        int floorScore = ranked.count ? ranked.paths[0].score : -2147483647;
+        if (covered && ranked.count >= 3) floorScore = ranked.paths[2].score;
+        else if (covered && ranked.count) floorScore = ranked.paths[ranked.count - 1].score;
+        for (int i = 0; i < frame.mixedCount; ++i) {
+            Path p = frame.mixed[i];
+            if (covered && p.score >= floorScore) p.score = floorScore - 1;
+            ranked.insert(p);
+        }
     }
     if(!frame.count && frame.carried) {
         const Path& extra=frame.paths[repairSlot];
@@ -709,6 +736,37 @@ void Decoder::suggest(Results& out, bool standalone) const {
             if(p.word==extra.word && p.prev==extra.prev && p.rank==extra.rank) { seen=true; break; }
         }
         if(!seen) ranked.insert(extra);
+    }
+    // On short inputs (2..3 chars) that already match exact dictionary whole words:
+    // keep the contextual/standalone #1 leader, prioritize exact whole-word homophones
+    // ahead of compositional splits, and prune low-scoring filler splits (e.g. 吃反/吃凡,
+    // 吗哈哈/那哈哈) so the candidate bar stays clean and surfaces prefix characters instead.
+    if(shortWhole && ranked.count) {
+        if(!out.count) emit(ranked.paths[0], out);
+        // First emit all exact multi-char whole words from ranked in model/standalone order.
+        for(int i=0;i<ranked.count;++i) {
+            const Path& p=ranked.paths[i];
+            if(p.prev) continue;
+            const Word w=words.entry(img, p.word);
+            if(w.count>=2 && w.length==length) emit(p, out);
+        }
+        // Then emit clean extensions and at most 1 close-scoring compositional split.
+        const int splitLimit = 1;
+        const int splitFloor = bestWholeScore - (layout==Layout::Digits ? 32 : 28);
+        int splitsEmitted = 0;
+        for(int i=0;i<ranked.count;++i) {
+            const Path& p=ranked.paths[i];
+            if(!p.prev) {
+                emit(p, out);
+                continue;
+            }
+            if(splitsEmitted < splitLimit && p.score >= splitFloor) {
+                int before = out.count;
+                emit(p, out);
+                if(out.count > before) ++splitsEmitted;
+            }
+        }
+        return;
     }
     // At a whole-word anchor, keep exact short dictionary alternatives in
     // model order before unrelated keypad splits. Leave explicit selections,
@@ -1007,6 +1065,9 @@ void Decoder::abbreviate(Frame& ranked) const {
         });
         return;
     }
+    // Do not inject 2-letter/partial shorthands when the typed letters already match
+    // an exact single syllable or dictionary word (e.g. ne -> 女儿, le -> 绿萼, shangban -> 是航班).
+    if(frame.node(length) && words.dictionary(img, layout).nodes[frame.node(length)].exact > 0) return;
     unsigned visited=0;
     int budget=4096;
     for(int split=1;split<=6 && split<length && budget>0;++split) {

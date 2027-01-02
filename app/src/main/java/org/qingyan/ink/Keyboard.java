@@ -678,8 +678,8 @@ final class Keyboard extends LinearLayout {
     private String[] current;
     private boolean keypad;
     private final TextView[] candidates = new TextView[16];
-    private final TextView[] shortcuts = new TextView[2];
-    private final int[] shortcutIndex = new int[2];
+    private final TextView[] shortcuts = new TextView[6];
+    private final int[] shortcutIndex = new int[6];
     private Session.Page quickPage;
     private final int baseCount=candidates.length+shortcuts.length;
     private final java.util.List<KeyFace> letters = new java.util.ArrayList<>();
@@ -1489,29 +1489,35 @@ final class Keyboard extends LinearLayout {
         Session.Page page=ime.segments(0,null);
         if(page==null) return;
         int n=0;
-        int slots=3;
+        int itemCount=items.length/2;
+        int slots=Math.min(3, itemCount);
         if(nine && !ime.readings.locked() && ime.pending.fixed().isEmpty()
                 && Revision.exactPair(code,items,0)) {
-            while(slots<5 && Revision.exactPair(code,items,slots*2)) slots++;
+            while(slots<Math.min(5,itemCount) && Revision.exactPair(code,items,slots*2)) slots++;
+        } else if(!nine && itemCount>slots) {
+            // Keep up to 5 exact same-length whole words ahead of prefix chips (e.g. meishi).
+            String norm=Revision.pinyinKeys(code);
+            while(slots<Math.min(5,itemCount) && items[slots*2+1].replace("'","").equals(norm)) slots++;
         }
         for(int i=0;i<page.count() && n<shortcuts.length;i++) {
             if(page.length(i)>=code.length()) continue;
             String word=page.word(i);
-            if(word.length()>4 || (n>0 && word.contentEquals(shortcuts[0].getText()))) continue;
+            if(word.length()>4) continue;
             boolean duplicate=false;
-            for(int j=0;j<slots*2 && j<items.length;j+=2) {
+            for(int k=0;k<n;k++) if(word.contentEquals(shortcuts[k].getText())) { duplicate=true; break; }
+            if(duplicate) continue;
+            for(int j=0;j<items.length;j+=2) {
                 if(word.equals(items[j])) { duplicate=true; break; }
             }
             if(duplicate) continue;
-            if(n>0 && word.length()==1) break;
             if(n==0) {
-                // Keep the first prefix beside a long sentence. Both shortcuts
-                // must move together when protecting the fourth or fifth pair.
+                // Keep the first prefix beside a long sentence. Move all shortcut
+                // chips together so remaining single-char prefixes follow cleanly.
                 int first=(items.length>0 && items[0].length()>=4 && word.length()>=2) ? 1 : slots;
-                if(strip.indexOfChild(shortcuts[0])!=first) {
+                if(strip.indexOfChild(shortcuts[0])!=first || strip.indexOfChild(shortcuts[1])!=slots+1) {
                     for(TextView chip:shortcuts) strip.removeView(chip);
                     strip.addView(shortcuts[0],first);
-                    strip.addView(shortcuts[1],slots+1);
+                    for(int k=1;k<shortcuts.length;k++) strip.addView(shortcuts[k],slots+k);
                 }
             }
             quickPage=page;

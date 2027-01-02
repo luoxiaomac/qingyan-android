@@ -480,6 +480,31 @@ final class CompositionTest {
                 assert (keTop&0xffff)=='可' && (keTop>>>16)>0;
                 assert (leTop&0xffff)=='了' && (leTop>>>16)>(keTop>>>16);
                 assert s.singleTop("fe")==0 && s.singleTop("abcdefg")==0 && s.singleTop("")==0;
+                // Short exact syllables/words must not be crowded by shorthands or low-frequency filler splits.
+                String[] neItems=s.suggest(false,"ne",null);
+                assert neItems.length>0 && neItems[0].equals("呢") && !has(neItems,"女儿") && !has(neItems,"哪儿");
+                String[] leItems=s.suggest(false,"le",null);
+                assert leItems.length>0 && leItems[0].equals("了") && !has(leItems,"绿萼");
+                assert s.suggest(false,"yw",null)[0].equals("因为");
+                String[] chifanItems=s.suggest(false,"chifan",null);
+                assert chifanItems.length>0 && chifanItems[0].equals("吃饭")
+                        && !has(chifanItems,"吃反") && !has(chifanItems,"吃翻") && !has(chifanItems,"吃凡");
+                // Clean common exact words must not propose much rarer un-hinted speculative edits.
+                assert s.alternative("chifan","......",false)==null;
+                assert s.alternative("yixie",".....",false)==null;
+                assert s.alternative("zhuyao","......",false)==null;
+                assert s.alternative("erqie",".....",false)==null;
+                // Colliding typos whose target is plausibly frequent stay recoverable.
+                String[] diquAlt=s.alternative("diqu","....",false);
+                assert diquAlt!=null && diquAlt[0].equals("地球");
+                String[] buguoAlt=s.alternative("buguo",".....",false);
+                assert buguoAlt!=null && buguoAlt[0].equals("不够");
+                String[] meishiItems=s.suggest(false,"meishi",null);
+                assert meishiItems.length>=6 && meishiItems[0].equals("没事")
+                        && meishiItems[2].equals("美食") && meishiItems[4].equals("美式");
+                String[] duibuqi9=s.suggest(true,"3842874",null);
+                assert duibuqi9.length>0 && duibuqi9[0].equals("对不起") && !has(duibuqi9,"对猝死");
+                assert s.suggest(false,"wokan",null)[0].equals("我看");
                 System.out.println("Builtin JNI OK "+s.size());
             }
             return;

@@ -168,9 +168,10 @@ final class RepairPolicy {
             // Don't protect that oversegmentation as intentional shorthand.
             if(first && !joint && margin<=0 && ((items[0].length()<=repair[0].length()+1 && Revision.shorthand(raw,items[1])) ||
                     (margin<0 && oneSubstitution(raw,items[1])))) target=2;
-            // Weak edits must not evict homophones when the user typed a
-            // complete reading. Keep the proposal nearby for deliberate taps.
-            if(target==2 && common && items.length>=6 && raw.equals(items[1].replace("'",""))) target=6;
+            // Weak edits must not evict homophones or exact extensions when the user
+            // typed a complete reading. Keep the proposal nearby for deliberate taps.
+            if(target==2 && common && items.length>=2 && raw.equals(items[1].replace("'","")))
+                target=Math.min(6,items.length);
         }
         int i=0;
         while(i<items.length && !items[i].equals(repair[0])) i+=2;
