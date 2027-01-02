@@ -95,7 +95,7 @@
 
 ## 下载与安装
 
-**[下载轻言 0.4.7 预览版](https://github.com/luoxiao42/qingyan-input-method-android/releases/download/v0.4.7-preview/qingyan-arm64-preview.apk)**　Android 8.0 及以上 · ARM64　[更新日志与文件校验](docs/release.md)
+**[下载轻言 0.4.8 预览版](https://github.com/luoxiao42/qingyan-input-method-android/releases/download/v0.4.8-preview/qingyan-arm64-preview.apk)**　Android 8.0 及以上 · ARM64　[更新日志与文件校验](docs/release.md)
 
 只装一个 APK。旧标准版和 Qwen 离线版都可以直接覆盖升级。打字开箱即用，离线语音模型按需下载。
 
@@ -134,7 +134,7 @@ Qwen 需要 Android 9 及以上和兼容的 ARM64 处理器。点选模型后再
 
 ## 技术与实测
 
-内置 [v31 词典](docs/spoken.md#v31-动词搭配)，共 **184,461 个不同词形**。这次补了「刷到」「忘带」「拧不开」「马斯克」「黄仁勋」等 281 个日常搭配与常见专名。前台先给候选，可选的万象语法模型和 4M 神经模型在后台重排。按空格就确认眼前的候选，迟到的结果不会追改。
+内置 [v32 词典](docs/spoken.md#v32-现代词频校准)，共 **184,461 个不同词形**。这次全量校准了 2,363 条现代常用词频（清理冷门书面词压过日常高频词的问题），并收敛短词垃圾切分与冷门纠错。前台先给候选，可选的万象语法模型和 4M 神经模型在后台重排。按空格就确认眼前的候选，迟到的结果不会追改。
 
 九键连打时，手指落在两键边缘，语法模型有足够把握才会把单次误触的修正提到首位，原首选仍可点选。中文 26 键支持 288 个混输组合，连打 `yongclaudecode` 可选「用Claude Code」。
 

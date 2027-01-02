@@ -25,6 +25,7 @@ v12 与 v13 各有一张追加表，0.4.4 两版内置 v23，0.4.5 两版内置 
 | v29 | 435 | 184,519 | `9b8368022d650aea1ae836b1444625e08f85f4514d53e11358a58d9c85c24ff0` |
 | v30 | 233 | 184,752 | `4e3695ab5838dc224eac50f475d1fdae4622104f207aa43170244ad6066e4a24` |
 | v31 | 281 | 185,033 | `62512ea06a7434d77f7372bc1a3b2b63e9bc32ca4ea80a2f0db5e57638c7308e` |
+| v32 | 仅调权（2,363 条） | 185,033 | `689e722d6c133afd90021924dcc8577740c8b2a6db5ca2d8c4a0ce0eab0b2996` |
 
 按[构建说明](../GUIDE.md#维护内置词典)把 v4 二进制及声明放进 `build/daily`，运行以下命令即可逐版复现。常规构建无需下载对话数据。
 
@@ -50,8 +51,19 @@ python3 tools/large.py build/daily --version 28
 python3 tools/large.py build/daily --version 29
 python3 tools/large.py build/daily --version 30
 python3 tools/large.py build/daily --version 31
-shasum -a 256 build/daily/qingyan-large-v1[1-9].qyd build/daily/qingyan-large-v2?.qyd build/daily/qingyan-large-v3[01].qyd
+python3 tools/large.py build/daily --version 32
+shasum -a 256 build/daily/qingyan-large-v1[1-9].qyd build/daily/qingyan-large-v2?.qyd build/daily/qingyan-large-v3[012].qyd
 ```
+
+## v32 现代词频校准
+
+v4 基线偏书面与百科语料，v9 对话校准主要覆盖头部 3,550 个高频词，中段同音组中存在一批冷门书面词压过现代常用词的情况（例如 `欠曝 > 钱包`、`政体 > 整体`、`造反 > 早饭`、`直肠 > 职场`、`睾丸 > 搞完`、`斥骂 > 尺码`、`亿元 > 医院`、`受到 > 收到`、`开元 > 开源`、`芦苇 > 卤味`）。
+
+[现代词频校准表](../data/large-reweight-v32.tsv) 仅调整已有双字词权重（2,363 条，不增删词条、不改九键偏置、不超过同组原有最高分）：
+
+- 结合 LCCC-base（MIT）、CrossWOZ 与 KdConv（Apache-2.0）训练集聚合频数及边界熵、万象语法与 4M 神经模型三路信号，扫描全库 14,133 组二字同音词，剔除跨词碎片与语料缺测词。
+- 完成 1,053 组高置信首词反转、23 组争议词现代侧优胜反转、139 组次位打捞与 15 组双高频词次位平衡（如 `唯一/卫衣`、`气球/起球`、`烧饼/少冰`、`只能/智能`、`花费/话费`）。
+- 官方评测复核（v31 → v32）：`t9_dev` MRR `0.5263 → 0.5265`、`t9_blind` MRR `0.5648 → 0.5652`（前五 `205 → 206`）、`mixed_dev` 首选 `427 → 430`（误劫持 `81 → 80`）、`mixed_blind` 首选 `464 → 467`（误劫持 `81 → 80`）、`context_dev` 带上文首选 `258 → 260`、`context_blind` 带上文首选 `276 → 277`。
 
 ## v31 动词搭配
 

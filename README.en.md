@@ -18,13 +18,13 @@ Today Qingyan is an Android keyboard for full Pinyin, nine-key Pinyin and Englis
 
 ## Install
 
-**[Download Qingyan 0.4.7 preview](https://github.com/luoxiao42/qingyan-input-method-android/releases/download/v0.4.7-preview/qingyan-arm64-preview.apk)** · Android 8+ · ARM64. One APK upgrades both previous editions in place. Keep the old app installed to preserve settings and downloaded models.
+**[Download Qingyan 0.4.8 preview](https://github.com/luoxiao42/qingyan-input-method-android/releases/download/v0.4.8-preview/qingyan-arm64-preview.apk)** · Android 8+ · ARM64. One APK upgrades both previous editions in place. Keep the old app installed to preserve settings and downloaded models.
 
 Typing and cloud ASR require no model downloads. For offline speech, open **语音输入 → 本机听写** and choose Paraformer (232 MiB), Qwen 0.6B (803 MiB, trimmed locally to 719 MiB) or Qwen 1.7B (1.47 GiB). Qwen requires Android 9+ and an ARM64 CPU with FP16 and dot-product support. Downloads start only after confirmation.
 
 For manual installation, download [Qingyan’s 1.7B GGUF](https://github.com/luoxiao42/qingyan-input-method-android/releases/download/qwen17-v1/qingyan-qwen3-asr-1.7b-zh-en-v1.gguf), select **1.7B → 备用线路与本地导入** and choose the file. [Mirrors and verification](offline-asr/qwen/README.md#mirrors) · [Model license and changes](https://github.com/luoxiao42/qingyan-input-method-android/releases/tag/qwen17-v1)
 
-Open 轻言, tap **去系统设置开启** to enable the keyboard, then **选择轻言输入法** to select it. This release includes [dictionary v31](docs/spoken.md#v31-动词搭配) with **184,461 distinct Chinese words and phrases**, including 281 new everyday verb phrases and public names. Speech models are separate downloads or imports.
+Open 轻言, tap **去系统设置开启** to enable the keyboard, then **选择轻言输入法** to select it. This release includes [dictionary v32](docs/spoken.md#v32-现代词频校准) with **184,461 distinct Chinese words and phrases**, reweighting 2,363 existing two-character entries so everyday modern words outrank archaic or literary homophones, alongside cleaner short-word candidate strips. Speech models are separate downloads or imports.
 
 For longer T9 input, a touch near the edge of a key and strong grammar evidence can move a correction to the first position. The original candidate stays available. Chinese QWERTY supports 288 mixed Chinese-English phrases. Type `yongclaudecode` to get 用Claude Code without switching keyboards.
 
