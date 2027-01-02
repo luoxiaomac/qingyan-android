@@ -104,6 +104,31 @@ class SpokenOverlay(unittest.TestCase):
                     add(rows)
                 self.assertEqual(rows, base)
 
+    def test_reweight_v32(self):
+        weights = pack.load(root / "data" / "large-reweight-v32.tsv")
+        for modern, archaic, py in (
+            ("钱包", "欠曝", "qian'bao"),
+            ("尺码", "斥骂", "chi'ma"),
+            ("整体", "政体", "zheng'ti"),
+            ("早饭", "造反", "zao'fan"),
+            ("职场", "直肠", "zhi'chang"),
+            ("开源", "开元", "kai'yuan"),
+            ("卤味", "芦苇", "lu'wei"),
+            ("医院", "亿元", "yi'yuan"),
+            ("收到", "受到", "shou'dao"),
+            ("卫衣", "惟一", "wei'yi"),
+        ):
+            self.assertGreater(weights[(modern, py)], weights[(archaic, py)])
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "rw.tsv"
+            rows = [("欠曝", "qian'bao", 60, 0), ("钱包", "qian'bao", 58, 2)]
+            path.write_text("钱包\tqian bao\t60\n欠曝\tqian bao\t52\n", encoding="utf8")
+            large.reweight_existing(rows, path)
+            self.assertEqual(rows, [("钱包", "qian'bao", 60, 2), ("欠曝", "qian'bao", 52, 0)])
+            path.write_text("不存在\tbu cun zai\t50\n", encoding="utf8")
+            with self.assertRaises(ValueError):
+                large.reweight_existing(rows, path)
+
     def test_extended_phrase_limits(self):
         # Even a phrase with a higher ceiling cannot reuse a full T9 code.
         base = [('晚','wan',50,0), ('安','an',50,0), ('燕','yan',50,0)]

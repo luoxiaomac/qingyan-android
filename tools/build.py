@@ -27,7 +27,7 @@ compile_options = ["-std=c++17", "-O2", "-Wall", "-Wextra", "-Werror", "-Iengine
 native_options = ["-std=c++17", "-O3", "-flto", "-fno-math-errno", "-ffunction-sections", "-fdata-sections",
                   "-Wall", "-Wextra", "-Werror", "-Iengine", "-Ibuild"]
 LARGE_DICT = dest / "daily" / large.FILENAME
-LARGE_SHA = "62512ea06a7434d77f7372bc1a3b2b63e9bc32ca4ea80a2f0db5e57638c7308e"
+LARGE_SHA = "689e722d6c133afd90021924dcc8577740c8b2a6db5ca2d8c4a0ce0eab0b2996"
 
 
 def apk_dictionary():

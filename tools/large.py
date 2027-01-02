@@ -24,8 +24,26 @@ def records(data):
         yield text(w),text(p),weight,bias
 
 SPOKEN = ('large-mined-spoken.tsv', 'large-modern-spoken.tsv')
-VERSION = 31
+VERSION = 32
 FILENAME = f'qingyan-large-v{VERSION}.qyd'
+
+
+def reweight_existing(rows, path):
+    """Adjust weights of reviewed existing (word, reading) entries without adding or deleting."""
+    updates = pack.load(path)
+    lines = path.read_text(encoding='utf8').splitlines()
+    if len(updates) != sum(bool(line.strip()) and not line.startswith('#') for line in lines):
+        raise ValueError(f'Duplicate word/reading in {path.name}')
+    present = {(w, p) for w, p, _, _ in rows}
+    missing = set(updates) - present
+    if missing:
+        raise ValueError(f'Unknown reweight entry in {path.name}: {sorted(missing)[:3]}')
+    for (w, p), score in updates.items():
+        if not 1 <= score <= 109:
+            raise ValueError(f'Invalid reweight score in {path.name}: {w} {p} {score}')
+    rows[:] = [(w, p, updates.get((w, p), score), bias) for w, p, score, bias in rows]
+    rows.sort(key=lambda r: -r[2])
+    return updates
 
 def append_spoken(rows, path, *, guard_keypad=False, max_score=16, pair_limit=0):
     """Protect prior spellings and tie order. Multiple readings can enter together."""
@@ -132,6 +150,8 @@ def build(folder, version=VERSION):
     if version >= 31:
         extra.update(append_spoken(rows, lexicon.ROOT/'data/large-verbs-v31.tsv',
                                    guard_keypad=True, max_score=54, pair_limit=52))
+    if version >= 32:
+        reweight_existing(rows, lexicon.ROOT/'data/large-reweight-v32.tsv')
     lifts = None
     if version>=10:
         table = 'large-keypad-v11.tsv' if version>=11 else 'large-keypad.tsv'
@@ -186,6 +206,8 @@ def build(folder, version=VERSION):
             header += "Qingyan everyday collocations (original additions MIT). Editorial scores only.\n"
         if version >= 31:
             header += "Qingyan verb phrases (MIT). Reviewed training aggregates and editorial scores.\n"
+        if version >= 32:
+            header += "Qingyan modern homophone weight calibration (MIT). Editorial scores over existing entries only.\n"
         for name in ('Apache-2.0.txt','mozillazg-phrase-pinyin-data.txt','Unicode-3.0.txt'):
             text = (lexicon.ROOT/'data/licenses'/name).read_text()
             if text.strip() not in notices:
